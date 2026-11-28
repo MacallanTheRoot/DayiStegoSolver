@@ -84,9 +84,11 @@ All notable changes to Dayı Stego Solver are documented here.
   Matching inside the existing isolated text-stego, document and pytesseract
   OCR workers is still bounded only by those plugins' timeouts. A match made
   from the event loop blocks it, and can delay cancellation, for up to the
-  time left in the budget. This is not a deadline for the whole scan and not a
-  complete denial-of-service guarantee. `build_flag_pattern_config` returns a
-  `BoundedFlagPattern` for custom patterns: it provides `pattern`, `flags` and
+  time left in the budget. If Dayı itself is killed during a match, the worker
+  is ended by its CPU-time limit (the budget plus 7 seconds). This is not a
+  deadline for the whole scan and not a complete denial-of-service guarantee.
+  `build_flag_pattern_config` returns a `BoundedFlagPattern` for custom
+  patterns: it provides `pattern`, `flags` and
   `finditer` (full match only) but not `search`, `match`, `findall` or `sub`,
   and outside `DayiRunner` it has a 60-second budget until `start_scan()` is
   called. `DayiRunner` accepts it as `pattern`. `compile_pattern` and

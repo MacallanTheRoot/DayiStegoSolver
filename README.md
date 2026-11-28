@@ -302,6 +302,9 @@ Limitations:
   30 seconds) plus stopping a worker (about one second). Starting the worker
   process and waiting for a killed worker to exit are bounded by the operating
   system rather than by these deadlines.
+- If the Dayı process itself is killed (for example with SIGKILL) during a
+  match, Dayı cannot stop the worker; its CPU-time limit (the budget plus
+  7 seconds, at most about one hour) ends it.
 - Programs that use `build_flag_pattern_config(...).compiled` outside
   `DayiRunner` get a 60-second budget for that object until they call
   `start_scan()`; `close()` stops the worker. The object provides only
@@ -870,6 +873,9 @@ Sınırlamalar:
   saniye) kadar aşılabilir. İşçi sürecinin başlatılması ve öldürülen bir
   işçinin çıkışının beklenmesi bu sürelerle değil, işletim sistemiyle
   sınırlıdır.
+- Bir eşleştirme sırasında Dayı sürecinin kendisi öldürülürse (örneğin
+  SIGKILL ile) işçiyi Dayı durduramaz; işçiyi CPU süresi sınırı (bütçe artı
+  7 saniye, en fazla yaklaşık bir saat) sonlandırır.
 - `build_flag_pattern_config(...).compiled` nesnesini `DayiRunner` dışında
   kullanan programlar, `start_scan()` çağırana kadar o nesne için 60 saniyelik
   bir bütçe alır; `close()` işçiyi durdurur. Nesne yalnız `pattern`, `flags` ve

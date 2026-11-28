@@ -115,6 +115,9 @@ class HostileInputIsolatedTests(unittest.TestCase):
     def test_scan_budget_bounds_repeated_hostile_calls(self) -> None:
         out = _run_isolated(
             """
+            # A call limit above the budget makes the split independent of how
+            # long worker start-up and kill/reap take on this host.
+            s.MAX_FLAG_REGEX_CALL_SECONDS = 30.0
             p = s.build_flag_pattern_config(HOSTILE_PATTERN).compiled
             p.start_scan(budget_seconds=2.5)
             started = time.monotonic()
@@ -125,20 +128,19 @@ class HostileInputIsolatedTests(unittest.TestCase):
                               "after": after, "events": events(p)}))
             """
         )
-        # Start-up + 1 s + 1 s, then the remaining < 0.5 s ends the third call
-        # (reported as budget, not as the 1 s call limit); then nothing runs.
-        self.assertEqual(out["results"][:3], [["1111x"]] * 3)
-        self.assertEqual(out["results"][3:], [[]] * 3)
+        # The first call ends at the budget-shortened deadline (reported as
+        # budget, not as the call limit); after that nothing runs.
+        self.assertEqual(out["results"][0], ["1111x"])
+        self.assertEqual(out["results"][1:], [[]] * 5)
         self.assertEqual(out["after"], [])
-        self.assertLess(out["elapsed"], 20.0)
+        self.assertLess(out["elapsed"], 2.5 + 2.0)
         self.assertEqual(
             out["events"],
             [
-                ["flag_regex", "flag_regex_timeout", "partial", 1000, "milliseconds", 2],
                 ["flag_regex", "flag_regex_budget_exhausted", "partial", 2500,
                  "milliseconds", 1],
                 ["flag_regex", "flag_regex_budget_exhausted", "skipped", 2500,
-                 "milliseconds", 4],
+                 "milliseconds", 6],
             ],
         )
 
@@ -328,6 +330,7 @@ class NonFiniteBudgetIsolatedTests(unittest.TestCase):
         out = _run_isolated(
             """
             s.MAX_FLAG_REGEX_BUDGET_SECONDS = 2.5
+            s.MAX_FLAG_REGEX_CALL_SECONDS = 30.0  # only the cap can stop a call
             results = {}
             for label, budget in (("inf", float("inf")), ("nan", float("nan")),
                                   ("huge", 1e300)):
@@ -345,14 +348,17 @@ class NonFiniteBudgetIsolatedTests(unittest.TestCase):
         self.assertEqual(out.pop("children"), 0)
         for label, result in out.items():
             with self.subTest(budget=label):
-                # Without a cap: 6 x 1 s and no budget event.
+                # Without a cap the first call alone would run for 30 s.
                 self.assertLess(result["elapsed"], 2.5 + 2.0)
-                self.assertEqual(result["hits"][0], ["1111x"])
-                self.assertEqual(result["hits"][-1], [])
-                self.assertIn(
-                    ["flag_regex", "flag_regex_budget_exhausted", "skipped", 2500,
-                     "milliseconds", 3],
+                self.assertEqual(result["hits"], [["1111x"]] + [[]] * 5)
+                self.assertEqual(
                     result["events"],
+                    [
+                        ["flag_regex", "flag_regex_budget_exhausted", "partial",
+                         2500, "milliseconds", 1],
+                        ["flag_regex", "flag_regex_budget_exhausted", "skipped",
+                         2500, "milliseconds", 5],
+                    ],
                 )
 
 
@@ -435,7 +441,8 @@ class IpcDeadlineIsolatedTests(unittest.TestCase):
         self.assertEqual(partial["children"], 0)
         oversized = out["oversized_reply"]
         self.assertEqual(oversized["hits"], [])
-        self.assertLess(oversized["elapsed"], 1.0)
+        # Includes the worker start-up; the event shows no deadline was awaited.
+        self.assertLess(oversized["elapsed"], 1.0 + 2.0)
         self.assertEqual(
             oversized["events"],
             [["flag_regex", "flag_regex_worker_failure", "skipped", 0, "none", 1]],
