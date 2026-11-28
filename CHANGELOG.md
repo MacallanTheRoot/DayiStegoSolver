@@ -84,15 +84,19 @@ All notable changes to Dayı Stego Solver are documented here.
   Matching inside the existing isolated text-stego, document and pytesseract
   OCR workers is still bounded only by those plugins' timeouts. A match made
   from the event loop blocks it, and can delay cancellation, for up to the
-  time left in the budget. If Dayı itself is killed during a match, the worker
-  is ended by its CPU-time limit (the budget plus 7 seconds). This is not a
-  deadline for the whole scan and not a complete denial-of-service guarantee.
-  `build_flag_pattern_config` returns a `BoundedFlagPattern` for custom
-  patterns: it provides `pattern`, `flags` and
-  `finditer` (full match only) but not `search`, `match`, `findall` or `sub`,
-  and outside `DayiRunner` it has a 60-second budget until `start_scan()` is
-  called. `DayiRunner` accepts it as `pattern`. `compile_pattern` and
-  `compile_user_pattern` still return a plain `re.Pattern`.
+  time left in the budget. When no OutGuess brute-force candidate was
+  accepted, an output was rejected and custom-pattern matching in that plugin
+  was reduced, the result reports the password as `Belirsiz` (inconclusive)
+  instead of `Yok`; candidates are still accepted only with strong evidence.
+  If Dayı itself is killed during a match, the worker is ended by its CPU-time
+  limit (the budget plus 7 seconds). This is not a deadline for the whole scan
+  and not a complete denial-of-service guarantee. `build_flag_pattern_config`
+  returns a `BoundedFlagPattern` for custom patterns: it provides `pattern`,
+  `flags` and `finditer` (full match only) but not `search`, `match`,
+  `findall` or `sub`, and outside `DayiRunner` it has a 60-second budget until
+  `start_scan()` is called. `DayiRunner` accepts it as `pattern`.
+  `compile_pattern` and `compile_user_pattern` still return a plain
+  `re.Pattern`.
 
 ## [4.5.2] - 2026-11-26
 

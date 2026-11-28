@@ -377,10 +377,17 @@ class _FlagRegexEngine:
         self._process: BaseProcess | None = None
         self._connection: Connection | None = None
         self.worker_starts = 0
+        self.generation = 0  # one per scan; views of older scans are refused
         self.reset(budget_seconds)
 
-    def reset(self, budget_seconds: float) -> None:
-        """Start a new budget with a fresh worker (started on first use)."""
+    def reset(
+        self, budget_seconds: float, events: list[AnalysisLimit] | None = None
+    ) -> None:
+        """Start a new budget with a fresh worker (started on first use).
+
+        ``events`` (the owner's list) is cleared under the request lock, so a
+        concurrent match cannot record into it between reset and clear.
+        """
         try:
             budget = float(budget_seconds)
         except OverflowError:  # an int beyond float range
@@ -393,6 +400,9 @@ class _FlagRegexEngine:
             self._spent = 0.0
             self._failed = False
             self._budget_warned = False
+            self.generation += 1
+            if events is not None:
+                events.clear()
             with self._state_lock:
                 self._closed = False
 
@@ -452,6 +462,7 @@ class _FlagRegexEngine:
         connection: Connection, payload: bytes, deadline: float, hits: list[str]
     ) -> str:
         fd = connection.fileno()
+        matched_bytes = 0
         try:
             if not _send_frame(fd, payload, deadline):
                 return "timeout"
@@ -461,10 +472,17 @@ class _FlagRegexEngine:
                     return "timeout"
                 kind = message[:1]
                 if kind == b"M":
+                    # A correct worker sends at most MAX_FLAG_MATCHES unique,
+                    # non-overlapping matches (<= the input); enforce it here.
+                    matched_bytes += len(message) - 1
+                    if len(hits) >= MAX_FLAG_MATCHES or matched_bytes > len(payload):
+                        return "error"
                     hits.append(message[1:].decode("utf-8", "surrogatepass"))
-                elif kind == b"D":
+                    if time.monotonic() >= deadline:
+                        return "timeout"  # frames kept arriving without a wait
+                elif message == b"D":
                     return "done"
-                elif kind == b"L":
+                elif message == b"L":
                     return "limit"
                 else:
                     return "error"
@@ -484,19 +502,37 @@ class _FlagRegexEngine:
             int(self._budget * 1000), "milliseconds",
         )
 
-    def _fail(self, events: list[AnalysisLimit], message: str) -> None:
+    def _fail(
+        self,
+        events: list[AnalysisLimit],
+        message: str,
+        action: Literal["skipped", "partial"] = "skipped",
+    ) -> None:
         self._failed = True
         self._discard_worker()
         if not self._closed:  # a deliberate close() is not a failure to log
             logger.error(message)
         record_analysis_limit(events, AnalysisLimit(
-            "flag_regex", "flag_regex_worker_failure", "skipped", 0, "none",
+            "flag_regex", "flag_regex_worker_failure", action, 0, "none",
         ))
 
-    def collect(self, text: str, events: list[AnalysisLimit]) -> list[str]:
-        """Return unique matches in order; record every coverage reduction."""
+    def collect(
+        self,
+        text: str,
+        events: list[AnalysisLimit],
+        generation: int | None = None,
+    ) -> list[str]:
+        """Return unique matches in order; record every coverage reduction.
+
+        A ``generation`` other than the current scan's (a view kept from an
+        earlier scan) is refused before any budget or worker effect.
+        """
         with self._request_lock:
-            if self._closed or self._failed:
+            if (
+                self._closed
+                or self._failed
+                or (generation is not None and generation != self.generation)
+            ):
                 record_analysis_limit(events, AnalysisLimit(
                     "flag_regex", "flag_regex_worker_failure", "skipped", 0, "none",
                 ))
@@ -571,6 +607,7 @@ class _FlagRegexEngine:
                     events,
                     "[scanner] Yeğenim flag deseni işçisi beklenmedik şekilde "
                     "durdu; bu taramada desenle eşleştirme kapalı.",
+                    "partial" if hits else "skipped",  # matches so far are kept
                 )
             return hits
 
@@ -610,8 +647,10 @@ class BoundedFlagPattern:
         *,
         budget_seconds: float = DEFAULT_FLAG_REGEX_BUDGET_SECONDS,
         _engine: _FlagRegexEngine | None = None,
+        _generation: int | None = None,
     ) -> None:
         self._compiled = compiled
+        self._generation = _generation  # None: follows the engine's scans
         self.pattern: str = compiled.pattern
         self.flags: int = compiled.flags
         self._engine = (
@@ -622,12 +661,14 @@ class BoundedFlagPattern:
         self.limit_events: list[AnalysisLimit] = []
 
     def for_plugin(self) -> BoundedFlagPattern:
-        return BoundedFlagPattern(self._compiled, _engine=self._engine)
+        """A view bound to the current scan; refused after ``start_scan``."""
+        return BoundedFlagPattern(
+            self._compiled, _engine=self._engine, _generation=self._engine.generation
+        )
 
     def start_scan(self, budget_seconds: float) -> None:
         """Reset budget, failure state, worker and events for a new scan."""
-        self._engine.reset(budget_seconds)
-        self.limit_events.clear()
+        self._engine.reset(budget_seconds, self.limit_events)
 
     def close(self) -> None:
         """Stop the worker; matching is refused until ``start_scan``."""
@@ -640,8 +681,15 @@ class BoundedFlagPattern:
     def finditer(self, string: str, /) -> Iterator[_BoundedMatch]:
         return iter([
             _BoundedMatch(value)
-            for value in self._engine.collect(string, self.limit_events)
+            for value in self._engine.collect(
+                string, self.limit_events, self._generation
+            )
         ])
+
+
+def flag_coverage_reduced(pattern: object) -> bool:
+    """True if a bounded user-pattern view recorded a coverage reduction."""
+    return isinstance(pattern, BoundedFlagPattern) and bool(pattern.limit_events)
 
 
 def _safe_preview(value: str, limit: int = _PREVIEW_LIMIT) -> str:

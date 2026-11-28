@@ -32,7 +32,7 @@ from dayi.extraction import (
     validate_extracted_payload,
 )
 from dayi.reporter import ToolResult
-from dayi.scanner import AnalysisLimit, SubprocessFlagScanner
+from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, flag_coverage_reduced
 from dayi.tools._base import (
     FileType,
     async_run_command,
@@ -397,9 +397,21 @@ async def run_outguess_bruteforce(
 
     elapsed = time.monotonic() - start
     found_flags = list(dict.fromkeys(found_flags))
+    password_line = found_password or "Yok"
+    if (
+        found_password is None
+        and unverified_outputs
+        and flag_coverage_reduced(flag_pattern)
+    ):
+        # A rejected output may only have lacked the custom flag because the
+        # pattern could not search it; it is still not accepted.
+        password_line = (
+            "Belirsiz (özel flag deseni bazı çıktıları tam arayamadı; "
+            "bkz. analysis_limits)"
+        )
     stdout_summary = (
         f"Brute-force tamamlandı [{source_desc}]. {total_tested} şifre denendi.\n"
-        f"Bulunan şifre: {found_password or 'Yok'}\n"
+        f"Bulunan şifre: {password_line}\n"
         f"Doğrulanmamış çıktılar: {unverified_outputs}\n"
         f"Geçersiz parola baseline: {'hazır' if baseline is not None else 'kullanılamadı'}\n"
     )

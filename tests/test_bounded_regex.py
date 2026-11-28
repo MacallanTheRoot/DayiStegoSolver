@@ -15,7 +15,7 @@ import threading
 import unittest
 from multiprocessing.context import SpawnProcess
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import dayi.scanner as scanner
 from dayi.extraction import _flags as extraction_flags
@@ -31,6 +31,7 @@ from dayi.scanner import (
 from dayi.text_stego import _find_flags
 from dayi.tools._base import async_run_command
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
+from dayi.tools.outguess import run_outguess_bruteforce
 
 # Accepted by ``compile_pattern`` and polynomial (O(n^4)) on a digit run
 # without ``x``: thousands of seconds in-process on 2 000 digits.
@@ -313,6 +314,23 @@ _STALL_WORKER_SOURCE = textwrap.dedent(
     def never_ready(connection, *args):
         _linger()
 
+    def trailing_terminal(connection, *args):
+        fd = _handshake(connection)
+        s._send_frame(fd, b"Dx", float("inf"))
+        _linger()
+
+    def flood_small(connection, *args):
+        # Never ends a request: an endless stream of tiny match frames.
+        fd = _handshake(connection)
+        while True:
+            s._send_frame(fd, b"Mx", float("inf"))
+
+    def flood_large(connection, *args):
+        # Each frame fits the per-frame limit; together they exceed the input.
+        fd = _handshake(connection)
+        while True:
+            s._send_frame(fd, b"M" + b"y" * 1000, float("inf"))
+
     def oversized_reply(connection, *args):
         fd = _handshake(connection)
         os.write(fd, s._FRAME_HEADER.pack(1 << 62))
@@ -482,6 +500,78 @@ class IpcDeadlineIsolatedTests(unittest.TestCase):
         )
         self.assertEqual(out["children"], 0)
 
+    def test_terminal_frame_with_trailing_bytes_fails_closed(self) -> None:
+        out = _run_isolated(
+            """
+            import os, sys, tempfile
+            tmp = tempfile.mkdtemp()
+            with open(os.path.join(tmp, "stall_worker.py"), "w") as handle:
+                handle.write(%r)
+            sys.path.insert(0, tmp)
+            import stall_worker
+            s._flag_regex_worker = stall_worker.trailing_terminal
+            p = s.build_flag_pattern_config(r"F\\{\\w+\\}").compiled
+            p.start_scan(budget_seconds=30.0)
+            first = s.scan_text("F{a}", p)
+            second = s.scan_text("F{b}", p)
+            print(json.dumps({
+                "first": first, "second": second, "events": events(p),
+                "starts": p.worker_starts,
+                "children": len(multiprocessing.active_children())}))
+            p.close()
+            """ % _STALL_WORKER_SOURCE
+        )
+        self.assertEqual(out["first"], [])
+        self.assertEqual(out["second"], [])  # the broken worker is not reused
+        self.assertEqual(out["starts"], 1)
+        self.assertEqual(
+            out["events"],
+            [["flag_regex", "flag_regex_worker_failure", "skipped", 0, "none", 2]],
+        )
+        self.assertEqual(out["children"], 0)
+
+    def test_parent_bounds_reply_volume_of_a_flooding_worker(self) -> None:
+        out = _run_isolated(
+            """
+            import os, resource, sys, tempfile
+            tmp = tempfile.mkdtemp()
+            with open(os.path.join(tmp, "stall_worker.py"), "w") as handle:
+                handle.write(%r)
+            sys.path.insert(0, tmp)
+            import stall_worker
+            results = {}
+            # (worker, input): the long input leaves only the count cap to
+            # stop tiny frames; the short one lets the byte cap stop big ones.
+            for name, text in (("flood_small", "z" * 5000),
+                               ("flood_large", "F{a} " + "z" * 1000)):
+                s._flag_regex_worker = getattr(stall_worker, name)
+                p = s.build_flag_pattern_config(r"F\\{\\w+\\}").compiled
+                p.start_scan(budget_seconds=30.0)
+                started = time.monotonic()
+                hits = list(p.finditer(text))  # not deduplicated
+                results[name] = {
+                    "elapsed": time.monotonic() - started, "hits": len(hits),
+                    "events": events(p),
+                    "children": len(multiprocessing.active_children())}
+                p.close()
+            results["maxrss_mib"] = (
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+            print(json.dumps(results))
+            """ % _STALL_WORKER_SOURCE
+        )
+        self.assertLess(out.pop("maxrss_mib"), 300)
+        self.assertEqual(out["flood_small"]["hits"], scanner.MAX_FLAG_MATCHES)
+        self.assertEqual(out["flood_large"]["hits"], 1)  # 2nd frame > input
+        for name, result in out.items():
+            with self.subTest(worker=name):
+                self.assertLess(result["elapsed"], 1.0 + 2.0)
+                self.assertEqual(
+                    result["events"],
+                    [["flag_regex", "flag_regex_worker_failure", "partial", 0,
+                      "none", 1]],
+                )
+                self.assertEqual(result["children"], 0)
+
     def test_worker_death_during_a_match_fails_closed_promptly(self) -> None:
         out = _run_isolated(
             """
@@ -507,9 +597,14 @@ class IpcDeadlineIsolatedTests(unittest.TestCase):
         self.assertLess(out["elapsed"], 3.0)  # not the 5 s deadline
         self.assertEqual(out["after"], [])  # fail closed, no restart
         self.assertEqual(out["starts"], 1)
+        # The failed input was partly searched (its match is kept); the next
+        # input was not searched at all.
         self.assertEqual(
             out["events"],
-            [["flag_regex", "flag_regex_worker_failure", "skipped", 0, "none", 2]],
+            [
+                ["flag_regex", "flag_regex_worker_failure", "partial", 0, "none", 1],
+                ["flag_regex", "flag_regex_worker_failure", "skipped", 0, "none", 1],
+            ],
         )
         self.assertEqual(out["children"], 0)
 
@@ -886,6 +981,46 @@ class BoundedPatternLimitTests(unittest.TestCase):
         finally:
             bounded.close()
 
+    def test_view_from_an_earlier_scan_cannot_use_the_next_scan(self) -> None:
+        root = _user_pattern(r"F\{\w+\}")
+        try:
+            root.start_scan(budget_seconds=30.0)
+            stale = root.for_plugin()
+            root.close()
+            root.start_scan(budget_seconds=30.0)  # the next scan
+            engine = root._engine
+            self.assertEqual(scan_text("F{late}", stale), [])
+            self.assertEqual(engine._spent, 0.0)
+            self.assertIsNone(engine._process)
+            self.assertEqual(root.worker_starts, 0)
+            self.assertEqual(
+                [e.reason for e in stale.limit_events],
+                ["flag_regex_worker_failure"],
+            )
+            self.assertEqual(root.limit_events, [])
+            current = root.for_plugin()
+            self.assertEqual(scan_text("F{now}", current), ["F{now}"])
+            self.assertEqual(current.limit_events, [])
+        finally:
+            root.close()
+
+    def test_start_scan_clears_events_while_holding_the_request_lock(self) -> None:
+        root = _user_pattern(r"F\{\w+\}")
+        engine = root._engine
+        held: list[bool] = []
+
+        class Events(list):
+            def clear(self) -> None:
+                held.append(engine._request_lock.locked())
+                super().clear()
+
+        root.limit_events = Events()
+        try:
+            root.start_scan(budget_seconds=30.0)
+            self.assertEqual(held, [True])
+        finally:
+            root.close()
+
     def test_plugin_views_share_worker_but_not_events(self) -> None:
         root = _user_pattern(r"F\{\w+\}")
         first = root.for_plugin()
@@ -1002,12 +1137,16 @@ class BoundedPatternIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 full_scan=True,
             )
             first = await asyncio.wait_for(runner.run_all(), timeout=30)
+            # tool_results aliases the runner's list, so check it before rerun.
+            first_limits = [list(r.analysis_limits) for r in first.tool_results]
             self.assertIsNone(pattern._engine._process)
             second = await asyncio.wait_for(runner.run_all(), timeout=30)
+            second_limits = [list(r.analysis_limits) for r in second.tool_results]
+        self.assertEqual(first_limits, [[], []])
+        self.assertEqual(second_limits, [[], []])
         for report in (first, second):
             self.assertEqual(report.all_flags, ["CUSTOM{found}", "CUSTOM{later}"])
             self.assertEqual(report.scan_status, "completed")
-            self.assertTrue(all(not r.analysis_limits for r in report.tool_results))
         self.assertEqual(len({id(view) for view in seen}), 4)
         self.assertIsNone(pattern._engine._process)
         self.assertEqual(pattern.worker_starts, 2)
@@ -1070,6 +1209,99 @@ class BoundedPatternIntegrationTests(unittest.IsolatedAsyncioTestCase):
         pattern = scanner.get_builtin_flag_pattern()
         await self._run(self._registry(seen), pattern)
         self.assertIs(seen[0], pattern)
+
+
+class OutguessReducedCoverageTests(unittest.IsolatedAsyncioTestCase):
+    """CR-1: a rejected candidate is not a definitive negative when the
+    custom pattern could not search it; acceptance criteria are unchanged."""
+
+    FLAG_ONLY = b"\x00" * 20 + b"CUSTOM{only_evidence}"
+
+    async def _run(self, pattern, candidate: bytes | None) -> ToolResult:
+        async def command(args, *_unused):
+            data = b"\x01\x02" * 8 if args[2].startswith("dayi-invalid-") else candidate
+            if data is not None:
+                Path(args[-1]).write_bytes(data)
+            return 0, "", "", 0.001, False
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir) / "carrier.jpg"
+            target.write_bytes(b"\xff\xd8\xff" + b"\x00" * 32)
+            with patch(
+                "dayi.tools.outguess.is_tool_available", return_value=True
+            ), patch(
+                "dayi.tools.outguess.async_run_command",
+                AsyncMock(side_effect=command),
+            ):
+                return await run_outguess_bruteforce(
+                    target, pattern, wordlist_data=["candidate"], max_concurrent=1
+                )
+
+    def _assert_not_found(self, result: ToolResult) -> None:
+        self.assertFalse(result.extraction_succeeded)
+        self.assertEqual(result.return_code, 1)
+        self.assertEqual(result.flags_found, [])
+
+    async def test_plain_pattern_negative_stays_definitive(self) -> None:
+        result = await self._run(re.compile(r"OTHER\{\w+\}"), self.FLAG_ONLY)
+        self._assert_not_found(result)
+        self.assertIn("Bulunan şifre: Yok\n", result.stdout)
+
+    async def test_bounded_negative_without_reduction_stays_definitive(self) -> None:
+        bounded = _user_pattern(r"OTHER\{\w+\}")
+        try:
+            result = await self._run(bounded.for_plugin(), self.FLAG_ONLY)
+        finally:
+            bounded.close()
+        self._assert_not_found(result)
+        self.assertIn("Bulunan şifre: Yok\n", result.stdout)
+
+    async def test_bounded_flag_only_candidate_is_still_verified(self) -> None:
+        bounded = _user_pattern(r"CUSTOM\{\w+\}")
+        try:
+            result = await self._run(bounded.for_plugin(), self.FLAG_ONLY)
+        finally:
+            bounded.close()
+        self.assertTrue(result.extraction_succeeded)
+        self.assertIn("Bulunan şifre: candidate\n", result.stdout)
+
+    async def test_reduced_coverage_makes_the_negative_inconclusive(self) -> None:
+        bounded = _user_pattern(r"CUSTOM\{\w+\}")
+        try:
+            view = bounded.for_plugin()
+            with patch.object(scanner, "MAX_FLAG_REGEX_INPUT_CHARS", 4):
+                result = await self._run(view, self.FLAG_ONLY)
+        finally:
+            bounded.close()
+        self._assert_not_found(result)  # never accepted without evidence
+        self.assertNotIn("Bulunan şifre: Yok", result.stdout)
+        self.assertIn("Bulunan şifre: Belirsiz", result.stdout)
+        self.assertIn("analysis_limits", result.stdout)
+        self.assertIn("flag_regex_input_limit", [e.reason for e in view.limit_events])
+
+    async def test_reduced_coverage_without_rejected_output_stays_definitive(
+        self,
+    ) -> None:
+        bounded = _user_pattern(r"CUSTOM\{\w+\}")
+        try:
+            with patch.object(scanner, "MAX_FLAG_REGEX_INPUT_CHARS", 4):
+                result = await self._run(bounded.for_plugin(), None)
+        finally:
+            bounded.close()
+        self._assert_not_found(result)
+        self.assertIn("Bulunan şifre: Yok\n", result.stdout)
+
+    async def test_reduced_coverage_does_not_change_a_verified_success(self) -> None:
+        bounded = _user_pattern(r"CUSTOM\{\w+\}")
+        try:
+            with patch.object(scanner, "MAX_FLAG_REGEX_INPUT_CHARS", 4):
+                result = await self._run(
+                    bounded.for_plugin(), b"%PDF-1.7\n" + b"\x00" * 32
+                )
+        finally:
+            bounded.close()
+        self.assertTrue(result.extraction_succeeded)
+        self.assertIn("Bulunan şifre: candidate\n", result.stdout)
 
 
 if __name__ == "__main__":

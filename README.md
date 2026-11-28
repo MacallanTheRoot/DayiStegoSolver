@@ -309,7 +309,18 @@ Limitations:
   `DayiRunner` get a 60-second budget for that object until they call
   `start_scan()`; `close()` stops the worker. The object provides only
   `pattern`, `flags` and `finditer` (full-match `group(0)`), not `search`,
-  `match`, `findall` or `sub`.
+  `match`, `findall` or `sub`. The worker is started with `spawn`, which
+  imports the program's main module again, so a script must keep its scan
+  call and other side effects under `if __name__ == "__main__":`. A
+  `DayiRunner` plugin view kept after its scan ended is refused (reported as
+  `flag_regex_worker_failure`) and cannot use the next scan's budget.
+- OutGuess brute force accepts a candidate output only with strong evidence
+  (the flag, a known file signature or readable text). If no candidate was
+  accepted, at least one output was rejected and custom-pattern matching in
+  that plugin was reduced, the result says `Bulunan şifre: Belirsiz` instead
+  of `Yok`: a rejected output may have contained the flag. The candidate is
+  still not accepted; the reduction is listed in `analysis_limits`. Steghide
+  brute force does not depend on the pattern to accept a password.
 - Text-steganography, document and pytesseract OCR analysis already run in
   isolated child processes. There the pattern is matched inside that child and
   is bounded only by that plugin's own timeout, not by the regex budget.
@@ -507,7 +518,7 @@ order and are sorted within each tool.
 | `flag_regex_budget_exhausted` | `flag_regex` | skipped, partial | The scan's custom-pattern time budget (`--timeout`, shown in milliseconds) was used up: `skipped` means the input was not searched with the pattern, `partial` means a match was stopped because the budget ran out (flags found before the stop are kept). |
 | `flag_regex_input_limit` | `flag_regex` | skipped | An input longer than 16 Mi characters was not searched with the custom pattern. |
 | `flag_match_limit` | `flag_regex` | partial | A custom pattern found more than 1,024 distinct matches in one input; only the first 1,024 were kept. |
-| `flag_regex_worker_failure` | `flag_regex` | skipped | The custom-pattern worker could not start or stopped unexpectedly; custom-pattern matching stays off for the rest of the scan (`limit` 0, unit `none`). |
+| `flag_regex_worker_failure` | `flag_regex` | skipped, partial | The custom-pattern worker could not start, stopped unexpectedly or broke the reply protocol, or a plugin view from an earlier scan was used; custom-pattern matching stays off for the rest of the scan (`limit` 0, unit `none`). `partial` means the worker stopped after returning some matches for that input (they are kept); `skipped` means the input was not searched. |
 
 The `flag_regex` entries are explained in [Custom flag patterns](#custom-flag-patterns---flag).
 
@@ -880,7 +891,19 @@ Sınırlamalar:
   kullanan programlar, `start_scan()` çağırana kadar o nesne için 60 saniyelik
   bir bütçe alır; `close()` işçiyi durdurur. Nesne yalnız `pattern`, `flags` ve
   `finditer` (tam eşleşme, `group(0)`) sağlar; `search`, `match`, `findall`
-  veya `sub` sağlamaz.
+  veya `sub` sağlamaz. İşçi `spawn` ile başlatılır ve bu, programın ana
+  modülünü yeniden içe aktarır; bu yüzden bir betik tarama çağrısını ve diğer
+  yan etkili kodunu `if __name__ == "__main__":` altında tutmalıdır. Taraması
+  bitmiş bir `DayiRunner` eklenti görünümü sonradan kullanılırsa reddedilir
+  (`flag_regex_worker_failure` olarak raporlanır) ve sonraki taramanın
+  bütçesini kullanamaz.
+- OutGuess kaba kuvvet denemesi bir aday çıktıyı yalnız güçlü kanıtla (flag,
+  bilinen bir dosya imzası veya okunabilir metin) kabul eder. Hiçbir aday
+  kabul edilmediyse, en az bir çıktı reddedildiyse ve o eklentide özel desen
+  eşleştirmesi azaldıysa sonuç `Yok` yerine `Bulunan şifre: Belirsiz` der:
+  reddedilen bir çıktıda flag olabilir. Aday yine kabul edilmez; azalma
+  `analysis_limits` altında listelenir. Steghide kaba kuvvet denemesi bir
+  parolayı kabul etmek için desene bağlı değildir.
 - Metin steganografisi, belge ve pytesseract OCR analizi zaten yalıtılmış
   alt süreçlerde çalışır. Orada desen o alt süreçte eşleştirilir ve yalnız o
   eklentinin kendi zaman aşımıyla sınırlanır, regex bütçesiyle değil.
@@ -1058,7 +1081,7 @@ Kayıtlar `tool_results` sırasını izler ve her araç içinde sıralanır.
 | `flag_regex_budget_exhausted` | `flag_regex` | skipped, partial | Taramanın özel desen süre bütçesi (`--timeout`, milisaniye olarak gösterilir) bitti: `skipped` girdinin desenle aranmadığı, `partial` bir eşleştirmenin bütçe bittiği için durdurulduğu anlamına gelir (durmadan önce bulunan flag'ler korunur). |
 | `flag_regex_input_limit` | `flag_regex` | skipped | 16 Mi karakterden uzun bir girdi özel desenle aranmadı. |
 | `flag_match_limit` | `flag_regex` | partial | Özel desen tek bir girdide 1.024'ten fazla farklı eşleşme buldu; yalnız ilk 1.024'ü tutuldu. |
-| `flag_regex_worker_failure` | `flag_regex` | skipped | Özel desen işçisi başlatılamadı veya beklenmedik şekilde durdu; taramanın geri kalanında özel desen eşleştirmesi kapalı kalır (`limit` 0, birim `none`). |
+| `flag_regex_worker_failure` | `flag_regex` | skipped, partial | Özel desen işçisi başlatılamadı, beklenmedik şekilde durdu veya yanıt protokolüne uymadı ya da önceki bir taramanın eklenti görünümü kullanıldı; taramanın geri kalanında özel desen eşleştirmesi kapalı kalır (`limit` 0, birim `none`). `partial` işçinin o girdi için bazı eşleşmeleri döndürdükten sonra durduğu (bunlar korunur), `skipped` girdinin aranmadığı anlamına gelir. |
 
 `flag_regex` kayıtları [Özel flag desenleri](#özel-flag-desenleri---flag) bölümünde açıklanır.
 
