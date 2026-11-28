@@ -473,6 +473,46 @@ A plugin that was never reached is reported with a skip reason only when that
 rule would certainly have applied; otherwise it carries the `not_started_*`
 reason. Both fields are `null` for reports that were not produced by a scan.
 
+### Large extracted files
+
+Files extracted by binwalk, zip_cracker, the steghide empty-passphrase
+extraction and stegseek are read whole up to 8 MiB, as before. A larger
+extracted file is streamed instead of skipped when the scan uses the
+**built-in flag pattern** (no `--flag`):
+
+- It is read in 1 MiB chunks, up to **128 MiB per file**; memory use does not
+  grow with the file size (the first 8 MiB, read as before, and one chunk at
+  a time). Inside an extraction
+  directory the existing 128 MiB / 4,096-file budgets still apply and still
+  count each file's full size.
+- Results are the same as scanning the whole decoded file: UTF-8 split across
+  chunks is decoded as one text, flags crossing chunk boundaries are found,
+  each distinct flag is reported once in first-occurrence order (at most
+  1,024). This holds because every built-in match is at most 265 characters
+  long and needs only one character of context before it.
+- A file that could not be scanned completely is reported in
+  `analysis_limits`: `stream_file_byte_limit` (bytes after the first 128 MiB
+  were not scanned), `stream_match_limit` (a further distinct flag existed),
+  `stream_read_error` (reading failed part-way) or `stream_file_changed` (the
+  file changed while it was read). Flags found before the stop are kept. A
+  completely streamed file adds no entry.
+
+Limitations:
+
+- **Custom `--flag` patterns are not streamed.** An arbitrary regular
+  expression cannot be matched chunk by chunk with the same results as on the
+  whole file (unbounded repeats, anchors, word boundaries, matches longer than
+  any overlap), and the bounded custom-pattern worker does not report match
+  positions. With a custom pattern, extracted files above 8 MiB are skipped as
+  before and reported as `extracted_file_size_limit`.
+- Steghide brute-force attempts keep the 8 MiB limit, so a brute force cannot
+  multiply large reads.
+- Streaming runs in a worker thread that cannot be interrupted: after
+  cancellation or early stop it still reads that file to its end or to the
+  128 MiB cap.
+- Streaming 128 MiB costs CPU time; this is bounded per file and, inside a
+  directory, by the directory budget.
+
 ### Analysis limits
 
 *Unreleased: not part of the published v4.5.2 package.*
@@ -505,9 +545,13 @@ order and are sorted within each tool.
 
 | Reason | Source | Action | Meaning |
 |---|---|---|---|
-| `extracted_file_size_limit` | `scan_file` | skipped | An extracted file (steghide, stegseek, binwalk, zip_cracker) is larger than 8 MiB and was not scanned for flags. |
+| `extracted_file_size_limit` | `scan_file` | skipped | An extracted file (steghide, stegseek, binwalk, zip_cracker) is larger than 8 MiB and was not scanned for flags. With the built-in pattern such files are streamed instead (see [Large extracted files](#large-extracted-files)); this entry then means a custom `--flag` pattern or a steghide brute-force attempt. |
 | `directory_file_limit` | `scan_directory` | stopped | Flag scanning of an extraction directory stopped after 4,096 files; the number of remaining files is not counted. |
 | `directory_byte_budget` | `scan_directory` | stopped | Flag scanning of an extraction directory stopped at the 128 MiB aggregate budget. |
+| `stream_file_byte_limit` | `scan_file` | partial | A streamed extracted file is larger than 128 MiB; only the first 128 MiB were scanned (`observed` is the file size). Only the steghide and stegseek extractions can report it: in an extraction directory such a file stops the walk at the 128 MiB directory budget first. |
+| `stream_match_limit` | `scan_file` | partial | A streamed file contained more than 1,024 distinct flags; the first 1,024 are kept. |
+| `stream_read_error` | `scan_file` | partial | Reading a streamed file failed part-way; flags found before are kept (`limit` 0, unit `none`). |
+| `stream_file_changed` | `scan_file` | partial | A streamed file changed size or modification time while it was read, or the bytes read differ from its size when it was opened; results may not match any single version of it (`limit` 0, unit `none`). |
 | `artifact_input_limit` | `artifact_scan/stdout`, `artifact_scan/stderr` | partial | Only the first 4 Mi characters of tool output were searched for next-stage artifacts. |
 | `artifact_finding_limit` | `artifact_scan`, `artifact_scan/<stream>` | stopped | A new artifact was dropped because the 512-artifact budget of one tool result was used up; artifacts repeated in tool output also count against that budget. Without a stream, `artifact_scan` means the plugin itself returned more than 512 artifacts and the rest were dropped; those may include repeats. |
 | `subprocess_output_limit` | `subprocess_stdout`, `subprocess_stderr` | partial | The tool printed more than 10 MiB. Flags are still searched in the complete stream (within the streaming flag-match caps); artifacts, the mini-wordlist and the report use the retained prefix. |
@@ -1036,6 +1080,46 @@ Hiç ulaşılmayan bir eklenti, yalnızca ilgili atlama kuralı kesin olarak
 geçerliyse atlama nedeniyle raporlanır; aksi halde `not_started_*` nedenini
 taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
 
+### Büyük çıkarılmış dosyalar
+
+binwalk, zip_cracker, steghide'ın boş parolayla çıkarımı ve stegseek'in
+çıkardığı dosyalar eskisi gibi 8 MiB'a kadar bütün olarak okunur. Tarama
+**yerleşik flag desenini** kullanıyorsa (`--flag` yoksa), daha büyük bir
+çıkarılmış dosya atlanmak yerine parça parça taranır:
+
+- Dosya 1 MiB'lık parçalarla, **dosya başına en fazla 128 MiB** okunur; bellek
+  kullanımı dosya boyutuyla artmaz (eskisi gibi okunan ilk 8 MiB ve her seferde
+  bir parça). Bir
+  çıkarım klasöründe mevcut 128 MiB / 4.096 dosya bütçeleri aynen geçerlidir ve
+  her dosyanın tam boyutunu saymaya devam eder.
+- Sonuçlar, çözülmüş dosyanın tamamını taramakla aynıdır: parçalara bölünen
+  UTF-8 tek bir metin olarak çözülür, parça sınırlarını aşan flag'ler bulunur,
+  her farklı flag ilk görüldüğü sırayla bir kez raporlanır (en fazla 1.024).
+  Bunun nedeni, yerleşik desenin her eşleşmesinin en fazla 265 karakter
+  olması ve önünde yalnız bir karakterlik bağlam gerektirmesidir.
+- Tamamen taranamayan bir dosya `analysis_limits` altında raporlanır:
+  `stream_file_byte_limit` (ilk 128 MiB'tan sonraki baytlar taranmadı),
+  `stream_match_limit` (başka bir farklı flag vardı), `stream_read_error`
+  (okuma yarıda başarısız oldu) veya `stream_file_changed` (dosya okunurken
+  değişti). Durmadan önce bulunan flag'ler korunur. Tamamen taranan bir dosya
+  kayıt eklemez.
+
+Sınırlamalar:
+
+- **Özel `--flag` desenleri parça parça taranmaz.** Rastgele bir düzenli ifade,
+  parça parça eşleştirildiğinde dosyanın tamamındakiyle aynı sonucu
+  vermeyebilir (sınırsız tekrarlar, çapalar, kelime sınırları, örtüşme
+  payından uzun eşleşmeler) ve sınırlı özel desen işçisi eşleşme konumlarını
+  bildirmez. Özel bir desenle 8 MiB'tan büyük çıkarılmış dosyalar eskisi gibi
+  atlanır ve `extracted_file_size_limit` olarak raporlanır.
+- Steghide kaba kuvvet denemeleri 8 MiB sınırını korur; böylece kaba kuvvet
+  büyük okumaları çoğaltamaz.
+- Parça parça tarama kesilemeyen bir iş parçacığında çalışır: iptal veya
+  erken durmadan sonra da o dosyayı sonuna ya da 128 MiB sınırına kadar
+  okur.
+- 128 MiB taramak CPU süresi harcar; bu dosya başına ve bir klasörde klasör
+  bütçesiyle sınırlıdır.
+
 ### Analiz sınırları
 
 *Yayımlanmadı: yayımlanan v4.5.2 paketinin parçası değildir.*
@@ -1068,9 +1152,13 @@ Kayıtlar `tool_results` sırasını izler ve her araç içinde sıralanır.
 
 | Neden | Kaynak | Eylem | Anlamı |
 |---|---|---|---|
-| `extracted_file_size_limit` | `scan_file` | skipped | Çıkarılan bir dosya (steghide, stegseek, binwalk, zip_cracker) 8 MiB'tan büyük ve flag için taranmadı. |
+| `extracted_file_size_limit` | `scan_file` | skipped | Çıkarılan bir dosya (steghide, stegseek, binwalk, zip_cracker) 8 MiB'tan büyük ve flag için taranmadı. Yerleşik desenle bu dosyalar parça parça taranır (bkz. [Büyük çıkarılmış dosyalar](#büyük-çıkarılmış-dosyalar)); bu kayıt o durumda özel bir `--flag` desenini veya bir steghide kaba kuvvet denemesini gösterir. |
 | `directory_file_limit` | `scan_directory` | stopped | Çıkarım klasörünün flag taraması 4.096 dosyadan sonra durdu; kalan dosya sayısı sayılmaz. |
 | `directory_byte_budget` | `scan_directory` | stopped | Çıkarım klasörünün flag taraması 128 MiB toplam bütçede durdu. |
+| `stream_file_byte_limit` | `scan_file` | partial | Parça parça taranan bir çıkarılmış dosya 128 MiB'tan büyük; yalnız ilk 128 MiB tarandı (`observed` dosya boyutudur). Bunu yalnız steghide ve stegseek çıkarımları raporlayabilir: bir çıkarım klasöründe böyle bir dosya önce 128 MiB klasör bütçesinde taramayı durdurur. |
+| `stream_match_limit` | `scan_file` | partial | Parça parça taranan bir dosyada 1.024'ten fazla farklı flag vardı; ilk 1.024'ü korunur. |
+| `stream_read_error` | `scan_file` | partial | Parça parça taranan bir dosyanın okunması yarıda başarısız oldu; önce bulunan flag'ler korunur (`limit` 0, birim `none`). |
+| `stream_file_changed` | `scan_file` | partial | Parça parça taranan bir dosyanın boyutu veya değiştirilme zamanı okunurken değişti ya da okunan bayt sayısı açılıştaki boyutundan farklı; sonuçlar dosyanın tek bir sürümüne karşılık gelmeyebilir (`limit` 0, birim `none`). |
 | `artifact_input_limit` | `artifact_scan/stdout`, `artifact_scan/stderr` | partial | Araç çıktısının yalnız ilk 4 Mi karakterinde sonraki aşama artifact'ı arandı. |
 | `artifact_finding_limit` | `artifact_scan`, `artifact_scan/<akış>` | stopped | Bir araç sonucunun 512 artifact bütçesi dolduğu için yeni bir artifact bırakıldı; araç çıktısında tekrar eden artifact'lar da bu bütçeden düşer. Akış belirtilmeyen `artifact_scan`, eklentinin kendisinin 512'den fazla artifact döndürdüğü ve fazlasının bırakıldığı anlamına gelir; bırakılanlar tekrar içerebilir. |
 | `subprocess_output_limit` | `subprocess_stdout`, `subprocess_stderr` | partial | Araç 10 MiB'tan fazla çıktı verdi. Flag araması akışın tamamında yapılır (akış flag eşleşme sınırları içinde); artifact, mini-wordlist ve rapor saklanan baş kısmı kullanır. |
