@@ -122,7 +122,7 @@ async def run_stegseek(
             if out_path.is_file() and out_path.stat().st_size > 0:
                 extraction_succeeded = True
                 hits = await asyncio.to_thread(
-                    scan_file, out_path, flag_pattern, limits=limits
+                    scan_file, out_path, flag_pattern, limits=limits, stream=True
                 )
                 if hits:
                     extracted_flags["stegseek_extracted"] = hits

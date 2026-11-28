@@ -132,7 +132,7 @@ async def run_steghide(
             await async_run_command(extract_cmd, TOOL_NAME, timeout, stdin_data=b"\n")
             if out_path.exists():
                 hits = await asyncio.to_thread(
-                    scan_file, out_path, flag_pattern, limits=limits
+                    scan_file, out_path, flag_pattern, limits=limits, stream=True
                 )
                 if hits:
                     extracted_flags["steghide_extracted"] = hits

@@ -18,6 +18,7 @@ import multiprocessing
 import os
 import re
 import select
+import stat
 import struct
 import threading
 import time
@@ -27,7 +28,7 @@ from dataclasses import dataclass, replace
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from typing import Literal, Optional, Protocol
+from typing import BinaryIO, Literal, Optional, Protocol
 
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_CHARACTERS,
@@ -58,6 +59,10 @@ MAX_ARTIFACT_FINDINGS = 512
 MAX_SCAN_FILE_BYTES = 8 * 1024 * 1024
 MAX_SCAN_FILES = 4_096
 MAX_SCAN_DIRECTORY_BYTES = 128 * 1024 * 1024
+# Extracted files above MAX_SCAN_FILE_BYTES are streamed in fixed chunks, only
+# with the built-in pattern and only up to this many bytes per file (T2.4).
+MAX_STREAM_FILE_BYTES = 128 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 1024 * 1024
 MAX_FLAG_REGEX_CHARS = 512
 MAX_FLAG_MATCHES = 1_024
 MAX_BUILTIN_FLAG_CONTENT_CHARS = 256
@@ -89,6 +94,9 @@ _BUILTIN_FLAG_REGEX = (
     + r"}\}"
 )
 _BUILTIN_FLAG_PATTERN = re.compile(_BUILTIN_FLAG_REGEX)
+# Longest built-in match: the longest prefix, the braces and the content. The
+# look-behind reads one character before it; there is no look-ahead.
+_BUILTIN_FLAG_MAX_WIDTH = len("picoCTF") + MAX_BUILTIN_FLAG_CONTENT_CHARS + 2
 
 _URL_PATTERN = re.compile(r"\bhttps?://[^\s<>\"']{1,2048}", re.IGNORECASE)
 _IPV4_CANDIDATE_PATTERN = re.compile(
@@ -1093,6 +1101,126 @@ class IncrementalFlagScanner:
         return len(self._tail) + self._matched_characters
 
 
+class _BuiltinFlagStream:
+    """Stream the built-in pattern with exactly the whole-text result.
+
+    A match attempt at ``s`` reads at most ``_BUILTIN_FLAG_MAX_WIDTH``
+    characters from ``s`` and one before it, so once that much text is there
+    its outcome is final. Matching resumes at the first position that is not
+    final yet, keeping one character of look-behind context; the carried text
+    therefore never exceeds the maximum match width.
+    """
+
+    def __init__(self) -> None:
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._carry = ""
+        self._pos = 0
+        self.matches: dict[str, None] = {}
+        self.limit_reached = False
+
+    @property
+    def carried_characters(self) -> int:
+        return len(self._carry)
+
+    def feed(self, chunk: bytes) -> bool:
+        """Scan one chunk; False once a match beyond the limit stopped it."""
+        return self._scan(self._decoder.decode(chunk, final=False), final=False)
+
+    def finish(self) -> None:
+        """Flush the decoder and accept the remaining matches."""
+        self._scan(self._decoder.decode(b"", final=True), final=True)
+
+    def _scan(self, decoded: str, *, final: bool) -> bool:
+        if self.limit_reached:
+            return False
+        window = self._carry + decoded
+        width = _BUILTIN_FLAG_MAX_WIDTH
+        last_end = self._pos
+        for match in _BUILTIN_FLAG_PATTERN.finditer(window, self._pos):
+            if not final and match.start() + width > len(window):
+                break  # may still change with more text
+            value = match.group(0)
+            if value not in self.matches:
+                if len(self.matches) >= MAX_FLAG_MATCHES:
+                    self.limit_reached = True
+                    return False
+                self.matches[value] = None
+            last_end = match.end()
+        resume = max(last_end, len(window) - width + 1)
+        start = max(resume - 1, 0)  # one character of look-behind context
+        self._carry = window[start:]
+        self._pos = resume - start
+        return True
+
+
+def _stream_builtin_flags(
+    source: BinaryIO,
+    head: bytes,
+    opened: os.stat_result,
+    filepath: Path,
+    limits: list[AnalysisLimit] | None,
+    cap: int,
+) -> tuple[list[str], int, bool]:
+    """Scan ``head`` (already read) and the rest of ``source`` in chunks.
+
+    Reads at most ``cap`` bytes. Returns the matches, the bytes scanned and
+    whether the file was larger than ``cap``; the caller reports that last
+    case (per-file cap or directory budget).
+    """
+    stream = _BuiltinFlagStream()
+    view = memoryview(head)
+    offset = consumed = 0
+    stopped = read_failed = False
+    while consumed < cap:
+        want = min(_STREAM_CHUNK_BYTES, cap - consumed)
+        if offset < len(view):
+            piece = view[offset:offset + want].tobytes()
+            offset += len(piece)
+        else:
+            try:
+                piece = source.read(want)
+            except OSError as exc:
+                logger.debug(f"[scan_file] {filepath} okunurken hata: {exc}")
+                read_failed = True
+                break
+            if not piece:
+                break
+        consumed += len(piece)
+        if not stream.feed(piece):
+            stopped = True
+            break
+    if not stopped:
+        stream.finish()  # matches in the data read so far are kept
+
+    events: list[AnalysisLimit] = []
+    if stream.limit_reached:  # also when the last flush found it
+        events.append(AnalysisLimit(
+            "scan_file", "stream_match_limit", "partial", MAX_FLAG_MATCHES, "matches",
+        ))
+    if read_failed:
+        events.append(AnalysisLimit("scan_file", "stream_read_error", "partial", 0, "none"))
+    truncated = (
+        not stopped and not read_failed and opened.st_size > cap and consumed >= cap
+    )
+    try:
+        now = os.fstat(source.fileno())
+        changed = (now.st_size, now.st_mtime_ns) != (opened.st_size, opened.st_mtime_ns)
+    except OSError:
+        changed = True
+    if not stopped and not read_failed and consumed != min(opened.st_size, cap):
+        changed = True
+    if changed:
+        events.append(AnalysisLimit("scan_file", "stream_file_changed", "partial", 0, "none"))
+    if events or truncated:
+        logger.warning(
+            f"[scan_file] Yeğenim {filepath} dosyasını parça parça taradım ama "
+            "tamamını tarayamadım; rapora eksik tarama olarak yazıyorum."
+        )
+    for event in events:
+        record_analysis_limit(limits, event)
+    return list(stream.matches), consumed, truncated
+
+
 class SubprocessFlagScanner:
     """Track bounded flag matches and their stdout/stderr source."""
 
@@ -1119,17 +1247,58 @@ def scan_file(
     pattern: FlagMatcher,
     *,
     limits: list[AnalysisLimit] | None = None,
+    stream: bool = False,
 ) -> list[str]:
     """Read a bounded regular file and return unique flag matches.
 
-    An oversized file is skipped; with ``limits`` the skip is recorded.
+    An oversized file is skipped; with ``limits`` the skip is recorded. With
+    ``stream=True`` an oversized file is instead streamed in chunks (up to
+    ``MAX_STREAM_FILE_BYTES``) when ``pattern`` is the built-in pattern;
+    custom patterns are never streamed and keep the skip.
+    """
+    hits, _streamed, _truncated = _scan_file(
+        filepath, pattern, limits, MAX_STREAM_FILE_BYTES if stream else 0
+    )
+    return hits
+
+
+def _scan_file(
+    filepath: Path,
+    pattern: FlagMatcher,
+    limits: list[AnalysisLimit] | None,
+    stream_cap: int,
+    *,
+    budget: bool = False,
+) -> tuple[list[str], int, bool]:
+    """``scan_file`` streaming at most ``stream_cap`` bytes (0: no streaming).
+
+    Returns the hits, the bytes streamed and whether a streamed file was
+    larger than ``stream_cap``. That is recorded as ``stream_file_byte_limit``
+    unless ``budget`` says the cap is the caller's remaining budget.
     """
     try:
         if filepath.is_symlink() or not filepath.is_file():
-            return []
+            return [], 0, False
         with filepath.open("rb") as source:
+            # Taken before reading, so a rewrite during the read is detected.
+            opened = os.fstat(source.fileno())
             raw = source.read(MAX_SCAN_FILE_BYTES + 1)
             size = os.fstat(source.fileno()).st_size
+            if (
+                stream_cap > 0
+                and len(raw) > MAX_SCAN_FILE_BYTES
+                and pattern is _BUILTIN_FLAG_PATTERN
+                and stat.S_ISREG(opened.st_mode)  # not a device opened by a race
+            ):
+                hits, streamed, truncated = _stream_builtin_flags(
+                    source, raw, opened, filepath, limits, stream_cap
+                )
+                if truncated and not budget:
+                    record_analysis_limit(limits, AnalysisLimit(
+                        "scan_file", "stream_file_byte_limit", "partial",
+                        stream_cap, "bytes", opened.st_size,
+                    ))
+                return hits, streamed, truncated
         if len(raw) > MAX_SCAN_FILE_BYTES:
             logger.debug(
                 f"[scan_file] {filepath} güvenli tarama sınırını aştı; atlandı."
@@ -1139,12 +1308,12 @@ def scan_file(
                 MAX_SCAN_FILE_BYTES, "bytes",
                 size if size > MAX_SCAN_FILE_BYTES else None,
             ))
-            return []
+            return [], 0, False
         content = raw.decode("utf-8", errors="replace")
-        return _collect_matches(pattern, content)
+        return _collect_matches(pattern, content), 0, False
     except Exception as exc:
         logger.debug(f"[scan_file] {filepath} okunamadı yeğenim: {exc}")
-        return []
+        return [], 0, False
 
 
 def scan_directory(
@@ -1192,11 +1361,28 @@ def scan_directory(
                 )
                 record_analysis_limit(limits, event)
                 return results
+            # A streamed file may read only what is left of the budget, measured
+            # on the opened file (it can have grown since stat()).
+            allowance = MAX_SCAN_DIRECTORY_BYTES - scanned_bytes
             scanned_files += 1
-            scanned_bytes += file_size
-            found = scan_file(filepath, pattern, limits=limits)
+            found, streamed, over_budget = _scan_file(
+                filepath, pattern, limits,
+                min(MAX_STREAM_FILE_BYTES, allowance),
+                budget=allowance < MAX_STREAM_FILE_BYTES,
+            )
+            scanned_bytes += max(file_size, streamed)
             if found:
                 results[str(filepath.relative_to(directory))] = found
+            if over_budget and allowance < MAX_STREAM_FILE_BYTES:
+                logger.warning(
+                    "[scanner] Yeğenim çıkarılan dosya tarama sınırına ulaştı; "
+                    "kalanları güvenlik için es geçiyorum."
+                )
+                record_analysis_limit(limits, AnalysisLimit(
+                    "scan_directory", "directory_byte_budget", "stopped",
+                    MAX_SCAN_DIRECTORY_BYTES, "bytes",
+                ))
+                return results
     return results
 
 
