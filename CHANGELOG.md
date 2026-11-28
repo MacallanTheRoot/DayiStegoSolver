@@ -12,13 +12,13 @@ All notable changes to Dayı Stego Solver are documented here.
   instead of being skipped. Results equal a whole-file scan (flags across
   chunk boundaries and UTF-8 split across chunks included); memory stays
   bounded independently of the file size; the existing directory budgets are
-  unchanged. Incomplete streaming is reported in `analysis_limits` as
-  `stream_file_byte_limit`, `stream_match_limit`, `stream_read_error` or
-  `stream_file_changed`. Custom `--flag` patterns are not streamed (their
-  matches cannot be reproduced chunk by chunk in general) and keep the 8 MiB
-  skip with `extracted_file_size_limit`; steghide brute-force attempts keep
-  the 8 MiB limit. A streamed file is read to its end or cap even after
-  cancellation.
+  unchanged and streaming stops at the remaining directory budget. Incomplete
+  streaming is reported in `analysis_limits` as `stream_file_byte_limit`,
+  `stream_match_limit`, `stream_read_error` or `stream_file_changed`. Custom
+  `--flag` patterns are not streamed (their matches cannot be reproduced chunk
+  by chunk in general) and keep the 8 MiB skip with
+  `extracted_file_size_limit`; steghide brute-force attempts keep the 8 MiB
+  limit. A streamed file is read to its end or cap even after cancellation.
 
 - Scan reports state how the scan ended. JSON reports gain `scan_status`
   (`completed`, `early_stopped`, `cancelled` or `failed`) and

@@ -1159,10 +1159,15 @@ def _stream_builtin_flags(
     opened: os.stat_result,
     filepath: Path,
     limits: list[AnalysisLimit] | None,
-) -> list[str]:
-    """Scan ``head`` (already read) and the rest of ``source`` in chunks."""
+    cap: int,
+) -> tuple[list[str], int, bool]:
+    """Scan ``head`` (already read) and the rest of ``source`` in chunks.
+
+    Reads at most ``cap`` bytes. Returns the matches, the bytes scanned and
+    whether the file was larger than ``cap``; the caller reports that last
+    case (per-file cap or directory budget).
+    """
     stream = _BuiltinFlagStream()
-    cap = MAX_STREAM_FILE_BYTES
     view = memoryview(head)
     offset = consumed = 0
     stopped = read_failed = False
@@ -1194,11 +1199,9 @@ def _stream_builtin_flags(
         ))
     if read_failed:
         events.append(AnalysisLimit("scan_file", "stream_read_error", "partial", 0, "none"))
-    if not stopped and not read_failed and opened.st_size > cap and consumed >= cap:
-        events.append(AnalysisLimit(
-            "scan_file", "stream_file_byte_limit", "partial", cap, "bytes",
-            opened.st_size,
-        ))
+    truncated = (
+        not stopped and not read_failed and opened.st_size > cap and consumed >= cap
+    )
     try:
         now = os.fstat(source.fileno())
         changed = (now.st_size, now.st_mtime_ns) != (opened.st_size, opened.st_mtime_ns)
@@ -1208,14 +1211,14 @@ def _stream_builtin_flags(
         changed = True
     if changed:
         events.append(AnalysisLimit("scan_file", "stream_file_changed", "partial", 0, "none"))
-    if events:
+    if events or truncated:
         logger.warning(
             f"[scan_file] Yeğenim {filepath} dosyasını parça parça taradım ama "
             "tamamını tarayamadım; rapora eksik tarama olarak yazıyorum."
         )
     for event in events:
         record_analysis_limit(limits, event)
-    return list(stream.matches)
+    return list(stream.matches), consumed, truncated
 
 
 class SubprocessFlagScanner:
@@ -1253,20 +1256,49 @@ def scan_file(
     ``MAX_STREAM_FILE_BYTES``) when ``pattern`` is the built-in pattern;
     custom patterns are never streamed and keep the skip.
     """
+    hits, _streamed, _truncated = _scan_file(
+        filepath, pattern, limits, MAX_STREAM_FILE_BYTES if stream else 0
+    )
+    return hits
+
+
+def _scan_file(
+    filepath: Path,
+    pattern: FlagMatcher,
+    limits: list[AnalysisLimit] | None,
+    stream_cap: int,
+    *,
+    budget: bool = False,
+) -> tuple[list[str], int, bool]:
+    """``scan_file`` streaming at most ``stream_cap`` bytes (0: no streaming).
+
+    Returns the hits, the bytes streamed and whether a streamed file was
+    larger than ``stream_cap``. That is recorded as ``stream_file_byte_limit``
+    unless ``budget`` says the cap is the caller's remaining budget.
+    """
     try:
         if filepath.is_symlink() or not filepath.is_file():
-            return []
+            return [], 0, False
         with filepath.open("rb") as source:
-            raw = source.read(MAX_SCAN_FILE_BYTES + 1)
+            # Taken before reading, so a rewrite during the read is detected.
             opened = os.fstat(source.fileno())
-            size = opened.st_size
+            raw = source.read(MAX_SCAN_FILE_BYTES + 1)
+            size = os.fstat(source.fileno()).st_size
             if (
-                stream
+                stream_cap > 0
                 and len(raw) > MAX_SCAN_FILE_BYTES
                 and pattern is _BUILTIN_FLAG_PATTERN
                 and stat.S_ISREG(opened.st_mode)  # not a device opened by a race
             ):
-                return _stream_builtin_flags(source, raw, opened, filepath, limits)
+                hits, streamed, truncated = _stream_builtin_flags(
+                    source, raw, opened, filepath, limits, stream_cap
+                )
+                if truncated and not budget:
+                    record_analysis_limit(limits, AnalysisLimit(
+                        "scan_file", "stream_file_byte_limit", "partial",
+                        stream_cap, "bytes", opened.st_size,
+                    ))
+                return hits, streamed, truncated
         if len(raw) > MAX_SCAN_FILE_BYTES:
             logger.debug(
                 f"[scan_file] {filepath} güvenli tarama sınırını aştı; atlandı."
@@ -1276,12 +1308,12 @@ def scan_file(
                 MAX_SCAN_FILE_BYTES, "bytes",
                 size if size > MAX_SCAN_FILE_BYTES else None,
             ))
-            return []
+            return [], 0, False
         content = raw.decode("utf-8", errors="replace")
-        return _collect_matches(pattern, content)
+        return _collect_matches(pattern, content), 0, False
     except Exception as exc:
         logger.debug(f"[scan_file] {filepath} okunamadı yeğenim: {exc}")
-        return []
+        return [], 0, False
 
 
 def scan_directory(
@@ -1329,11 +1361,28 @@ def scan_directory(
                 )
                 record_analysis_limit(limits, event)
                 return results
+            # A streamed file may read only what is left of the budget, measured
+            # on the opened file (it can have grown since stat()).
+            allowance = MAX_SCAN_DIRECTORY_BYTES - scanned_bytes
             scanned_files += 1
-            scanned_bytes += file_size
-            found = scan_file(filepath, pattern, limits=limits, stream=True)
+            found, streamed, over_budget = _scan_file(
+                filepath, pattern, limits,
+                min(MAX_STREAM_FILE_BYTES, allowance),
+                budget=allowance < MAX_STREAM_FILE_BYTES,
+            )
+            scanned_bytes += max(file_size, streamed)
             if found:
                 results[str(filepath.relative_to(directory))] = found
+            if over_budget and allowance < MAX_STREAM_FILE_BYTES:
+                logger.warning(
+                    "[scanner] Yeğenim çıkarılan dosya tarama sınırına ulaştı; "
+                    "kalanları güvenlik için es geçiyorum."
+                )
+                record_analysis_limit(limits, AnalysisLimit(
+                    "scan_directory", "directory_byte_budget", "stopped",
+                    MAX_SCAN_DIRECTORY_BYTES, "bytes",
+                ))
+                return results
     return results
 
 

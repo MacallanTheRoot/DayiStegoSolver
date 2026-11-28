@@ -425,6 +425,24 @@ class StreamingFailureTests(unittest.TestCase):
             [AnalysisLimit("scan_file", "stream_file_changed", "partial", 0, "none")],
         )
 
+    def test_same_size_rewrite_during_the_first_read_is_reported(self) -> None:
+        data = b"CTF{old} " + b"." * 100
+        path = _write(self.root, "f.bin", data)
+        original = os.stat(path).st_mtime_ns
+
+        def rewrite(n, _handle):
+            if n == 1:  # while the whole-file prefix is being read
+                path.write_bytes(b"CTF{new} " + b"," * 100)
+                os.utime(path, ns=(original + 10**9, original + 10**9))
+
+        events: list[AnalysisLimit] = []
+        with small_limits(whole=10, chunk=8), self._with_reader(path, rewrite):
+            scan_file(path, BUILTIN, limits=events, stream=True)
+        self.assertIn(
+            AnalysisLimit("scan_file", "stream_file_changed", "partial", 0, "none"),
+            events,
+        )
+
     def test_symlinks_and_non_regular_files_are_not_read(self) -> None:
         target = _write(self.root, "real.bin", b"CTF{x} " + b"." * 100)
         link = self.root / "link.bin"
@@ -475,6 +493,45 @@ class StreamingDirectoryTests(unittest.TestCase):
             [AnalysisLimit("scan_directory", "directory_byte_budget", "stopped",
                            100, "bytes")],
         )
+
+    def test_files_growing_after_stat_cannot_exceed_the_directory_budget(self) -> None:
+        # stat() reports 10 bytes, but each opened file is 200 bytes: the
+        # streamed reads must stay within the remaining directory budget.
+        for name in ("a.bin", "b.bin"):
+            _write(self.root, name, b"." * 180 + f" CTF{{{name}}}".encode())
+        real_stat = Path.stat
+
+        def small_stat(self_path, *args, **kwargs):
+            st = real_stat(self_path, *args, **kwargs)
+            if self_path.suffix != ".bin":
+                return st
+            return types.SimpleNamespace(
+                st_size=10, st_mode=st.st_mode, st_mtime_ns=st.st_mtime_ns,
+            )
+
+        events: list[AnalysisLimit] = []
+        with small_limits(whole=50, chunk=16), patch.object(
+            scanner, "MAX_SCAN_DIRECTORY_BYTES", 300
+        ), patch.object(Path, "stat", small_stat):
+            results = scan_directory(self.root, BUILTIN, limits=events)
+        # The first file fits (200 <= 300); the second may read only the
+        # remaining 100 bytes, so its flag is not reached and the walk stops.
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            events,
+            [AnalysisLimit("scan_directory", "directory_byte_budget", "stopped",
+                           300, "bytes")],
+        )
+
+    def test_stable_file_exactly_filling_the_budget_still_streams(self) -> None:
+        _write(self.root, "a.bin", b"." * 191 + b" CTF{fits}")
+        events: list[AnalysisLimit] = []
+        with small_limits(whole=50, chunk=16), patch.object(
+            scanner, "MAX_SCAN_DIRECTORY_BYTES", 201
+        ):
+            results = scan_directory(self.root, BUILTIN, limits=events)
+        self.assertEqual(results, {"a.bin": ["CTF{fits}"]})
+        self.assertEqual(events, [])
 
     def test_custom_pattern_directory_keeps_skipping_large_files(self) -> None:
         _write(self.root, "big.bin", b"CUSTOM{x}" + b"." * 200)

@@ -484,7 +484,8 @@ extracted file is streamed instead of skipped when the scan uses the
   grow with the file size (the first 8 MiB, read as before, and one chunk at
   a time). Inside an extraction
   directory the existing 128 MiB / 4,096-file budgets still apply and still
-  count each file's full size.
+  count each file's full size; streaming a file stops at what is left of the
+  directory budget, measured on the opened file.
 - Results are the same as scanning the whole decoded file: UTF-8 split across
   chunks is decoded as one text, flags crossing chunk boundaries are found,
   each distinct flag is reported once in first-occurrence order (at most
@@ -1091,7 +1092,8 @@ binwalk, zip_cracker, steghide'ın boş parolayla çıkarımı ve stegseek'in
   kullanımı dosya boyutuyla artmaz (eskisi gibi okunan ilk 8 MiB ve her seferde
   bir parça). Bir
   çıkarım klasöründe mevcut 128 MiB / 4.096 dosya bütçeleri aynen geçerlidir ve
-  her dosyanın tam boyutunu saymaya devam eder.
+  her dosyanın tam boyutunu saymaya devam eder; bir dosyanın parça parça
+  taranması, açılan dosya üzerinden ölçülen kalan klasör bütçesinde durur.
 - Sonuçlar, çözülmüş dosyanın tamamını taramakla aynıdır: parçalara bölünen
   UTF-8 tek bir metin olarak çözülür, parça sınırlarını aşan flag'ler bulunur,
   her farklı flag ilk görüldüğü sırayla bir kez raporlanır (en fazla 1.024).
