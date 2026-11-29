@@ -41,6 +41,7 @@ ole = ["oletools>=0.60.1"]
 pcap = ["scapy>=2.5.0"]
 dev = [
     "build>=1.2.1",
+    "coverage[toml]==7.16.2",
     "pyflakes>=3.2",
     "pytest>=8",
     "pytest-asyncio>=0.23",
@@ -56,3 +57,15 @@ Repository = "https://github.com/MacallanTheRoot/DayiStegoSolver"
 [tool.setuptools.packages.find]
 where   = ["."]
 include = ["dayi*"]
+
+[tool.coverage.run]
+branch = true
+source = ["dayi"]
+relative_files = true
+parallel = true
+concurrency = ["multiprocessing"]
+patch = ["subprocess"]
+sigterm = true
+
+[tool.coverage.report]
+include = ["dayi/*"]
