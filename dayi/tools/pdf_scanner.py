@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
@@ -27,8 +28,6 @@ MAX_METADATA_ITEMS = 128
 MAX_METADATA_VALUE_CHARS = 16 * 1024
 MAX_PAGE_TEXT_CHARS = 256 * 1024
 MAX_COMBINED_TEXT_CHARS = 2 * 1024 * 1024
-
-_PDF_MAGIC = b"%PDF-"
 
 ProgressCallback = Callable[[int, int | None], None]
 ArtifactCallback = Callable[[str], None]
@@ -74,7 +73,7 @@ def _has_pdf_magic(target: Path) -> bool:
         return False
     try:
         with target.open("rb") as source:
-            return source.read(len(_PDF_MAGIC)) == _PDF_MAGIC
+            return detect_format(source.read(FILETYPE_HEADER_BYTES)) is FileFormat.PDF
     except OSError:
         return False
 
