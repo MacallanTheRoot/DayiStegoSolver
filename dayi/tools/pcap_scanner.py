@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
@@ -32,15 +33,10 @@ MAX_CARVED_FILES = 50
 MAX_CARVED_PAYLOAD_BYTES = 10 * 1024 * 1024
 MAX_PACKET_TEXT_BYTES = 1024 * 1024
 
-_PCAP_MAGICS = frozenset(
-    {
-        b"\xd4\xc3\xb2\xa1",
-        b"\xa1\xb2\xc3\xd4",
-        b"\x4d\x3c\xb2\xa1",
-        b"\xa1\xb2\x3c\x4d",
-        b"\x0a\x0d\x0d\x0a",
-    }
-)
+# Central formats (dayi.filetype) accepted as capture files.
+_CAPTURE_FORMATS = frozenset({FileFormat.PCAP, FileFormat.PCAPNG})
+# Payload carving keeps its own prefixes: a 4-byte PNG prefix (the central
+# table needs all 8 bytes) and lowercase labels used in carved file names.
 _CARVABLE_MAGICS = (
     (b"\x89PNG", "png"),
     (b"\xff\xd8\xff", "jpeg"),
@@ -98,10 +94,10 @@ def _has_pcap_magic(target: Path) -> bool:
         return False
     try:
         with target.open("rb") as source:
-            magic = source.read(4)
+            header = source.read(FILETYPE_HEADER_BYTES)
     except OSError:
         return False
-    return magic in _PCAP_MAGICS
+    return detect_format(header) in _CAPTURE_FORMATS
 
 
 def _validate_pcap_size(target: Path) -> None:

@@ -50,6 +50,7 @@ from dayi.document.model import (
     ExtractedDocumentArtifact,
     safe_document_value,
 )
+from dayi.filetype import FileFormat, detect_format
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
 from dayi.text_stego import analyze_text_input, detect_text_bytes
 
@@ -63,14 +64,20 @@ _GENERIC_OBJECT_NAME = re.compile(
 _ACTIVE_FIELD = re.compile(
     r"\b(?:DDEAUTO?|INCLUDETEXT|INCLUDEPICTURE|HYPERLINK)\b", re.IGNORECASE
 )
-_EXECUTABLE_MAGICS = (b"MZ", b"\x7fELF", b"#!")
-_IMAGE_MAGICS = {
-    b"\x89PNG\r\n\x1a\n": "PNG",
-    b"\xff\xd8\xff": "JPEG",
-    b"BM": "BMP",
-    b"GIF87a": "GIF",
-    b"GIF89a": "GIF",
+# Central formats (dayi.filetype) reported for embedded content.
+_MAGIC_KINDS: dict[FileFormat, str] = {
+    FileFormat.PNG: "PNG",
+    FileFormat.JPEG: "JPEG",
+    FileFormat.BMP: "BMP",
+    FileFormat.GIF: "GIF",
+    FileFormat.ZIP: "ZIP",
+    FileFormat.PDF: "PDF",
+    FileFormat.OLE: "OLE",
+    FileFormat.MZ_EXECUTABLE: "EXECUTABLE",
+    FileFormat.ELF: "EXECUTABLE",
+    FileFormat.SHEBANG_SCRIPT: "EXECUTABLE",
 }
+_IMAGE_KINDS = frozenset({"PNG", "JPEG", "BMP", "GIF"})
 _TEXT_TAGS = frozenset({"t", "delText", "instrText"})
 _REVISION_TAGS = frozenset({"ins", "del", "moveFrom", "moveTo"})
 _NORMAL_TOP_LEVEL = frozenset({
@@ -875,17 +882,13 @@ def _analyze_odf_references(
 
 
 def _magic_kind(data: bytes) -> str:
-    for magic, kind in _IMAGE_MAGICS.items():
-        if data.startswith(magic):
-            return kind
-    if data.startswith(b"PK\x03\x04"):
-        return "ZIP"
-    if data.startswith(b"%PDF-"):
-        return "PDF"
-    if data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
-        return "OLE"
-    if data.startswith(_EXECUTABLE_MAGICS):
-        return "EXECUTABLE"
+    kind = _MAGIC_KINDS.get(detect_format(data))
+    # An embedded ZIP needs a local file header; the central table also
+    # accepts the empty-archive and spanned-archive markers.
+    if kind == "ZIP" and not data.startswith(b"PK\x03\x04"):
+        kind = None
+    if kind is not None:
+        return kind
     detected = detect_text_bytes(data)
     return "TEXT" if detected.classification == "probable-text" else "BINARY"
 
@@ -902,7 +905,7 @@ def _scan_embedded_content(
     hits = scan_text(text, collector.pattern)
     if hits:
         collector.add(
-            "embedded_media" if kind in _IMAGE_MAGICS.values() else "embedded_object",
+            "embedded_media" if kind in _IMAGE_KINDS else "embedded_object",
             "bounded-static-strings", member, text, "confirmed",
             evidence=(f"magic type: {kind}",), flags=hits,
             related_artifact=related,

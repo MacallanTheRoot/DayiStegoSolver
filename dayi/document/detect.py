@@ -15,10 +15,15 @@ from dayi.document.limits import (
     MAX_XML_MEMBER_BYTES,
     MAX_ZIP_MEMBERS,
 )
+from dayi.filetype import FileFormat, signature_for
 
 OLE_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
 ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 RTF_MAGIC = b"{\\rtf"
+# Individual central signatures, tested in this module's own order.
+_OLE_SIGNATURE = signature_for(FileFormat.OLE)
+_RTF_SIGNATURE = signature_for(FileFormat.RTF)
+_ZIP_SIGNATURE = signature_for(FileFormat.ZIP)
 DOCX_MAIN_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document."
     "main+xml"
@@ -151,11 +156,13 @@ def detect_document_type(path: Path) -> DocumentType:
         return DocumentType.INVALID_DOCUMENT
     if size <= 0:
         return DocumentType.NOT_DOCUMENT
-    if header.startswith(OLE_MAGIC):
+    # OLE, then RTF, then ZIP, each on its own signature: a header such as
+    # "\n\r\r\n{\rtf" stays RTF here although detect_format reports PCAPNG.
+    if _OLE_SIGNATURE.matches(header):
         return DocumentType.OLE_DOCUMENT
-    if header.lstrip().lower().startswith(RTF_MAGIC):
+    if _RTF_SIGNATURE.matches(header):
         return DocumentType.RTF
-    if not header.startswith(ZIP_MAGICS):
+    if not _ZIP_SIGNATURE.matches(header):
         return DocumentType.NOT_DOCUMENT
     if size > MAX_PACKAGE_BYTES:
         return DocumentType.INVALID_DOCUMENT

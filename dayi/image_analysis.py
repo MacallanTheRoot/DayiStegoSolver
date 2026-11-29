@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from dayi.filetype import FileFormat, detect_format
 from dayi.text_stego import escape_unsafe_text
 
 
@@ -163,25 +164,21 @@ def sanitize_image_text(value: str, *, limit: int = FINDING_PREVIEW_LIMIT) -> st
     return escape_unsafe_text(value, limit=limit)
 
 
+# Central formats (dayi.filetype) that are supported image kinds.
+_IMAGE_KINDS: dict[FileFormat, ImageKind] = {
+    FileFormat.PNG: "PNG",
+    FileFormat.JPEG: "JPEG",
+    FileFormat.BMP: "BMP",
+    FileFormat.GIF: "GIF",
+    FileFormat.TIFF: "TIFF",
+    FileFormat.WEBP: "WEBP",
+    FileFormat.PNM: "PNM",
+}
+
+
 def detect_image_magic_bytes(header: bytes) -> ImageKind | None:
     """Classify a supported image solely from a bounded byte prefix."""
-    if header.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "PNG"
-    if header.startswith(b"\xff\xd8\xff"):
-        return "JPEG"
-    if header.startswith(b"BM"):
-        return "BMP"
-    if header.startswith((b"GIF87a", b"GIF89a")):
-        return "GIF"
-    if header.startswith((b"II*\x00", b"MM\x00*")):
-        return "TIFF"
-    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-        return "WEBP"
-    if len(header) >= 3 and header[:2] in {
-        b"P1", b"P2", b"P3", b"P4", b"P5", b"P6"
-    } and header[2:3] in b" \t\r\n":
-        return "PNM"
-    return None
+    return _IMAGE_KINDS.get(detect_format(header))
 
 
 def detect_image_magic(path: Path) -> ImageKind | None:
