@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
@@ -29,8 +30,8 @@ MAX_LABEL_CHARS = 1024
 MAX_OPENXML_MEMBERS = 4096
 MAX_OPENXML_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
 
-_OLE_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
-_ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+# Central formats (dayi.filetype) accepted as Office containers.
+_OFFICE_CONTAINER_FORMATS = frozenset({FileFormat.OLE, FileFormat.ZIP})
 
 ProgressCallback = Callable[[int, int | None], None]
 ArtifactCallback = Callable[[str], None]
@@ -78,10 +79,10 @@ def _has_office_container_magic(target: Path) -> bool:
         return False
     try:
         with target.open("rb") as source:
-            header = source.read(len(_OLE_MAGIC))
+            header = source.read(FILETYPE_HEADER_BYTES)
     except OSError:
         return False
-    return header.startswith(_OLE_MAGIC) or header.startswith(_ZIP_MAGICS)
+    return detect_format(header) in _OFFICE_CONTAINER_FORMATS
 
 
 def _validate_office_size(target: Path) -> None:
@@ -99,7 +100,7 @@ def _validate_office_size(target: Path) -> None:
 
     try:
         with target.open("rb") as source:
-            is_openxml = source.read(4).startswith(_ZIP_MAGICS)
+            is_openxml = detect_format(source.read(FILETYPE_HEADER_BYTES)) is FileFormat.ZIP
     except OSError as exc:
         raise OLESafetyError(f"cannot inspect Office input: {exc}") from exc
     if not is_openxml:
