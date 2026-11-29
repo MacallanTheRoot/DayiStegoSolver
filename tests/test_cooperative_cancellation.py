@@ -142,12 +142,30 @@ class RunCancellableThreadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repeated_cancellation_still_waits_for_the_worker(self) -> None:
         started = threading.Event()
+        saw_cancel = threading.Event()
+        release = threading.Event()
         finished: list[float] = []
-        task = asyncio.ensure_future(run_cancellable_thread(_cooperative_loop(started, finished)))
+
+        def work(cancel_event: threading.Event) -> None:
+            started.set()
+            try:
+                cancel_event.wait(OUTER_TIMEOUT_SECONDS)
+                saw_cancel.set()
+                release.wait(OUTER_TIMEOUT_SECONDS)
+            finally:
+                finished.append(time.monotonic())
+
+        task = asyncio.ensure_future(run_cancellable_thread(work))
         await _wait_until(started)
         task.cancel()
-        await asyncio.sleep(0)
-        task.cancel()
+        # The helper has received the first cancellation and is waiting.
+        await _wait_until(saw_cancel)
+        self.assertTrue(task.cancel())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        self.assertFalse(task.done())
+        self.assertEqual(finished, [])
+        release.set()
         done, _pending = await asyncio.wait({task}, timeout=OUTER_TIMEOUT_SECONDS)
         self.assertIn(task, done)
         self.assertTrue(task.cancelled())
@@ -281,6 +299,61 @@ class WorkerCheckpointTests(unittest.TestCase):
         self.assertEqual((self.root / "copy2").read_bytes(), b"x" * 10)
         self.assertEqual(binwalk_plugin._find_extraction_directory(self.tree, "missing"), self.tree / "sub")
         binwalk_plugin._validate_extraction_budget(self.tree)
+
+    def _wide_tree(self) -> Path:
+        wide = self.root / "wide"
+        for index in range(40):
+            (wide / f"d{index:02d}").mkdir(parents=True)
+        return wide
+
+    def _cancel_on_first_child_call(self, method: str, wide: Path, event: threading.Event):
+        """Patch ``Path.<method>`` to set ``event`` on its first call for a child of ``wide``."""
+        calls: list[Path] = []
+        original = getattr(Path, method)
+
+        def wrapper(path, *args, **kwargs):
+            if path.parent == wide:
+                calls.append(path)
+                event.set()
+            return original(path, *args, **kwargs)
+
+        return calls, patch.object(Path, method, wrapper)
+
+    def test_directory_pruning_checks_the_event_per_name(self) -> None:
+        # Subdirectory names come from untrusted extracted content; a wide
+        # directory must not make the worker check every remaining name.
+        wide = self._wide_tree()
+        target = self.root / "target.png"
+        target.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+        walks = {
+            "scan_directory": lambda event: scanner.scan_directory(
+                wide, scanner.get_builtin_flag_pattern(), cancel_event=event
+            ),
+            "discover_images": lambda event: image_analysis.discover_images(
+                target, wide, cancel_event=event
+            ),
+            "_find_extraction_directory": lambda event: binwalk_plugin._find_extraction_directory(
+                wide, "missing", cancel_event=event
+            ),
+            "_validate_extraction_budget": lambda event: binwalk_plugin._validate_extraction_budget(
+                wide, cancel_event=event
+            ),
+        }
+        for name, walk in walks.items():
+            with self.subTest(walk=name):
+                event = threading.Event()
+                calls, patcher = self._cancel_on_first_child_call("is_symlink", wide, event)
+                with patcher, self.assertRaises(WorkCancelled):
+                    walk(event)
+                self.assertEqual(len(calls), 1)
+
+    def test_extraction_candidates_check_the_event_per_name(self) -> None:
+        wide = self._wide_tree()
+        event = threading.Event()
+        calls, patcher = self._cancel_on_first_child_call("resolve", wide, event)
+        with patcher, self.assertRaises(WorkCancelled):
+            binwalk_plugin._find_extraction_directory(wide, "missing", cancel_event=event)
+        self.assertEqual(len(calls), 1)
 
     def test_discover_images_checks_the_event(self) -> None:
         target = self.root / "target.png"

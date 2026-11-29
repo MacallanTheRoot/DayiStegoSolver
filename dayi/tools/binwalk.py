@@ -74,10 +74,14 @@ def _find_extraction_directory(
     visited = 0
     for current, dirs, _files in os.walk(tmpdir, followlinks=False):
         check_cancelled(cancel_event)
-        dirs[:] = sorted(
-            name for name in dirs if not (Path(current) / name).is_symlink()
-        )
+        kept = []
         for name in dirs:
+            check_cancelled(cancel_event)
+            if not (Path(current) / name).is_symlink():
+                kept.append(name)
+        dirs[:] = sorted(kept)
+        for name in dirs:
+            check_cancelled(cancel_event)
             visited += 1
             if visited > MAX_DISCOVERY_ENTRIES:
                 raise ValueError("binwalk extraction entry limit exceeded")
@@ -99,7 +103,12 @@ def _validate_extraction_budget(
     entries = 0
     total_bytes = 0
     for current, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        kept = []
+        for name in dirs:
+            check_cancelled(cancel_event)
+            if not (Path(current) / name).is_symlink():
+                kept.append(name)
+        dirs[:] = kept
         check_cancelled(cancel_event)
         for name in files:
             check_cancelled(cancel_event)

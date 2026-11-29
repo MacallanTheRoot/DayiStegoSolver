@@ -426,9 +426,20 @@ class QRCancellationTests(_QRAndOCRCase):
             finally:
                 exits.append(time.monotonic())
 
+        events: list[threading.Event] = []
+        helper = qr_scanner.run_cancellable_thread
+
+        async def spy(work):
+            def recorded(event: threading.Event):
+                events.append(event)
+                return work(event)
+
+            return await helper(recorded)
+
         with (
             patch.object(qr_scanner, "discover_images", return_value=(self.source(),)),
             patch.object(qr_scanner, "inspect_image_dimensions", inspect),
+            patch.object(qr_scanner, "run_cancellable_thread", spy),
         ):
             task = asyncio.ensure_future(qr_scanner.run_qr_scanner(
                 self.target, self.workspace, PATTERN,
@@ -436,9 +447,11 @@ class QRCancellationTests(_QRAndOCRCase):
             ))
             await _wait_until(started)
             task.cancel()
-            await asyncio.sleep(0.1)
-            # A single inspection is not interruptible; the plugin waits for it.
+            # The helper received the cancellation (inspection's event set) ...
+            await _wait_until(events[-1])
+            # ... but a single inspection is not interruptible; the plugin waits for it.
             self.assertFalse(task.done())
+            self.assertEqual(exits, [])
             release.set()
             done, _pending = await asyncio.wait({task}, timeout=OUTER_TIMEOUT_SECONDS)
         self.assertIn(task, done)

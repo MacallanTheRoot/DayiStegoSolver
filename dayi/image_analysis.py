@@ -374,9 +374,12 @@ def discover_images(
     if workspace.is_dir():
         for root, directories, files in os.walk(workspace, followlinks=False):
             check_cancelled(cancel_event)
-            directories[:] = sorted(
-                name for name in directories if not (Path(root) / name).is_symlink()
-            )
+            kept = []
+            for name in directories:
+                check_cancelled(cancel_event)
+                if not (Path(root) / name).is_symlink():
+                    kept.append(name)
+            directories[:] = sorted(kept)
             for name in sorted(files):
                 check_cancelled(cancel_event)
                 visited += 1

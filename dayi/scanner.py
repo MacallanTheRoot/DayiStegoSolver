@@ -1343,7 +1343,12 @@ def scan_directory(
     scanned_files = 0
     scanned_bytes = 0
     for root, dirs, files in os.walk(directory, followlinks=False):
-        dirs[:] = [name for name in dirs if not (Path(root) / name).is_symlink()]
+        kept = []
+        for name in dirs:
+            check_cancelled(cancel_event)
+            if not (Path(root) / name).is_symlink():
+                kept.append(name)
+        dirs[:] = kept
         check_cancelled(cancel_event)
         for filename in files:
             check_cancelled(cancel_event)
