@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from dayi.tools import ole_scanner
 from dayi.tools.ole_scanner import OLESafetyError, _has_office_container_magic, _validate_office_size
@@ -30,31 +31,48 @@ def _baseline_has_office_container_magic(target: Path) -> bool:
 
 
 def _baseline_validate_office_size(target: Path) -> None:
-    size = target.stat().st_size
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        raise OLESafetyError(f"cannot stat Office input: {exc}") from exc
     if size <= 0:
         raise OLESafetyError("Office input is empty")
     if size > ole_scanner.MAX_OFFICE_BYTES:
-        raise OLESafetyError(f"Office size {size} exceeds safety limit {ole_scanner.MAX_OFFICE_BYTES}")
-    with target.open("rb") as source:
-        is_openxml = source.read(4).startswith(_ZIPS)
+        raise OLESafetyError(
+            f"Office size {size} exceeds safety limit {ole_scanner.MAX_OFFICE_BYTES}"
+        )
+
+    try:
+        with target.open("rb") as source:
+            is_openxml = source.read(4).startswith(_ZIPS)
+    except OSError as exc:
+        raise OLESafetyError(f"cannot inspect Office input: {exc}") from exc
     if not is_openxml:
         return
+
     try:
         with zipfile.ZipFile(target) as archive:
             members = archive.infolist()
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise OLESafetyError(f"invalid OpenXML ZIP container: {exc}") from exc
     if len(members) > ole_scanner.MAX_OPENXML_MEMBERS:
-        raise OLESafetyError("member count")
-    if sum(member.file_size for member in members) > ole_scanner.MAX_OPENXML_UNCOMPRESSED_BYTES:
-        raise OLESafetyError("expanded size")
+        raise OLESafetyError(
+            f"OpenXML member count {len(members)} exceeds safety limit "
+            f"{ole_scanner.MAX_OPENXML_MEMBERS}"
+        )
+    total_uncompressed = sum(member.file_size for member in members)
+    if total_uncompressed > ole_scanner.MAX_OPENXML_UNCOMPRESSED_BYTES:
+        raise OLESafetyError(
+            f"OpenXML expanded size {total_uncompressed} exceeds safety limit "
+            f"{ole_scanner.MAX_OPENXML_UNCOMPRESSED_BYTES}"
+        )
 
 
 def _outcome(function, path: Path) -> str:
     try:
         function(path)
     except OLESafetyError as exc:
-        return type(exc).__name__ + ": " + str(exc).split(":")[0]
+        return f"{type(exc).__name__}: {exc}"
     return "ok"
 
 
@@ -80,6 +98,34 @@ class OfficeContainerEquivalenceTests(unittest.TestCase):
                             _outcome(_validate_office_size, path),
                             _outcome(_baseline_validate_office_size, path),
                         )
+
+    def test_size_and_zip_bomb_limits_match_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            package = root / "many.docx"
+            with zipfile.ZipFile(package, "w") as archive:
+                for index in range(3):
+                    archive.writestr(f"part{index}.xml", "x" * 100)
+            ole = root / "a.doc"
+            ole.write_bytes(_OLE + b"\x00" * 32)
+            limits = (
+                ("MAX_OPENXML_MEMBERS", 2),
+                ("MAX_OPENXML_UNCOMPRESSED_BYTES", 250),
+                ("MAX_OFFICE_BYTES", 16),
+            )
+            for name, value in limits:
+                with self.subTest(limit=name), patch.object(ole_scanner, name, value):
+                    for path in (package, ole):
+                        self.assertEqual(
+                            _outcome(_validate_office_size, path),
+                            _outcome(_baseline_validate_office_size, path),
+                        )
+                    self.assertNotEqual(_outcome(_validate_office_size, package), "ok")
+            missing = root / "missing.doc"
+            self.assertEqual(
+                _outcome(_validate_office_size, missing),
+                _outcome(_baseline_validate_office_size, missing),
+            )
 
     def test_fallbacks_are_false(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
