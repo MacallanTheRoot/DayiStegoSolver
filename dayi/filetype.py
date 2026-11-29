@@ -37,7 +37,12 @@ Scope and precedence:
   so a multi-byte ``memoryview`` is still limited to 16 bytes. Inputs must
   be contiguous bytes-like objects; other objects raise ``TypeError``.
 
-Existing callers keep their own tables until they are migrated (T2.6).
+Callers map these formats to their own labels and subsets (``get_file_type``,
+extraction evidence, image, document, Office, PDF and PCAP gates, embedded
+content kinds) and keep any stricter rule they had, such as ZIP needing
+``PK\\x03\\x04``. Checks with different semantics keep their own code: the
+PCAP payload carver, the QR and text decoders' compression triggers, parser
+signature checks, and RTF detection over whole documents.
 """
 from __future__ import annotations
 
