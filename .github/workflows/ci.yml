@@ -53,14 +53,157 @@ jobs:
           python -c "import dayi; print(dayi.__version__)"
           python -m dayi.cli --version
 
-      - name: Run tests
-        run: python -m pytest -q
+      - name: Run tests with coverage
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/dayi-core.coverage
+        run: |
+          python -m coverage run -m pytest -q
+          python -m coverage combine
+          python -m coverage report
+          python -m coverage json -o "${RUNNER_TEMP}/dayi-core-coverage.json"
+
+      - name: Upload core coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-core-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/dayi-core-coverage.json
+          if-no-files-found: error
+          retention-days: 10
 
       - name: Run static checks
         run: |
           python -m pyflakes dayi tests scripts/validate_distribution.py
           python -m compileall -q dayi tests scripts/validate_distribution.py
           git diff --check
+
+  full-extras:
+    name: Full-extras tests (Python 3.13)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13.14"
+
+      - name: Install optional system tools
+        timeout-minutes: 4
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 \
+            -o APT::Update::Error-Mode=any update
+          sudo --preserve-env=DEBIAN_FRONTEND apt-get -o Acquire::Retries=2 \
+            -o Acquire::http::Timeout=25 install -y --no-install-recommends \
+            tesseract-ocr zbar-tools steghide outguess
+          dpkg-query -W tesseract-ocr zbar-tools steghide outguess
+          for tool in tesseract zbarimg steghide outguess; do
+            command -v "$tool"
+          done
+          tesseract --list-langs | grep -Fx eng
+
+      - name: Install full extras and QR test fixture dependency
+        timeout-minutes: 5
+        run: |
+          # Pin the CI resolution, including the local wheel's build dependencies.
+          constraints="${RUNNER_TEMP}/dayi-full-extras-constraints.txt"
+          cat > "$constraints" <<'EOF'
+          aiohappyeyeballs==2.7.1
+          aiohttp==3.14.5
+          aiosignal==1.4.0
+          attrs==26.1.0
+          build==1.6.1
+          cffi==2.1.1
+          colorclass==2.2.2
+          coverage==7.16.2
+          cryptography==50.0.2
+          easygui==0.98.3
+          frozenlist==1.8.0
+          hypothesis==6.168.5
+          idna==3.20
+          iniconfig==2.3.1
+          markdown-it-py==4.3.0
+          mdurl==0.1.2
+          msoffcrypto-tool==6.1.0
+          multidict==7.2.1
+          numpy==2.5.5
+          olefile==0.47
+          oletools==0.60.2
+          opencv-python-headless==5.1.0.95
+          packaging==26.4
+          pcodedmp==1.2.6
+          pillow==13.0.0
+          pluggy==1.7.0
+          propcache==0.5.4
+          pycparser==3.12
+          pyflakes==4.1.0
+          pygments==2.21.0
+          pyparsing==3.3.3
+          pypdf==7.2.0
+          pyproject-hooks==1.3.3
+          pytesseract==0.3.13
+          pytest-asyncio==1.5.0
+          pytest==9.2.0
+          qrcode==8.2
+          rich==15.0.0
+          scapy==2.8.0
+          setuptools==84.2.1
+          sortedcontainers==2.4.0
+          wheel==0.48.0
+          yarl==1.25.1
+          EOF
+          python -m pip --isolated --disable-pip-version-check install \
+            --index-url https://pypi.org/simple --only-binary=:all: \
+            --timeout 30 --retries 3 "pip==26.3"
+          python -m pip --isolated --disable-pip-version-check install \
+            --index-url https://pypi.org/simple --only-binary=:all: \
+            --timeout 30 --retries 3 --constraint "$constraints" \
+            --build-constraint "$constraints" \
+            ".[dev,ui,integration,ocr,qr,pdf,ole,pcap]" qrcode
+          python -m pip check
+          python -m pip list --format=freeze
+
+      - name: Run full suite with coverage and report skips
+        timeout-minutes: 10
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/dayi-full-extras.coverage
+        run: |
+          results="${RUNNER_TEMP}/dayi-full-extras-pytest.xml"
+          python -m coverage run -m pytest -q -rs --junitxml="$results"
+          # All optional test dependencies are expected to be available in this job.
+          python - "$results" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+
+          suite = ElementTree.parse(sys.argv[1])
+          if suite.find(".//skipped") is not None:
+              raise SystemExit("Unexpected test skips in the full-extras suite. See pytest output.")
+          PY
+          python -m coverage combine
+          python -m coverage report
+          python -m coverage json -o "${RUNNER_TEMP}/dayi-full-extras-coverage.json"
+
+      - name: Upload full-extras coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-full-extras-py3.13
+          path: ${{ runner.temp }}/dayi-full-extras-coverage.json
+          if-no-files-found: error
+          retention-days: 10
+
+      - name: Smoke-test bounded parser fixtures
+        timeout-minutes: 1
+        run: python -B scripts/fuzz_parsers.py --mode smoke --require-extras
 
   package:
     name: Build and smoke test
