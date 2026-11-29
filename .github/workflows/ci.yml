@@ -201,6 +201,10 @@ jobs:
           if-no-files-found: error
           retention-days: 10
 
+      - name: Smoke-test bounded parser fixtures
+        timeout-minutes: 1
+        run: python -B scripts/fuzz_parsers.py --mode smoke --require-extras
+
   package:
     name: Build and smoke test
     needs: test
