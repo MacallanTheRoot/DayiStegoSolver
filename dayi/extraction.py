@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from dayi.filetype import FileFormat, detect_format
+
 if TYPE_CHECKING:
     from dayi.scanner import FlagMatcher
 
@@ -36,28 +38,34 @@ class ExtractionEvidence:
     content_sha256: str | None = None
 
 
+# Central formats (dayi.filetype) that count as strong extraction evidence.
+# Weaker table entries (zlib, PNM, TIFF, WEBP, PCAP/PCAPNG, executables, RTF)
+# are deliberately not evidence here.
+_EVIDENCE_FORMATS = frozenset({
+    FileFormat.WAV,
+    FileFormat.JPEG,
+    FileFormat.PNG,
+    FileFormat.BMP,
+    FileFormat.ZIP,
+    FileFormat.PDF,
+    FileFormat.GIF,
+    FileFormat.OLE,
+    FileFormat.GZIP,
+    FileFormat.RAR,
+    FileFormat.SEVEN_ZIP,
+})
+# The spanned-archive marker PK 07 08 is not ZIP evidence.
+_EVIDENCE_ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06")
+
+
 def _known_magic(data: bytes) -> str | None:
     """Return a stable label for a recognized file signature."""
-    signatures = (
-        (b"\xff\xd8\xff", "JPEG"),
-        (b"\x89PNG\r\n\x1a\n", "PNG"),
-        (b"BM", "BMP"),
-        (b"PK\x03\x04", "ZIP"),
-        (b"PK\x05\x06", "ZIP"),
-        (b"%PDF-", "PDF"),
-        (b"GIF87a", "GIF"),
-        (b"GIF89a", "GIF"),
-        (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE"),
-        (b"\x1f\x8b", "GZIP"),
-        (b"Rar!\x1a\x07", "RAR"),
-        (b"7z\xbc\xaf\x27\x1c", "7ZIP"),
-    )
-    if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
-        return "WAV"
-    for signature, label in signatures:
-        if data.startswith(signature):
-            return label
-    return None
+    detected = detect_format(data)
+    if detected not in _EVIDENCE_FORMATS:
+        return None
+    if detected is FileFormat.ZIP and not data.startswith(_EVIDENCE_ZIP_MAGICS):
+        return None
+    return detected.value
 
 
 def _printable_ratio(data: bytes) -> float:
