@@ -140,6 +140,19 @@ SIGNATURES: tuple[Signature, ...] = (
     Signature(FileFormat.RTF, _at0(b"{\\rtf"), lenient=True),
 )
 
+_SIGNATURES_BY_FORMAT: dict[FileFormat, Signature] = {
+    signature.format: signature for signature in SIGNATURES
+}
+
+
+def signature_for(file_format: FileFormat) -> Signature:
+    """Return the table entry for one format; ``KeyError`` for ``UNKNOWN``.
+
+    For callers that must test signatures in their own order, for example
+    RTF before PCAPNG in ``document/detect.py``.
+    """
+    return _SIGNATURES_BY_FORMAT[file_format]
+
 
 def detect_format(header: bytes | bytearray | memoryview) -> FileFormat:
     """Classify the leading bytes; return ``FileFormat.UNKNOWN`` if none match."""
