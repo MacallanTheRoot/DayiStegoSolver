@@ -378,11 +378,25 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
     )
 
 
+def _flag_sources(result: ToolResult, flag: str) -> list[str]:
+    """Terminal sources for one flag: its decoder or document label."""
+    sources = [result.tool_name] if flag in result.flags_found else []
+    for label, hits in result.extracted_flags.items():
+        if flag in hits:
+            sources.append(
+                label
+                if label.startswith(("text_stego:", "document:", "document_style:"))
+                else result.tool_name
+            )
+    return sources
+
+
 PLUGIN_SPECS = (
     ToolPlugin(
         plugin_id="document_stego_scanner",
         phase=PluginPhase.ARCHIVE,
         priority=5,
         run=_plugin_run,
+        source_formatter=_flag_sources,
     ),
 )
