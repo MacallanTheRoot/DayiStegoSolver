@@ -415,5 +415,6 @@ class CentralTableCoversExistingClassifiersTests(unittest.TestCase):
             with self.subTest(source=source, magic=magic):
                 self.assertEqual(filetype.detect_format(magic).value, expected)
 
+
 if __name__ == "__main__":
     unittest.main()
