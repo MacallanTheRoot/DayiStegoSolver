@@ -22,8 +22,10 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
+from dayi.cancellation import check_cancelled, run_cancellable_thread
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, scan_directory
 from dayi.tools._base import async_run_command, is_tool_available, make_skipped_result
@@ -40,19 +42,28 @@ MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
 _COPY_CHUNK_BYTES = 1024 * 1024
 
 
-def _copy_target_safely(target: Path, destination: Path) -> None:
+def _copy_target_safely(
+    target: Path,
+    destination: Path,
+    cancel_event: threading.Event | None = None,
+) -> None:
     """Copy a target without following or overwriting a destination symlink."""
     if destination.is_symlink() or destination.exists():
         raise ValueError("binwalk target-copy destination already exists")
     with target.open("rb") as source, destination.open("xb") as output:
         while True:
+            check_cancelled(cancel_event)
             chunk = source.read(_COPY_CHUNK_BYTES)
             if not chunk:
                 break
             output.write(chunk)
 
 
-def _find_extraction_directory(tmpdir: Path, target_name: str) -> Path:
+def _find_extraction_directory(
+    tmpdir: Path,
+    target_name: str,
+    cancel_event: threading.Event | None = None,
+) -> Path:
     """Find a real extraction directory without following hostile symlinks."""
     root = tmpdir.resolve()
     standard = tmpdir / f"_{target_name}.extracted"
@@ -62,6 +73,7 @@ def _find_extraction_directory(tmpdir: Path, target_name: str) -> Path:
     candidates: list[Path] = []
     visited = 0
     for current, dirs, _files in os.walk(tmpdir, followlinks=False):
+        check_cancelled(cancel_event)
         dirs[:] = sorted(
             name for name in dirs if not (Path(current) / name).is_symlink()
         )
@@ -78,14 +90,19 @@ def _find_extraction_directory(tmpdir: Path, target_name: str) -> Path:
     return min(candidates, key=lambda path: len(path.parts), default=tmpdir)
 
 
-def _validate_extraction_budget(root: Path) -> None:
+def _validate_extraction_budget(
+    root: Path,
+    cancel_event: threading.Event | None = None,
+) -> None:
     """Reject extraction trees whose regular files exceed bounded quotas."""
     resolved_root = root.resolve()
     entries = 0
     total_bytes = 0
     for current, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        check_cancelled(cancel_event)
         for name in files:
+            check_cancelled(cancel_event)
             entries += 1
             if entries > MAX_DISCOVERY_ENTRIES:
                 raise ValueError("binwalk extraction entry limit exceeded")
@@ -143,7 +160,9 @@ async def run_binwalk(
     try:
         # Copy target into tmpdir so binwalk writes all extractions relative to it
         target_copy = tmpdir / target.name
-        await asyncio.to_thread(_copy_target_safely, target, target_copy)
+        await run_cancellable_thread(
+            lambda event: _copy_target_safely(target, target_copy, event)
+        )
 
         # Keep a command-free ZIP dd rule after binwalk's default extractors.
         # If unzip/jar/7z reject a protected archive, this final rule leaves the
@@ -183,11 +202,15 @@ async def run_binwalk(
         if not timed_out:
             logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
 
-            extract_dir = await asyncio.to_thread(
-                _find_extraction_directory, tmpdir, target_copy.name
+            extract_dir = await run_cancellable_thread(
+                lambda event: _find_extraction_directory(
+                    tmpdir, target_copy.name, event
+                )
             )
             try:
-                await asyncio.to_thread(_validate_extraction_budget, extract_dir)
+                await run_cancellable_thread(
+                    lambda event: _validate_extraction_budget(extract_dir, event)
+                )
             except (OSError, ValueError) as exc:
                 logger.warning(
                     f"[binwalk] Çıkarım güvenlik sınırını aştı yeğenim: {exc}"
@@ -218,8 +241,10 @@ async def run_binwalk(
             extracted_dir_str = str(extract_dir)
             logger.debug(f"[binwalk] Çıkarım klasörü taranıyor: {extract_dir}")
 
-            extracted_flags = await asyncio.to_thread(
-                scan_directory, extract_dir, flag_pattern, limits=limits
+            extracted_flags = await run_cancellable_thread(
+                lambda event: scan_directory(
+                    extract_dir, flag_pattern, limits=limits, cancel_event=event
+                )
             )
 
             if extracted_flags:
