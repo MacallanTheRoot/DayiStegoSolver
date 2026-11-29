@@ -248,7 +248,8 @@ def parse_case(target: str, path: Path, required: bool) -> str:
         check_output(result.expanded_bytes + sum(item.size for item in result.extracted_artifacts)
                      + sum(len(item.value.encode("utf-8")) for item in result.findings))
         check_seed(required, any(FLAG in item.value for item in result.findings))
-        if any("internal parser error" in error.lower() for error in result.errors):
+        if any(error.startswith("OpenXML analysis failed safely:")
+               or "internal parser error" in error.lower() for error in result.errors):
             raise AssertionError("document analyzer reported an internal parser error")
         if result.errors:
             return "rejected"
