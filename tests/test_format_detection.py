@@ -317,7 +317,7 @@ class CentralTableCoversExistingClassifiersTests(unittest.TestCase):
         from dayi.extraction import _known_magic
         from dayi.image_analysis import detect_image_magic_bytes
         from dayi.tools.ole_scanner import _has_office_container_magic
-        from dayi.tools.pcap_scanner import _PCAP_MAGICS, _carvable_magic
+        from dayi.tools.pcap_scanner import _carvable_magic, _has_pcap_magic
         from dayi.tools.pdf_scanner import _has_pdf_magic
         from dayi.tools.qr_scanner import classify_qr_payload
 
@@ -345,7 +345,7 @@ class CentralTableCoversExistingClassifiersTests(unittest.TestCase):
                             self.assertIn(central, executables, source)
                         else:
                             self.assertEqual(central, label, source)
-                    if header[:4] in _PCAP_MAGICS:
+                    if _has_pcap_magic(path):
                         self.assertIn(central, {"PCAP", "PCAPNG"})
                     if _has_pdf_magic(path):
                         self.assertEqual(central, "PDF")
@@ -362,28 +362,58 @@ class CentralTableCoversExistingClassifiersTests(unittest.TestCase):
                          "GZIP", "RAR", "7ZIP", "TIFF", "WEBP", "PNM"} <= recognised)
 
     def test_existing_signature_constants_are_in_the_table(self) -> None:
-        """Reverse direction: constants of existing tables are recognised."""
+        """Reverse direction over the signatures the callers declared at f15429f.
+
+        The list is frozen here (module constants and function-local literals)
+        so that migrating a caller and removing its private constants cannot
+        weaken this check.
+        """
         from dayi import filetype
-        from dayi.document import detect as document_detect
-        from dayi.document import openxml
-        from dayi.tools import ole_scanner, pcap_scanner, pdf_scanner
 
-        constants = [
-            *document_detect.ZIP_MAGICS, document_detect.OLE_MAGIC, document_detect.RTF_MAGIC,
-            *ole_scanner._ZIP_MAGICS, ole_scanner._OLE_MAGIC, pdf_scanner._PDF_MAGIC,
-            *pcap_scanner._PCAP_MAGICS, *openxml._EXECUTABLE_MAGICS, *openxml._IMAGE_MAGICS,
-            *(magic for magic, _ in pcap_scanner._CARVABLE_MAGICS),
-        ]
-        # Documented divergence (T2.6): the carver's 4-byte PNG prefix is not a full signature.
-        stricter = {b"\x89PNG"}
-        for magic in constants:
-            with self.subTest(magic=magic):
-                detected = filetype.detect_format(magic)
-                if magic in stricter:
-                    self.assertIs(detected, filetype.FileFormat.UNKNOWN)
-                else:
-                    self.assertIsNot(detected, filetype.FileFormat.UNKNOWN)
-
+        riff = b"RIFF\x24\x00\x00\x00"
+        inventory = (
+            # S1 get_file_type
+            ("S1", b"\xff\xd8\xff", "JPEG"), ("S1", b"\x89PNG\r\n\x1a\n", "PNG"),
+            ("S1", b"BM", "BMP"), ("S1", riff + b"WAVE", "WAV"), ("S1", b"PK\x03\x04", "ZIP"),
+            # S2 extraction._known_magic
+            ("S2", riff + b"WAVE", "WAV"), ("S2", b"\xff\xd8\xff", "JPEG"),
+            ("S2", b"\x89PNG\r\n\x1a\n", "PNG"), ("S2", b"BM", "BMP"),
+            ("S2", b"PK\x03\x04", "ZIP"), ("S2", b"PK\x05\x06", "ZIP"), ("S2", b"%PDF-", "PDF"),
+            ("S2", b"GIF87a", "GIF"), ("S2", b"GIF89a", "GIF"),
+            ("S2", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE"), ("S2", b"\x1f\x8b", "GZIP"),
+            ("S2", b"Rar!\x1a\x07", "RAR"), ("S2", b"7z\xbc\xaf\x27\x1c", "7ZIP"),
+            # S3 detect_image_magic_bytes
+            ("S3", b"\x89PNG\r\n\x1a\n", "PNG"), ("S3", b"\xff\xd8\xff", "JPEG"), ("S3", b"BM", "BMP"),
+            ("S3", b"GIF87a", "GIF"), ("S3", b"GIF89a", "GIF"), ("S3", b"II*\x00", "TIFF"),
+            ("S3", b"MM\x00*", "TIFF"), ("S3", riff + b"WEBP", "WEBP"),
+            *(("S3", b"P%d" % n + ws, "PNM") for n in range(1, 7) for ws in (b" ", b"\t", b"\r", b"\n")),
+            # S4 detect_document_type
+            ("S4", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE"), ("S4", b"{\\rtf", "RTF"),
+            ("S4", b"PK\x03\x04", "ZIP"), ("S4", b"PK\x05\x06", "ZIP"), ("S4", b"PK\x07\x08", "ZIP"),
+            # S5 ole_scanner
+            ("S5", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE"), ("S5", b"PK\x03\x04", "ZIP"),
+            ("S5", b"PK\x05\x06", "ZIP"), ("S5", b"PK\x07\x08", "ZIP"),
+            # S6 pdf_scanner
+            ("S6", b"%PDF-", "PDF"),
+            # S7a pcap_scanner capture magic
+            ("S7a", b"\xd4\xc3\xb2\xa1", "PCAP"), ("S7a", b"\xa1\xb2\xc3\xd4", "PCAP"),
+            ("S7a", b"\x4d\x3c\xb2\xa1", "PCAP"), ("S7a", b"\xa1\xb2\x3c\x4d", "PCAP"),
+            ("S7a", b"\x0a\x0d\x0d\x0a", "PCAPNG"),
+            # S7b pcap carver; its 4-byte PNG prefix is stricter in the table (D-048).
+            ("S7b", b"\x89PNG", "UNKNOWN"), ("S7b", b"\xff\xd8\xff", "JPEG"),
+            ("S7b", b"PK\x03\x04", "ZIP"), ("S7b", b"%PDF-", "PDF"),
+            # S8 openxml._magic_kind
+            ("S8", b"\x89PNG\r\n\x1a\n", "PNG"), ("S8", b"\xff\xd8\xff", "JPEG"), ("S8", b"BM", "BMP"),
+            ("S8", b"GIF87a", "GIF"), ("S8", b"GIF89a", "GIF"), ("S8", b"PK\x03\x04", "ZIP"),
+            ("S8", b"%PDF-", "PDF"), ("S8", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE"),
+            ("S8", b"MZ", "MZ_EXECUTABLE"), ("S8", b"\x7fELF", "ELF"), ("S8", b"#!", "SHEBANG_SCRIPT"),
+            # C1/C2 qr_scanner compression triggers
+            ("C1", b"\x1f\x8b", "GZIP"), ("C1", b"x\x9c", "ZLIB"), ("C1", b"x\xda", "ZLIB"),
+            ("C2", b"x\x01", "ZLIB"),
+        )
+        for source, magic, expected in inventory:
+            with self.subTest(source=source, magic=magic):
+                self.assertEqual(filetype.detect_format(magic).value, expected)
 
 if __name__ == "__main__":
     unittest.main()
