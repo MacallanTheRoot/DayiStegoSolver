@@ -37,6 +37,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Protocol, TypeVar
 
+from dayi.filetype import FileFormat, detect_format
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, record_analysis_limit
 
@@ -224,6 +225,16 @@ class FileType(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
+# Central signatures (dayi.filetype) that map to a carrier FileType.
+_FILE_TYPES: dict[FileFormat, FileType] = {
+    FileFormat.JPEG: FileType.JPEG,
+    FileFormat.PNG: FileType.PNG,
+    FileFormat.BMP: FileType.BMP,
+    FileFormat.WAV: FileType.WAV,
+    FileFormat.ZIP: FileType.ZIP,
+}
+
+
 def _looks_like_utf8_text(data: bytes) -> bool:
     """Classify bounded UTF-8 content without trusting the filename extension."""
     if not data or b"\x00" in data:
@@ -246,8 +257,9 @@ def get_file_type(path: Path) -> FileType:
     Identify a file's format by reading its leading magic bytes.
 
     Never relies on file extensions or MIME type headers — those are trivially
-    spoofed in CTF challenges. Reads a bounded prefix, checks known signatures
-    first, and then classifies strongly printable UTF-8 content.
+    spoofed in CTF challenges. Reads a bounded prefix, checks the signatures
+    below in the central table (dayi.filetype), and then classifies strongly
+    printable UTF-8 content.
 
     Supported signatures:
       - JPEG : FF D8 FF              (offset 0)
@@ -271,21 +283,13 @@ def get_file_type(path: Path) -> FileType:
         logger.debug(f"[get_file_type] Dosyanın başı okunamadı yeğenim ({path}): {exc}")
         return FileType.UNKNOWN
 
-    if header[:3] == b"\xff\xd8\xff":
-        return FileType.JPEG
-
-    if header[:8] == b"\x89PNG\r\n\x1a\n":
-        return FileType.PNG
-
-    if header[:2] == b"BM":
-        return FileType.BMP
-
-    # WAV: RIFF at byte 0, WAVE at byte 8 (bytes 4–7 are file size, variable)
-    if header[:4] == b"RIFF" and header[8:12] == b"WAVE":
-        return FileType.WAV
-
-    if header[:4] == b"PK\x03\x04":
-        return FileType.ZIP
+    detected = _FILE_TYPES.get(detect_format(header))
+    # A ZIP carrier needs a local file header; the central table also accepts
+    # the empty-archive and spanned-archive markers.
+    if detected is FileType.ZIP and not header.startswith(b"PK\x03\x04"):
+        detected = None
+    if detected is not None:
+        return detected
 
     if _looks_like_utf8_text(header):
         return FileType.TEXT
