@@ -53,8 +53,22 @@ jobs:
           python -c "import dayi; print(dayi.__version__)"
           python -m dayi.cli --version
 
-      - name: Run tests
-        run: python -m pytest -q
+      - name: Run tests with coverage
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/dayi-core.coverage
+        run: |
+          python -m coverage run -m pytest -q
+          python -m coverage combine
+          python -m coverage report
+          python -m coverage json -o "${RUNNER_TEMP}/dayi-core-coverage.json"
+
+      - name: Upload core coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-core-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/dayi-core-coverage.json
+          if-no-files-found: error
+          retention-days: 10
 
       - name: Run static checks
         run: |
@@ -111,9 +125,11 @@ jobs:
           build==1.6.1
           cffi==2.1.1
           colorclass==2.2.2
+          coverage==7.16.2
           cryptography==50.0.2
           easygui==0.98.3
           frozenlist==1.8.0
+          hypothesis==6.168.5
           idna==3.20
           iniconfig==2.3.1
           markdown-it-py==4.3.0
@@ -142,6 +158,7 @@ jobs:
           rich==15.0.0
           scapy==2.8.0
           setuptools==84.2.1
+          sortedcontainers==2.4.0
           wheel==0.48.0
           yarl==1.25.1
           EOF
@@ -156,11 +173,13 @@ jobs:
           python -m pip check
           python -m pip list --format=freeze
 
-      - name: Run full suite and report skips
+      - name: Run full suite with coverage and report skips
         timeout-minutes: 10
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/dayi-full-extras.coverage
         run: |
           results="${RUNNER_TEMP}/dayi-full-extras-pytest.xml"
-          python -m pytest -q -rs --junitxml="$results"
+          python -m coverage run -m pytest -q -rs --junitxml="$results"
           # All optional test dependencies are expected to be available in this job.
           python - "$results" <<'PY'
           import sys
@@ -170,6 +189,17 @@ jobs:
           if suite.find(".//skipped") is not None:
               raise SystemExit("Unexpected test skips in the full-extras suite. See pytest output.")
           PY
+          python -m coverage combine
+          python -m coverage report
+          python -m coverage json -o "${RUNNER_TEMP}/dayi-full-extras-coverage.json"
+
+      - name: Upload full-extras coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-full-extras-py3.13
+          path: ${{ runner.temp }}/dayi-full-extras-coverage.json
+          if-no-files-found: error
+          retention-days: 10
 
   package:
     name: Build and smoke test
