@@ -5,10 +5,12 @@ import hashlib
 import importlib
 import os
 import struct
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from dayi.cancellation import check_cancelled
 from dayi.filetype import FileFormat, detect_format
 from dayi.text_stego import escape_unsafe_text
 
@@ -329,12 +331,18 @@ def inspect_image_dimensions(
     return width, height, frames
 
 
-def _bounded_digest(path: Path, limit: int = MAX_SOURCE_IMAGE_BYTES) -> str | None:
+def _bounded_digest(
+    path: Path,
+    limit: int = MAX_SOURCE_IMAGE_BYTES,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> str | None:
     digest = hashlib.sha256()
     total = 0
     try:
         with path.open("rb") as source:
             while True:
+                check_cancelled(cancel_event)
                 chunk = source.read(1024 * 1024)
                 if not chunk:
                     return digest.hexdigest()
@@ -346,8 +354,17 @@ def _bounded_digest(path: Path, limit: int = MAX_SOURCE_IMAGE_BYTES) -> str | No
         return None
 
 
-def discover_images(target: Path, workspace: Path) -> tuple[ImageSource, ...]:
-    """Discover bounded, unique images without trusting filename suffixes."""
+def discover_images(
+    target: Path,
+    workspace: Path,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> tuple[ImageSource, ...]:
+    """Discover bounded, unique images without trusting filename suffixes.
+
+    ``cancel_event`` is checked per directory entry, per candidate and per
+    hashed chunk; when it is set, ``WorkCancelled`` is raised.
+    """
     candidates: list[tuple[Path, str]] = [(target, f"target:{target.name}")]
     try:
         workspace_root = workspace.resolve()
@@ -356,10 +373,15 @@ def discover_images(target: Path, workspace: Path) -> tuple[ImageSource, ...]:
     visited = 0
     if workspace.is_dir():
         for root, directories, files in os.walk(workspace, followlinks=False):
-            directories[:] = sorted(
-                name for name in directories if not (Path(root) / name).is_symlink()
-            )
+            check_cancelled(cancel_event)
+            kept = []
+            for name in directories:
+                check_cancelled(cancel_event)
+                if not (Path(root) / name).is_symlink():
+                    kept.append(name)
+            directories[:] = sorted(kept)
             for name in sorted(files):
+                check_cancelled(cancel_event)
                 visited += 1
                 if visited > MAX_DISCOVERY_ENTRIES:
                     break
@@ -381,6 +403,7 @@ def discover_images(target: Path, workspace: Path) -> tuple[ImageSource, ...]:
     seen: set[str] = set()
     total_bytes = 0
     for path, source in candidates:
+        check_cancelled(cancel_event)
         if path.is_symlink() or not path.is_file():
             continue
         try:
@@ -392,7 +415,7 @@ def discover_images(target: Path, workspace: Path) -> tuple[ImageSource, ...]:
         kind = detect_image_magic(path)
         if kind is None:
             continue
-        digest = _bounded_digest(path)
+        digest = _bounded_digest(path, cancel_event=cancel_event)
         if digest is None or digest in seen:
             continue
         if total_bytes + size > MAX_TOTAL_SOURCE_BYTES:

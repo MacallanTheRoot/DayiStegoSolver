@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
 
+from dayi.cancellation import run_cancellable_thread
 from dayi.image_analysis import (
     MAX_AGGREGATE_QR_BYTES,
     MAX_AGGREGATE_RECURSIVE_BYTES,
@@ -631,6 +632,12 @@ def _persist_recursive_image(data: bytes, workspace: Path) -> Path | None:
         return None
 
 
+async def _inspect_dimensions(path: Path) -> None:
+    # One bounded header inspection; not interruptible, but a cancelled scan
+    # waits for it so it cannot outlive the plugin.
+    await run_cancellable_thread(lambda _event: inspect_image_dimensions(path))
+
+
 async def run_qr_scanner(
     target: Path,
     workspace: Path,
@@ -642,7 +649,9 @@ async def run_qr_scanner(
 ) -> ToolResult:
     """Decode QR symbols passively and feed their text to bounded analyzers."""
     command = ["internal:qr", str(target), str(workspace)]
-    initial = list(await asyncio.to_thread(discover_images, target, workspace))
+    initial = list(await run_cancellable_thread(
+        lambda event: discover_images(target, workspace, cancel_event=event)
+    ))
     if not initial:
         return make_skipped_result(TOOL_NAME, "no bounded supported images found", command)
     selected = backend if backend is not None else select_qr_backend()
@@ -675,7 +684,7 @@ async def run_qr_scanner(
                 timed_out = True
                 break
             try:
-                await asyncio.to_thread(inspect_image_dimensions, path)
+                await _inspect_dimensions(path)
                 decoded = await _decode_native_isolated(
                     path,
                     selected.name,
@@ -690,7 +699,7 @@ async def run_qr_scanner(
                 variant_symbols = []
         else:
             try:
-                await asyncio.to_thread(inspect_image_dimensions, path)
+                await _inspect_dimensions(path)
             except Exception:
                 variant_symbols = []
                 continue

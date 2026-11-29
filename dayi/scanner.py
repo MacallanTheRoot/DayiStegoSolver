@@ -30,6 +30,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import BinaryIO, Literal, Optional, Protocol
 
+from dayi.cancellation import WorkCancelled, check_cancelled
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_CHARACTERS,
     MAX_DIRECT_FLAG_LENGTH,
@@ -1160,18 +1161,21 @@ def _stream_builtin_flags(
     filepath: Path,
     limits: list[AnalysisLimit] | None,
     cap: int,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[list[str], int, bool]:
     """Scan ``head`` (already read) and the rest of ``source`` in chunks.
 
     Reads at most ``cap`` bytes. Returns the matches, the bytes scanned and
     whether the file was larger than ``cap``; the caller reports that last
-    case (per-file cap or directory budget).
+    case (per-file cap or directory budget). ``cancel_event`` is checked
+    before each chunk.
     """
     stream = _BuiltinFlagStream()
     view = memoryview(head)
     offset = consumed = 0
     stopped = read_failed = False
     while consumed < cap:
+        check_cancelled(cancel_event)
         want = min(_STREAM_CHUNK_BYTES, cap - consumed)
         if offset < len(view):
             piece = view[offset:offset + want].tobytes()
@@ -1269,6 +1273,7 @@ def _scan_file(
     stream_cap: int,
     *,
     budget: bool = False,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[list[str], int, bool]:
     """``scan_file`` streaming at most ``stream_cap`` bytes (0: no streaming).
 
@@ -1291,7 +1296,7 @@ def _scan_file(
                 and stat.S_ISREG(opened.st_mode)  # not a device opened by a race
             ):
                 hits, streamed, truncated = _stream_builtin_flags(
-                    source, raw, opened, filepath, limits, stream_cap
+                    source, raw, opened, filepath, limits, stream_cap, cancel_event
                 )
                 if truncated and not budget:
                     record_analysis_limit(limits, AnalysisLimit(
@@ -1311,6 +1316,8 @@ def _scan_file(
             return [], 0, False
         content = raw.decode("utf-8", errors="replace")
         return _collect_matches(pattern, content), 0, False
+    except WorkCancelled:
+        raise
     except Exception as exc:
         logger.debug(f"[scan_file] {filepath} okunamadı yeğenim: {exc}")
         return [], 0, False
@@ -1321,10 +1328,13 @@ def scan_directory(
     pattern: FlagMatcher,
     *,
     limits: list[AnalysisLimit] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, list[str]]:
     """Recursively scan a directory for flags only, never for artifacts.
 
     With ``limits``, budget stops and oversized-file skips are recorded.
+    ``cancel_event`` is checked before each file and each streamed chunk;
+    when it is set, ``WorkCancelled`` is raised and nothing more is recorded.
     """
     results: dict[str, list[str]] = {}
     if not directory.exists():
@@ -1333,8 +1343,15 @@ def scan_directory(
     scanned_files = 0
     scanned_bytes = 0
     for root, dirs, files in os.walk(directory, followlinks=False):
-        dirs[:] = [name for name in dirs if not (Path(root) / name).is_symlink()]
+        kept = []
+        for name in dirs:
+            check_cancelled(cancel_event)
+            if not (Path(root) / name).is_symlink():
+                kept.append(name)
+        dirs[:] = kept
+        check_cancelled(cancel_event)
         for filename in files:
+            check_cancelled(cancel_event)
             filepath = Path(root) / filename
             if filepath.is_symlink():
                 continue
@@ -1369,6 +1386,7 @@ def scan_directory(
                 filepath, pattern, limits,
                 min(MAX_STREAM_FILE_BYTES, allowance),
                 budget=allowance < MAX_STREAM_FILE_BYTES,
+                cancel_event=cancel_event,
             )
             scanned_bytes += max(file_size, streamed)
             if found:

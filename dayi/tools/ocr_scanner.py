@@ -6,12 +6,14 @@ import importlib
 import re
 import shutil
 import statistics
+import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator
 
+from dayi.cancellation import check_cancelled, run_cancellable_thread
 from dayi.image_analysis import (
     MAX_AGGREGATE_OCR_TEXT,
     MAX_DECODED_PIXELS,
@@ -708,16 +710,19 @@ def _process_image_sync(
     pattern: re.Pattern,
     remaining_invocations: int,
     remaining_text_bytes: int,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[list[OCRFinding], int, int, bool]:
     raw: list[OCRFinding] = []
     invocations = 0
     text_bytes = 0
+    check_cancelled(cancel_event)
     with dependencies.image_module.open(path) as opened:
         _validate_dimensions(opened)
         opened.load()
         frames = min(int(getattr(opened, "n_frames", 1) or 1), 5)
         variant_budget = _OCRVariantBudget()
         for frame_index in range(frames):
+            check_cancelled(cancel_event)
             if time.monotonic() >= deadline:
                 return raw, invocations, text_bytes, True
             if frame_index:
@@ -732,9 +737,11 @@ def _process_image_sync(
             ))
             try:
                 for name, variant_image in variants:
+                    check_cancelled(cancel_event)
                     if time.monotonic() >= deadline:
                         return raw, invocations, text_bytes, True
                     for psm in _psm_modes(name, variant_image, exhaustive):
+                        check_cancelled(cancel_event)
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             return raw, invocations, text_bytes, True
@@ -945,7 +952,9 @@ async def run_ocr_scanner(
         language = validate_ocr_language(language)
     except ValueError:
         return make_skipped_result(TOOL_NAME, "invalid OCR language expression", command)
-    images = await asyncio.to_thread(discover_images, target, workspace)
+    images = await run_cancellable_thread(
+        lambda event: discover_images(target, workspace, cancel_event=event)
+    )
     if not images:
         return make_skipped_result(TOOL_NAME, "no bounded supported images found", command)
     dependencies = _load_ocr_dependencies()
@@ -994,9 +1003,11 @@ async def run_ocr_scanner(
                     max_response_bytes=MAX_OCR_ANALYSIS_RESPONSE,
                 )
             else:
-                findings, used, text_used, image_timed_out = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        _process_image_sync,
+                # Bounded by ``deadline`` inside the worker (checked before
+                # every engine call); no outer wait_for, so a timeout or a
+                # cancellation can never leave the worker running.
+                findings, used, text_used, image_timed_out = await run_cancellable_thread(
+                    lambda event: _process_image_sync(
                         image.path,
                         image.source,
                         dependencies,
@@ -1006,8 +1017,8 @@ async def run_ocr_scanner(
                         flag_pattern,
                         invocation_budget,
                         text_budget,
-                    ),
-                    timeout=remaining + 0.25,
+                        cancel_event=event,
+                    )
                 )
         except asyncio.TimeoutError:
             errors.append("OCR total budget exhausted")
