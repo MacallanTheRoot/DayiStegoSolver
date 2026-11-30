@@ -588,6 +588,7 @@ class FailureAndSafetyTests(unittest.IsolatedAsyncioTestCase):
             ctfd_token="ctfd-secret",
             challenge_id=7,
             challenge_name=None,
+            ctfd_allow_http=False,
         )
         rendered_logs = "\n".join(
             str(call.args[0]) for call in logger.info.call_args_list if call.args
@@ -770,7 +771,7 @@ class NotificationUrlValidationTests(unittest.TestCase):
     def test_valid_ctfd_http_and_https_urls_are_normalized(self) -> None:
         for value, expected in (
             ("https://ctfd.invalid/", "https://ctfd.invalid"),
-            ("http://ctfd.invalid/base///", "http://ctfd.invalid/base"),
+            ("http://127.0.0.1/base///", "http://127.0.0.1/base"),
         ):
             with self.subTest(value=value):
                 self.assertEqual(
