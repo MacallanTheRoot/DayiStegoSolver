@@ -26,7 +26,7 @@ import json
 import logging
 import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from typing import Any
 from dayi import __version__
 from dayi.ctfshit_resolver import resolve_writeup_exporter
 from dayi.document.model import DocumentFinding
+from dayi.forensics import TargetIntegrity, ToolVersion
 from dayi.image_analysis import OCRFinding, QRFinding
 from dayi.scanner import AnalysisLimit, ArtifactFinding
 
@@ -98,6 +99,8 @@ class ScanReport:
     flag_pattern_source: str = "user"
     scan_status: str | None = None
     plugins_not_run: list[PluginNotRun] | None = None
+    target_integrity: TargetIntegrity | None = None
+    tool_versions: dict[str, ToolVersion] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -658,6 +661,20 @@ def export_markdown_writeup(
 # TXT report writer
 # ---------------------------------------------------------------------------
 
+def _forensic_header(report: ScanReport) -> list[str]:
+    lines = []
+    if (integrity := report.target_integrity) is not None:
+        lines.append(f"  Hedef bütünlüğü (tarama öncesi yol gözlemi): {integrity.status}")
+        if integrity.sha256 is not None:
+            lines.extend([
+                f"  SHA-256     : {integrity.sha256}",
+                f"  Boyut       : {integrity.size_bytes} bayt",
+            ])
+    for name, version in sorted(report.tool_versions.items()):
+        lines.append(f"  Yerel sürüm ({name}): {version.version or version.status}")
+    return lines
+
+
 def write_txt_report(report: ScanReport, output_path: Path) -> None:
     """
     Serialize a ScanReport to a human-readable plain-text file.
@@ -676,6 +693,7 @@ def write_txt_report(report: ScanReport, output_path: Path) -> None:
         "  DAYI STEGO SOLVER — ANALIZ RAPORU",
         separator,
         f"  Hedef Dosya : {report.target_file}",
+        *_forensic_header(report),
         f"  Flag Regex  : {report.flag_pattern}",
         f"  Desen Kaynağı: {report.flag_pattern_source}",
         f"  Wordlist    : {report.wordlist or 'Belirtilmedi'}",
@@ -825,6 +843,14 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
             "stderr":          _truncate(tr.stderr),
         }
 
+    forensic_meta: dict[str, Any] = {}
+    if report.target_integrity is not None:
+        forensic_meta["target_integrity"] = asdict(report.target_integrity)
+    if report.tool_versions:
+        forensic_meta["tool_versions"] = {
+            name: asdict(version) for name, version in sorted(report.tool_versions.items())
+        }
+
     payload: dict[str, Any] = {
         "meta": {
             "tool":         f"Dayı Stego Solver v{__version__}",
@@ -834,6 +860,7 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
             "wordlist":     report.wordlist,
             "started_at":   report.started_at,
             "finished_at":  report.finished_at,
+            **forensic_meta,
         },
         "all_flags_found":  report.all_flags,
         "flag_attribution": attribution,

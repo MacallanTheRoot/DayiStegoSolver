@@ -15,6 +15,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from dayi.cancellation import run_cancellable_thread
+from dayi.doctor import ScanVersionCache, scan_tool_versions
+from dayi.forensics import TargetIntegrity, TargetObservation, ToolVersion, hash_target
 from dayi.persona import PlainTerminalUI, TerminalUI, create_terminal_ui
 from dayi.reporter import PluginNotRun, ScanReport, ToolResult
 from dayi.scanner import (
@@ -284,6 +287,10 @@ class DayiRunner:
         self._termination: str | None = None
         self._plugin_states: dict[str, str] = {}
         self._mini_wordlist_built = False
+        self._report_target: str | None = None
+        self._target_integrity: TargetIntegrity | None = None
+        self._tool_versions: dict[str, ToolVersion] = {}
+        self._version_cache: ScanVersionCache = {}
 
     async def run_all(self) -> ScanReport:
         """Execute discovered plugins and return a complete or partial report."""
@@ -303,6 +310,14 @@ class DayiRunner:
         self._termination = None
         self._plugin_states.clear()
         self._mini_wordlist_built = False
+        self._target_integrity = None
+        self._tool_versions = {}
+        target = self.target.absolute()
+        try:
+            reported_target = target.resolve()
+        except (OSError, RuntimeError):
+            reported_target = target
+        self._report_target = str(reported_target)
         try:
             self._workspace = _create_scan_workspace(self.workspace_parent)
         except WorkspaceConfigurationError:
@@ -310,12 +325,16 @@ class DayiRunner:
             self._last_report = self._build_report()
             self._ui_call("close")
             raise
-        if isinstance(self.pattern, BoundedFlagPattern):
-            self.pattern.start_scan(budget_seconds=self.timeout)
         cancelled = False
         fatal_error: BaseException | None = None
+        observation: TargetObservation | None = None
 
         try:
+            observation = await run_cancellable_thread(
+                lambda cancel_event: hash_target(target, cancel_event)
+            )
+            if isinstance(self.pattern, BoundedFlagPattern):
+                self.pattern.start_scan(budget_seconds=self.timeout)
             await self._run_concurrent_phase()
             if not self._should_stop_early():
                 self._mini_wordlist = self._build_dynamic_mini_wordlist()
@@ -370,6 +389,14 @@ class DayiRunner:
                 f"[runner] Analiz yaşam döngüsü tökezledi yeğenim: {exc}"
             )
         finally:
+            if observation is not None:
+                current_target = self.target.absolute()
+                self._target_integrity = (
+                    observation.finish(target, reported_target) if target == current_target
+                    else TargetIntegrity("changed")
+                )
+            elif self._termination == "cancelled":
+                self._target_integrity = TargetIntegrity("cancelled")
             try:
                 if self.integration:
                     try:
@@ -402,6 +429,23 @@ class DayiRunner:
                 self._workspace = None
 
         try:
+            if self._termination == "completed":
+                commands: dict[str, bool] = {}
+                for result in self._partial_results:
+                    if result.command:
+                        name = result.command[0]
+                        commands[name] = commands.get(name, False) or not result.skipped
+                if commands:
+                    try:
+                        self._tool_versions = await run_cancellable_thread(
+                            lambda cancel_event: scan_tool_versions(
+                                commands, target, self._version_cache, cancel_event
+                            )
+                        )
+                    except asyncio.CancelledError:
+                        self._termination = "cancelled"
+                        self._stop_notifications()
+                        cancelled = True
             report = self._build_report()
             self._last_report = report
         finally:
@@ -1200,7 +1244,7 @@ class DayiRunner:
 
         scan_status, plugins_not_run = self._execution_summary()
         return ScanReport(
-            target_file=str(self.target.resolve()),
+            target_file=self._report_target or str(self.target.resolve()),
             flag_pattern=self.pattern_display,
             wordlist=str(self.wordlist) if self.wordlist else None,
             started_at=self._started_at or datetime.now(timezone.utc).isoformat(),
@@ -1216,4 +1260,6 @@ class DayiRunner:
             flag_pattern_source=self.pattern_source,
             scan_status=scan_status,
             plugins_not_run=plugins_not_run,
+            target_integrity=self._target_integrity,
+            tool_versions=self._tool_versions,
         )
