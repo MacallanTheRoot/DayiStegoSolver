@@ -86,7 +86,9 @@ All notable changes to Dayı Stego Solver are documented here.
   `IntegrationManager` and `build_integration` gain a `ctfd_allow_http`
   argument (default `False`), the validated `ctfd_url` is read-only, and
   `dayi doctor` reports a remote plain-HTTP CTFd URL as invalid. `localhost`
-  is trusted as resolved by the system. Discord behaviour is unchanged.
+  is trusted as resolved by the system. Discord URL rules are unchanged; like
+  CTFd, a Discord webhook on a loopback address is now contacted directly by
+  the urllib transport instead of through an environment proxy.
 - CTFd and Discord notifications are bounded per scan: at most 5 CTFd
   submission attempts and 10 Discord delivery attempts, with at most 2
   requests in flight per service. Previously a file with many distinct
