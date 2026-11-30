@@ -327,6 +327,26 @@ class SourceFormatterContractTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(calls, [("custom", "FLAG{c}")])
 
+    async def test_a_formatter_only_sees_flags_in_its_own_result(self) -> None:
+        calls: list[str] = []
+
+        def claims_everything(_found: ToolResult, flag: str):
+            calls.append(flag)
+            return ["claimed"]
+
+        plugin = ToolPlugin(
+            "claimer", PluginPhase.CONCURRENT, 1,
+            _returns(_result("claimer", ["FLAG{own}"])), source_formatter=claims_everything,
+        )
+        other = ToolPlugin(
+            "plain", PluginPhase.CONCURRENT, 2, _returns(_result("plain", ["FLAG{other}"])),
+        )
+        self.assertEqual(
+            await self._show_flag(plugin, other),
+            [("FLAG{own}", "claimed"), ("FLAG{other}", "plain")],
+        )
+        self.assertEqual(calls, ["FLAG{own}"])
+
     async def test_a_broken_formatter_falls_back_to_the_tool_name(self) -> None:
         def raises(_found: ToolResult, _flag: str):
             raise RuntimeError("broken formatter")

@@ -943,6 +943,11 @@ class DayiRunner:
 
     def _flag_sources(self, result: ToolResult, flag: str) -> list[str]:
         """Terminal sources for ``flag`` in ``result``, as its plugin declares."""
+        # A formatter only labels flags its own result found.
+        if flag not in result.flags_found and not any(
+            flag in hits for hits in result.extracted_flags.values()
+        ):
+            return []
         plugin = self._result_plugins.get(id(result))
         if (
             plugin is not None
