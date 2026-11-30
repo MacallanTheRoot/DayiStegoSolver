@@ -462,7 +462,10 @@ class FullScanRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.scan_status, "completed")
         self.assertEqual(
             [call.args for call in manager._dispatch.await_args_list],
-            [("FLAG{dup}", "conc"), ("FLAG{new}", "main")],
+            [
+                ("FLAG{dup}", "conc", ("discord",)),
+                ("FLAG{new}", "main", ("discord",)),
+            ],
         )
 
     # Repeated execution -------------------------------------------------------
