@@ -36,9 +36,16 @@ _DECOY_COUNT = 300
 class _FakeEndpoint:
     """Stand-in for one isolated urllib request; records what it was asked."""
 
-    def __init__(self, *, outcome: str = "ok", gated: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        outcome: str = "ok",
+        gated: bool = False,
+        gated_channels: tuple[str, ...] = ("ctfd", "discord"),
+    ) -> None:
         self.outcome = outcome
         self.gate = asyncio.Event()
+        self.gated_channels = gated_channels
         if not gated:
             self.gate.set()
         self.calls: dict[str, list[dict]] = {"ctfd": [], "discord": []}
@@ -57,7 +64,8 @@ class _FakeEndpoint:
             self.max_in_flight[channel], self.in_flight[channel]
         )
         try:
-            await self.gate.wait()
+            if channel in self.gated_channels:
+                await self.gate.wait()
             await asyncio.sleep(0)
             if self.outcome == "network":
                 raise OSError("connection refused webhook-secret")
@@ -698,6 +706,60 @@ class FailurePathTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((endpoint.count("ctfd"), endpoint.count("discord")), (2, 2))
         self.assertFalse(manager._pending)
+
+    async def test_scheduled_request_does_not_start_after_cancellation(self) -> None:
+        endpoint = _FakeEndpoint()
+        manager = _both_channels()
+        with patch(
+            "dayi.integrations._run_urllib_post_isolated", endpoint
+        ), self.assertLogs("dayi", level="WARNING") as captured:
+            manager.notify("CTF{one}", "tool")
+            # One loop step: the worker takes the flag and gather() schedules
+            # both channel requests, which have not started yet.
+            await asyncio.sleep(0)
+            self.assertFalse(manager._pending)
+            self.assertEqual(endpoint.count("ctfd") + endpoint.count("discord"), 0)
+            manager.cancel_pending()
+            await manager.drain()
+
+        self.assertEqual(endpoint.count("ctfd") + endpoint.count("discord"), 0)
+        self.assertEqual(manager.delivery_results, ())
+        self.assertIn("başlamadan bırakılan gönderim: 2", "\n".join(captured.output))
+        # The count is reported once, not again by a later drain.
+        with self.assertNoLogs("dayi", level="WARNING"):
+            await manager.drain()
+
+    async def test_drain_timeout_counts_requests_that_never_started(self) -> None:
+        endpoint = _FakeEndpoint()
+        manager = _both_channels()
+        with patch(
+            "dayi.integrations._run_urllib_post_isolated", endpoint
+        ), self.assertLogs("dayi", level="WARNING") as captured:
+            manager.notify("CTF{one}", "tool")
+            await asyncio.sleep(0)
+            await manager.drain(timeout=0)
+
+        self.assertEqual(endpoint.count("ctfd") + endpoint.count("discord"), 0)
+        self.assertIn("başlamadan bırakılan gönderim: 2", "\n".join(captured.output))
+
+    async def test_drain_timeout_keeps_finished_channel_results(self) -> None:
+        endpoint = _FakeEndpoint(gated=True, gated_channels=("discord",))
+        manager = _both_channels()
+        with patch(
+            "dayi.integrations._run_urllib_post_isolated", endpoint
+        ), self.assertLogs("dayi", level="WARNING") as captured:
+            manager.notify("CTF{one}", "tool")
+            await manager.drain(timeout=0.05)
+
+        # CTFd finished before the deadline; only the Discord request was cut.
+        self.assertEqual(
+            [(r.channel, r.success) for r in manager.delivery_results],
+            [("ctfd", True)],
+        )
+        self.assertIn(
+            "sıradaki 0 gönderim yapılmadı, 1 gönderim yarıda kesildi",
+            "\n".join(captured.output),
+        )
 
     async def test_drain_timeout_reports_dropped_work_without_secrets(self) -> None:
         endpoint = _FakeEndpoint(gated=True)

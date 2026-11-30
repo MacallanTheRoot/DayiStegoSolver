@@ -459,8 +459,10 @@ class IntegrationManager:
         self._reported_suppressed: dict[Channel, int] = {"ctfd": 0, "discord": 0}
         # Set when the scan is cancelled or drain gives up: nothing new starts.
         self._closed = False
-        # Requests (one per channel of each flag) that workers are sending now.
+        # Channel requests that have entered the transport and not finished.
         self._requests_in_flight = 0
+        # Channel requests skipped at the transport gate after closing.
+        self._skipped_after_close = 0
 
         # Duplicate submission guard — flags already dispatched this scan
         self._sent_flags: set[str] = set()
@@ -698,7 +700,6 @@ class IntegrationManager:
         """Deliver queued flags one at a time until the queue is empty."""
         while self._pending and not self._closed:
             flag, tool_name, channels = self._pending.popleft()
-            self._requests_in_flight += len(channels)
             try:
                 await self._dispatch(flag, tool_name, channels)
             except asyncio.CancelledError:
@@ -709,8 +710,6 @@ class IntegrationManager:
                     for channel in channels
                 )
                 logger.warning("[integrations] Bildirim gönderimi başarısız: internal")
-            finally:
-                self._requests_in_flight -= len(channels)
 
     def _reserve_attempt(self, channel: Channel) -> bool:
         """Take one attempt from the channel budget, or count a suppression."""
@@ -729,6 +728,12 @@ class IntegrationManager:
         return False
 
     def _log_suppression_summary(self) -> None:
+        if self._skipped_after_close:
+            logger.warning(
+                "[integrations] Durdurulduktan sonra başlamadan bırakılan "
+                f"gönderim: {self._skipped_after_close}."
+            )
+            self._skipped_after_close = 0
         if self._suppressed == self._reported_suppressed:
             return
         self._reported_suppressed = dict(self._suppressed)
@@ -755,19 +760,47 @@ class IntegrationManager:
         """Deliver the given (default: configured) channels independently."""
         del tool_name
         selected = self._configured_channels() if channels is None else channels
+        entered = [0]
         deliveries = []
         if "ctfd" in selected and self._ctfd_configured():
-            deliveries.append(self._deliver("ctfd", flag))
+            deliveries.append(self._deliver_and_record("ctfd", flag, entered))
         if "discord" in selected and self.webhook_url:
-            deliveries.append(self._deliver("discord", flag))
+            deliveries.append(self._deliver_and_record("discord", flag, entered))
         if not deliveries:
             return ()
 
-        results = tuple(await asyncio.gather(*deliveries))
-        self._delivery_results.extend(results)
-        for result in results:
-            self._log_delivery_result(result)
-        return results
+        try:
+            results = await asyncio.gather(*deliveries)
+        except asyncio.CancelledError:
+            # Requests cancelled before their first step never reached the
+            # gate below; count them with the other unsent requests.
+            self._skipped_after_close += len(deliveries) - entered[0]
+            raise
+        return tuple(result for result in results if result is not None)
+
+    async def _deliver_and_record(
+        self, channel: Channel, flag: str, entered: list[int] | None = None
+    ) -> DeliveryResult | None:
+        """Gate, send and record one channel request on its own.
+
+        The closed check sits right before the transport with no await in
+        between, so nothing starts after cancel_pending() or a drain stop,
+        even if gather() had already scheduled this request. Each result is
+        recorded when its own channel finishes.
+        """
+        if entered is not None:
+            entered[0] += 1
+        if self._closed:
+            self._skipped_after_close += 1
+            return None
+        self._requests_in_flight += 1
+        try:
+            result = await self._deliver(channel, flag)
+        finally:
+            self._requests_in_flight -= 1
+        self._delivery_results.append(result)
+        self._log_delivery_result(result)
+        return result
 
     async def _deliver(self, channel: Channel, flag: str) -> DeliveryResult:
         """Attempt one channel and convert ordinary failures to safe results."""
