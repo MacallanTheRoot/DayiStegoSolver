@@ -394,6 +394,15 @@ and CTFd response reads are bounded. `dayi doctor` validates local configuration
 only; it does not test endpoints, credentials, or reachability. Notification
 secrets are not added to TXT, JSON, or Markdown reports.
 
+Each scan makes at most 5 CTFd submission attempts and at most 10 Discord
+delivery attempts, with at most 2 requests in flight per service. Failed
+deliveries are not retried, and every attempt counts against the limit. Flags
+beyond the limits are not sent, but they still appear in the terminal output
+and in every report, and the log states how many were held back. After Ctrl+C,
+queued notifications are dropped; requests already in flight may finish. At
+the end of a scan Dayı waits up to 15 seconds for notifications; anything
+still queued or in flight after that is dropped, and the log says how many.
+
 ### Early stop and full scan
 
 By default the scan stops after the first confirmed flag: still-running
@@ -417,8 +426,9 @@ skipped results, and per-plugin timeouts, extraction limits and output limits
 are unchanged. A full scan can take considerably longer because later phases,
 including wordlist brute force, also run. Flags are still de-duplicated and
 attributed to every tool that found them. With CTFd or Discord configured,
-each distinct flag is dispatched at most once, so a full scan can submit more
-than one flag (including decoys) where the default scan would have stopped.
+each distinct flag is dispatched at most once, within the per-scan limits
+above, so a full scan can submit more than one flag (including decoys) where
+the default scan would have stopped.
 Automatic CTFd submission continues after CTFd accepts a flag as correct, and
 each rejected decoy is a wrong submission that, depending on the CTF's rules,
 can use up a limited number of attempts or incur penalties. Do not combine
@@ -1003,6 +1013,15 @@ sınırlıdır. `dayi doctor` yalnızca yerel yapılandırmayı doğrular; endpo
 credential veya erişilebilirlik testi yapmaz. Bildirim secret'ları TXT, JSON
 veya Markdown raporlarına eklenmez.
 
+Her tarama en fazla 5 CTFd gönderim denemesi ve en fazla 10 Discord bildirim
+denemesi yapar; servis başına aynı anda en fazla 2 istek açıktır. Başarısız
+gönderimler tekrar denenmez ve her deneme sınırdan düşer. Sınırı aşan flag'ler
+gönderilmez, ama terminal çıktısında ve tüm raporlarda yer almaya devam eder;
+log kaç flag'in gönderilmediğini söyler. Ctrl+C sonrasında kuyruktaki
+bildirimler gönderilmez; o anda sürmekte olan istekler tamamlanabilir. Tarama
+sonunda Dayı bildirimler için en fazla 15 saniye bekler; bundan sonra hâlâ
+sırada veya yolda olanlar bırakılır ve log kaç tane olduğunu söyler.
+
 ### Erken durma ve tam tarama
 
 Varsayılan olarak tarama ilk doğrulanmış flag'den sonra durur: hâlâ çalışan
@@ -1024,8 +1043,8 @@ desteklenmeyen formatlar ve eksik optional bağımlılıklar yine atlandı sonuc
 üretir; eklenti başına timeout, çıkarma ve çıktı sınırları değişmez. Sonraki
 fazlar, wordlist brute force dahil, de çalıştığı için tam tarama belirgin
 biçimde uzun sürebilir. Flag'ler yine tekilleştirilir ve onları bulan her araca
-atfedilir. CTFd veya Discord yapılandırılmışsa bulunan her farklı flag en
-fazla bir kez gönderilir; bu yüzden tam tarama, varsayılan taramanın duracağı
+atfedilir. CTFd veya Discord yapılandırılmışsa bulunan her farklı flag,
+yukarıdaki tarama başına sınırlar içinde, en fazla bir kez gönderilir; bu yüzden tam tarama, varsayılan taramanın duracağı
 yerde birden fazla flag (yemler dahil) gönderebilir. Otomatik CTFd gönderimi,
 CTFd bir flag'i doğru kabul ettikten sonra da sürer; reddedilen her yem flag
 yanlış bir gönderimdir ve CTF kurallarına göre sınırlı deneme hakkını

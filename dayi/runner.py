@@ -202,8 +202,28 @@ def _extract_mini_wordlist(
     return list(seen)
 
 
+async def _capture_outcome(
+    awaitable: Awaitable[ToolResult],
+) -> ToolResult | BaseException:
+    """Return the result, or the exception for any non-cancellation error.
+
+    BaseException subclasses such as KeyboardInterrupt would otherwise escape
+    the event loop from a child task instead of reaching the awaiting caller.
+    """
+    try:
+        return await awaitable
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:
+        return exc
+
+
 class DayiRunner:
-    """Discover plugins and execute their declared phases safely."""
+    """Discover plugins and execute their declared phases safely.
+
+    An ``integration`` manager carries per-scan notification budgets; give
+    each scan its own manager (the CLI builds one per scan).
+    """
 
     def __init__(
         self,
@@ -332,6 +352,7 @@ class DayiRunner:
         except asyncio.CancelledError:
             cancelled = True
             self._termination = "cancelled"
+            self._stop_notifications()
             self._ui_call(
                 "show_warning",
                 "\n[!] Yeğenim acelen var galiba, durdurduk! "
@@ -343,6 +364,8 @@ class DayiRunner:
             self._termination = (
                 "cancelled" if isinstance(exc, KeyboardInterrupt) else "failed"
             )
+            if isinstance(exc, KeyboardInterrupt):
+                self._stop_notifications()
             logger.error(
                 f"[runner] Analiz yaşam döngüsü tökezledi yeğenim: {exc}"
             )
@@ -558,6 +581,8 @@ class DayiRunner:
                     await cancel_children()
                     break
         except asyncio.CancelledError:
+            # Stop queued deliveries before waiting for children to clean up.
+            self._stop_notifications()
             await cancel_children()
             raise
         except BaseException:
@@ -606,7 +631,7 @@ class DayiRunner:
                     self._ui_call("plugin_finished", plugin.plugin_id, "skipped")
                     continue
                 context = self._make_context(plugin_id=plugin.plugin_id)
-                result = await self._execute_plugin(plugin, context)
+                result = await self._execute_sequential_plugin(plugin, context)
                 self._record_result(plugin, result)
         finally:
             self._ui_call("phase_finished", phase.name)
@@ -792,6 +817,41 @@ class DayiRunner:
         """Return whether a confirmed flag ends the pipeline (not in full scan)."""
         return self._flag_found and not self._active_full_scan
 
+    async def _execute_sequential_plugin(
+        self, plugin: ToolPlugin, context: PluginContext
+    ) -> ToolResult:
+        """Run one sequential plugin so that cancellation reaches the runner first.
+
+        Awaited inline, a scan cancellation would land inside the plugin, and
+        queued notifications could still be sent while the plugin cleans up.
+        In a child task the runner stops notifications, then forwards the
+        cancellation and waits for the plugin to finish, as an inline await
+        would. Other exceptions are re-raised here unchanged.
+        """
+        task = asyncio.create_task(
+            _capture_outcome(self._execute_plugin(plugin, context))
+        )
+        try:
+            outcome = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self._stop_notifications()
+            task.cancel()
+            while not task.done():
+                try:
+                    await asyncio.wait((task,))
+                except asyncio.CancelledError:
+                    task.cancel()
+            # The plugin may have finished just before the cancellation was
+            # delivered; keep its result (its flags may already be notified).
+            if not task.cancelled():
+                outcome = task.result()
+                if isinstance(outcome, ToolResult):
+                    self._record_result(plugin, outcome)
+            raise
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
     async def _execute_plugin(
         self, plugin: ToolPlugin, context: PluginContext
     ) -> ToolResult:
@@ -880,6 +940,18 @@ class DayiRunner:
                 for flag in extracted_hits:
                     self._notify_safely(flag, result.tool_name)
         return result
+
+    def _stop_notifications(self) -> None:
+        """Tell the integration that the scan was cancelled (no new sends)."""
+        stop = getattr(self.integration, "cancel_pending", None)
+        if not callable(stop):
+            return
+        try:
+            stop()
+        except Exception:
+            logger.warning(
+                "[runner] Bildirim kuyruğu durdurulamadı; tarama yine kapanıyor."
+            )
 
     def _notify_safely(self, flag: str, tool_name: str) -> None:
         """Keep ordinary optional-notification setup failures out of scans."""

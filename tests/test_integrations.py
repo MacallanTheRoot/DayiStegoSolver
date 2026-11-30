@@ -286,7 +286,9 @@ class ChannelDispatchTests(unittest.IsolatedAsyncioTestCase):
         manager.notify("FLAG{duplicate}", "second")
         await manager.drain()
 
-        manager._dispatch.assert_awaited_once_with("FLAG{duplicate}", "first")
+        manager._dispatch.assert_awaited_once_with(
+            "FLAG{duplicate}", "first", ("discord",)
+        )
 
 
 class NativeDeliveryTests(unittest.IsolatedAsyncioTestCase):
