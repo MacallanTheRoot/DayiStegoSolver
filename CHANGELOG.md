@@ -71,6 +71,19 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Security
 
+- CTFd and Discord notifications are bounded per scan: at most 5 CTFd
+  submission attempts and 10 Discord delivery attempts, with at most 2
+  requests in flight per service. Previously a file with many distinct
+  flag-like strings caused one submission and one post per string, all at
+  once, in default and `--full-scan` mode alike. Failed deliveries are not
+  retried; every attempt counts against the limit. Flags beyond the limits
+  are not sent but are still reported locally, and the log states how many
+  were held back per service. A cancelled scan sends no queued notification;
+  requests already in flight may finish. Because at most 2 requests per
+  service run at once, the existing 15-second wait for notifications at the
+  end of a scan can now drop queued deliveries to a slow service; the log
+  states how many. Report formats and CLI options are unchanged.
+
 - Custom `--flag` patterns are now matched in a separate worker process with a
   time limit, so a pattern with catastrophic backtracking (for example
   `\d+\d+\d+\d+x` or `F.*L.*A.*G.*\}`, both accepted by the existing

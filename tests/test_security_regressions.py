@@ -192,7 +192,7 @@ assert len(registry.plugins) == 22
     async def test_integration_timeout_cancels_pending_notifications(self) -> None:
         manager = IntegrationManager(webhook_url="https://example.invalid/hook")
 
-        async def never(_flag: str, _tool: str) -> None:
+        async def never(_flag: str, _tool: str, _channels=None) -> None:
             await asyncio.sleep(60)
 
         manager._dispatch = never  # type: ignore[method-assign]

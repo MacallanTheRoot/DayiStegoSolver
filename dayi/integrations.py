@@ -10,13 +10,18 @@ One native transport is selected when the manager is created:
 Public API:
   IntegrationManager(webhook, ctfd_url, ctfd_token, challenge_id, challenge_name)
   integration.notify(flag, tool_name)  ← fire-and-forget, never blocks caller
-  await integration.drain()            ← flush pending tasks at end of scan
+  integration.cancel_pending()         ← scan cancelled: send nothing new
+  await integration.drain()            ← flush pending deliveries at end of scan
 
 Design principles:
-  - notify() is synchronous and returns immediately: it schedules an
-    asyncio.Task internally so it never blocks the analysis pipeline.
+  - notify() is synchronous and returns immediately: it queues the delivery
+    for a small, fixed pool of worker tasks so it never blocks the analysis
+    pipeline.
   - Duplicate flags are tracked in a set(); each unique flag is dispatched
     at most once across all notification channels.
+  - Each manager serves one scan and has a fixed attempt budget per channel
+    (CTFd 5, Discord 10) and at most 2 requests in flight per channel. Flags
+    beyond the budget stay in the local report and are counted, not queued.
   - All network errors are caught and logged — an unreachable Discord webhook
     or an invalid CTFd token must never crash or stall the steganography scan.
 """
@@ -28,6 +33,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable, Literal, Optional
@@ -44,6 +50,12 @@ NOTIFICATION_READ_TIMEOUT = 5.0
 URLLIB_REQUEST_TIMEOUT = 10.0
 CTFD_RESPONSE_LIMIT = 64 * 1024
 URLLIB_WORKER_RESPONSE_LIMIT = 128 * 1024
+# Per-scan delivery budgets (T3.11, TM-C01). One attempt is one request to
+# the service. Failed deliveries are not retried; a future retry would have
+# to reserve its own attempt from the same budget.
+CTFD_MAX_ATTEMPTS_PER_SCAN = 5
+DISCORD_MAX_ATTEMPTS_PER_SCAN = 10
+MAX_CONCURRENT_REQUESTS_PER_CHANNEL = 2
 _CTFD_ATTEMPT_PATH = "/api/v1/challenges/attempt"
 _DEFAULT_CHALLENGE_NAME = "Dayı Auto-Solve"
 
@@ -391,12 +403,16 @@ class IntegrationManager:
     Coordinates real-time flag notification and CTFd auto-submission.
 
     Instantiated once per scan from CLI arguments via build_integration().
-    Each found flag is dispatched through notify(), which schedules an
-    asyncio.Task and returns immediately. Call drain() at the end of the
+    Each found flag is dispatched through notify(), which queues it for a
+    bounded worker pool and returns immediately. Call drain() at the end of the
     scan to flush any in-flight tasks before writing the final report.
 
     Duplicate flag suppression: each unique flag string is dispatched to
     external services at most once, regardless of how many tools find it.
+
+    Budgets belong to the manager, so use one manager per scan: a manager
+    reused for another scan shares the remaining budget, and after
+    cancel_pending() or a drain timeout it sends nothing more.
 
     Attributes:
         webhook_url:    Discord incoming webhook URL (empty = disabled).
@@ -428,8 +444,23 @@ class IntegrationManager:
         self._aiohttp = _resolve_aiohttp()
         self._transport = "aiohttp" if self._aiohttp is not None else "urllib"
 
-        # In-flight asyncio.Task objects — needed for drain()
+        # Worker tasks (never more than MAX_CONCURRENT_REQUESTS_PER_CHANNEL);
+        # each delivers one queued flag at a time — needed for drain()
         self._tasks: set[asyncio.Task] = set()
+        # Queued deliveries. Every entry holds an already reserved attempt,
+        # so the queue can never outgrow the attempt budgets.
+        self._pending: deque[tuple[str, str, tuple[Channel, ...]]] = deque()
+        self._attempt_limits: dict[Channel, int] = {
+            "ctfd": CTFD_MAX_ATTEMPTS_PER_SCAN,
+            "discord": DISCORD_MAX_ATTEMPTS_PER_SCAN,
+        }
+        self._attempts_reserved: dict[Channel, int] = {"ctfd": 0, "discord": 0}
+        self._suppressed: dict[Channel, int] = {"ctfd": 0, "discord": 0}
+        self._reported_suppressed: dict[Channel, int] = {"ctfd": 0, "discord": 0}
+        # Set when the scan is cancelled or drain gives up: nothing new starts.
+        self._closed = False
+        # Requests (one per channel of each flag) that workers are sending now.
+        self._requests_in_flight = 0
 
         # Duplicate submission guard — flags already dispatched this scan
         self._sent_flags: set[str] = set()
@@ -474,6 +505,11 @@ class IntegrationManager:
         return tuple(self._delivery_results)
 
     @property
+    def suppressed_deliveries(self) -> dict[Channel, int]:
+        """Return how many distinct flags each channel skipped for budget."""
+        return dict(self._suppressed)
+
+    @property
     def transport(self) -> str:
         """Return the safe, fixed native transport label."""
         return self._transport
@@ -496,13 +532,15 @@ class IntegrationManager:
 
     def notify(self, flag: str, tool_name: str) -> None:
         """
-        Schedule an immediate fire-and-forget notification for a found flag.
+        Queue an immediate fire-and-forget notification for a found flag.
 
-        Returns synchronously after creating an asyncio.Task. The actual
-        network calls happen in the background without blocking the scan.
+        Returns synchronously. The actual network calls happen in a small
+        pool of background workers without blocking the scan.
 
         Duplicate flags (same string found by multiple tools) are silently
-        discarded — each unique flag is dispatched at most once.
+        discarded — each unique flag is dispatched at most once. A channel
+        whose per-scan attempt budget is spent skips the flag; the flag still
+        reaches the local report.
 
         Args:
             flag:      The flag string that was found.
@@ -511,11 +549,21 @@ class IntegrationManager:
         channels = self._configured_channels()
         if not channels:
             return
+        if self._closed:
+            logger.debug(
+                "[integrations] Bildirimler durduruldu; yeni gönderim yok."
+            )
+            return
         if flag in self._sent_flags:
             logger.debug("[integrations] Çift bildirim gönderimi engellendi.")
             return
 
         self._sent_flags.add(flag)
+        reserved: tuple[Channel, ...] = tuple(
+            channel for channel in channels if self._reserve_attempt(channel)
+        )
+        if not reserved:
+            return
 
         logger.log(
             25,
@@ -523,14 +571,18 @@ class IntegrationManager:
             "Yapılandırılmış servislere yolluyorum, dayın hallediyor..."
         )
 
-        dispatch = self._dispatch(flag, tool_name)
+        self._pending.append((flag, tool_name, reserved))
+        if self._live_worker_count() >= MAX_CONCURRENT_REQUESTS_PER_CHANNEL:
+            return
+        worker = self._run_worker()
         try:
-            task = asyncio.create_task(dispatch)
+            task = asyncio.create_task(worker)
         except Exception:
-            dispatch.close()
+            worker.close()
+            self._pending.pop()
             self._delivery_results.extend(
                 DeliveryResult(channel, False, False, None, "internal")
-                for channel in channels
+                for channel in reserved
             )
             logger.warning(
                 "[integrations] Bildirim görevi başlatılamadı: internal"
@@ -539,51 +591,174 @@ class IntegrationManager:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    def cancel_pending(self) -> None:
+        """
+        Stop notifications for a cancelled scan.
+
+        Queued deliveries are dropped and no new request starts. Requests
+        already in flight may finish; drain() waits for them as usual.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        dropped = self._queued_requests()
+        self._pending.clear()
+        if dropped:
+            logger.warning(
+                f"[integrations] Tarama durdu; sırada bekleyen {dropped} "
+                "gönderimi yapmıyorum yeğenim."
+            )
+
     async def drain(self, timeout: float = 15.0) -> None:
         """
-        Wait for all in-flight notification tasks to finish.
+        Wait for all queued and in-flight notifications to finish.
 
         Called once at the end of the scan (in a finally block inside runner)
         to ensure Discord/CTFd calls complete before the process exits.
-        Respects a timeout so a slow server cannot indefinitely block exit.
+        Respects a timeout so a slow server cannot indefinitely block exit;
+        on timeout, or if the wait itself is cancelled, nothing new starts.
 
         Args:
-            timeout: Maximum seconds to wait for pending tasks.
+            timeout: Maximum seconds to wait for pending deliveries.
         """
-        if not self._tasks:
+        try:
+            await self._wait_for_workers(timeout)
+        except asyncio.CancelledError:
+            self._stop_workers()
+            raise
+        finally:
+            self._log_suppression_summary()
+
+    async def _wait_for_workers(self, timeout: float) -> None:
+        if not self._live_worker_count():
+            self._discard_stranded()
             return
 
-        pending_count = len(self._tasks)
         logger.debug(
-            f"[integrations] {pending_count} bekleyen bildirim tamamlanıyor..."
+            f"[integrations] {len(self._pending)} bekleyen bildirim tamamlanıyor..."
         )
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
         try:
-            await asyncio.wait_for(
-                asyncio.gather(*self._tasks, return_exceptions=True),
-                timeout=timeout,
-            )
+            while True:
+                live = [task for task in self._tasks if not task.done()]
+                if not live:
+                    break
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                # asyncio.wait never cancels the workers itself, so the
+                # timeout path below can count and stop what is still running.
+                await asyncio.wait(live, timeout=remaining)
+            self._discard_stranded()
             logger.debug("[integrations] Tüm bildirimler tamamlandı.")
         except asyncio.TimeoutError:
             logger.warning(
                 f"[integrations] {timeout}s içinde bildirimler bitmedi, devam ediyoruz. "
                 "Ağ yavaş olabilir, sorun değil yeğenim."
             )
+            self._stop_workers()
             tasks = tuple(self._tasks)
-            for task in tasks:
-                task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _stop_workers(self) -> None:
+        """Close the manager, drop queued work and cancel running workers."""
+        self._closed = True
+        dropped = self._queued_requests()
+        interrupted = self._requests_in_flight
+        self._pending.clear()
+        for task in tuple(self._tasks):
+            task.cancel()
+        if dropped or interrupted:
+            logger.warning(
+                f"[integrations] Bildirimler yarıda kaldı: sıradaki {dropped} "
+                f"gönderim yapılmadı, {interrupted} gönderim yarıda kesildi."
+            )
+
+    def _discard_stranded(self) -> None:
+        # Defensive: queued work can only outlive its workers if a worker
+        # task was cancelled from outside. Never send it later.
+        if self._pending:
+            dropped = self._queued_requests()
+            self._pending.clear()
+            self._closed = True
+            logger.warning(
+                f"[integrations] Sıradaki {dropped} gönderim yapılamadan kaldı."
+            )
+
+    def _queued_requests(self) -> int:
+        return sum(len(channels) for _flag, _tool, channels in self._pending)
+
+    def _live_worker_count(self) -> int:
+        # A task is done as soon as its coroutine returns, so this count has
+        # no window in which a finished worker still looks alive.
+        return sum(1 for task in self._tasks if not task.done())
+
+    async def _run_worker(self) -> None:
+        """Deliver queued flags one at a time until the queue is empty."""
+        while self._pending and not self._closed:
+            flag, tool_name, channels = self._pending.popleft()
+            self._requests_in_flight += len(channels)
+            try:
+                await self._dispatch(flag, tool_name, channels)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self._delivery_results.extend(
+                    DeliveryResult(channel, True, False, None, "internal")
+                    for channel in channels
+                )
+                logger.warning("[integrations] Bildirim gönderimi başarısız: internal")
+            finally:
+                self._requests_in_flight -= len(channels)
+
+    def _reserve_attempt(self, channel: Channel) -> bool:
+        """Take one attempt from the channel budget, or count a suppression."""
+        limit = self._attempt_limits[channel]
+        if self._attempts_reserved[channel] < limit:
+            self._attempts_reserved[channel] += 1
+            return True
+        self._suppressed[channel] += 1
+        if self._suppressed[channel] == 1:
+            label = "CTFd" if channel == "ctfd" else "Discord"
+            logger.warning(
+                f"[integrations] {label} için tarama başına {limit} deneme "
+                "sınırına geldik yeğenim; sonraki flag'leri oraya yollamıyorum, "
+                "hepsi raporda duruyor."
+            )
+        return False
+
+    def _log_suppression_summary(self) -> None:
+        if self._suppressed == self._reported_suppressed:
+            return
+        self._reported_suppressed = dict(self._suppressed)
+        parts = [
+            f"{'CTFd' if channel == 'ctfd' else 'Discord'} {count}"
+            for channel, count in self._suppressed.items()
+            if count
+        ]
+        logger.warning(
+            "[integrations] Gönderim sınırı yüzünden servise gitmeyen flag "
+            f"sayısı: {', '.join(parts)}. Hepsi yerel raporda."
+        )
 
     # -------------------------------------------------------------------------
     # Independent channel dispatch
     # -------------------------------------------------------------------------
 
-    async def _dispatch(self, flag: str, tool_name: str) -> tuple[DeliveryResult, ...]:
-        """Deliver configured channels independently with the fixed transport."""
+    async def _dispatch(
+        self,
+        flag: str,
+        tool_name: str,
+        channels: tuple[Channel, ...] | None = None,
+    ) -> tuple[DeliveryResult, ...]:
+        """Deliver the given (default: configured) channels independently."""
         del tool_name
+        selected = self._configured_channels() if channels is None else channels
         deliveries = []
-        if self._ctfd_configured():
+        if "ctfd" in selected and self._ctfd_configured():
             deliveries.append(self._deliver("ctfd", flag))
-        if self.webhook_url:
+        if "discord" in selected and self.webhook_url:
             deliveries.append(self._deliver("discord", flag))
         if not deliveries:
             return ()
