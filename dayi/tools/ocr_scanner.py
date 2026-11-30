@@ -1104,6 +1104,37 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
     )
 
 
+def _flag_sources(result: ToolResult, flag: str) -> list[str]:
+    """Terminal sources for one flag: image, OCR variant and decoder chain."""
+    sources: list[str] = []
+    if flag in result.flags_found and not any(
+        flag in hits for hits in result.extracted_flags.values()
+    ):
+        sources.append(result.tool_name)
+    for label, hits in result.extracted_flags.items():
+        if flag not in hits:
+            continue
+        matching = next(
+            (
+                item for item in result.ocr_findings
+                if item.source == label and flag in item.flags_found
+            ),
+            None,
+        )
+        if matching is not None:
+            source = f"ocr:{label}:{matching.variant.name}"
+            if matching.decoder_chain:
+                source += ">" + ">".join(matching.decoder_chain)
+            if label.startswith("document_extracted/"):
+                source = f"document:{source}"
+        elif label.startswith("document_extracted/"):
+            source = f"document:{label}>ocr"
+        else:
+            source = result.tool_name
+        sources.append(source)
+    return sources
+
+
 PLUGIN_SPECS = (
     ToolPlugin(
         plugin_id="ocr_scanner",
@@ -1112,5 +1143,6 @@ PLUGIN_SPECS = (
         run=_plugin_run,
         required_executables=("tesseract",),
         required_python_modules=("PIL", "pytesseract"),
+        source_formatter=_flag_sources,
     ),
 )

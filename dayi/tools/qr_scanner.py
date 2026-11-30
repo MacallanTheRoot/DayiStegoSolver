@@ -852,11 +852,25 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
     )
 
 
+def _flag_sources(result: ToolResult, flag: str) -> list[str]:
+    """Terminal sources for one flag: the ``>qr:`` label of each decoded image."""
+    sources: list[str] = []
+    if flag in result.flags_found and not any(
+        flag in hits for hits in result.extracted_flags.values()
+    ):
+        sources.append(result.tool_name)
+    for label, hits in result.extracted_flags.items():
+        if flag in hits:
+            sources.append(label if ">qr:" in label else result.tool_name)
+    return sources
+
+
 PLUGIN_SPECS = (
     ToolPlugin(
         plugin_id="qr_scanner",
         phase=PluginPhase.ARCHIVE,
         priority=15,
         run=_plugin_run,
+        source_formatter=_flag_sources,
     ),
 )

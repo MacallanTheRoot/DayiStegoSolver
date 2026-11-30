@@ -33,6 +33,7 @@ from dayi.tools._plugin import (
     PluginRegistry,
     ToolPlugin,
     discover_plugins,
+    tool_name_sources,
 )
 
 MAX_WORKSPACE_RETENTION_ENTRIES = 16_384
@@ -242,6 +243,9 @@ class DayiRunner:
 
         self._partial_results: list[ToolResult] = []
         self._results_by_plugin: dict[str, ToolResult] = {}
+        # Plugin that produced each recorded result (by object identity).
+        self._result_plugins: dict[int, ToolPlugin] = {}
+        self._broken_source_formatters: set[str] = set()
         self._successful_plugins: set[str] = set()
         self._successful_phases: set[PluginPhase] = set()
         self._started_at = ""
@@ -267,6 +271,8 @@ class DayiRunner:
         self._active_full_scan = self.full_scan
         self._partial_results.clear()
         self._results_by_plugin.clear()
+        self._result_plugins.clear()
+        self._broken_source_formatters.clear()
         self._successful_plugins.clear()
         self._successful_phases.clear()
         self._announced_artifacts.clear()
@@ -895,6 +901,9 @@ class DayiRunner:
         result = await self._wrap_notify(coro, plugin_id)
         self._partial_results.append(result)
         self._results_by_plugin[plugin_id] = result
+        plugin = self.registry.get(plugin_id)
+        if plugin is not None:
+            self._result_plugins[id(result)] = plugin
         self._plugin_states[plugin_id] = "recorded"
         self._flag_found |= self._result_has_confirmed_flag(result)
         return result
@@ -932,9 +941,40 @@ class DayiRunner:
     def _result_has_confirmed_flag(result: ToolResult) -> bool:
         return bool(result.flags_found) or any(result.extracted_flags.values())
 
+    def _flag_sources(self, result: ToolResult, flag: str) -> list[str]:
+        """Terminal sources for ``flag`` in ``result``, as its plugin declares."""
+        # A formatter only labels flags its own result found.
+        if flag not in result.flags_found and not any(
+            flag in hits for hits in result.extracted_flags.values()
+        ):
+            return []
+        plugin = self._result_plugins.get(id(result))
+        if (
+            plugin is not None
+            and plugin.source_formatter is not None
+            and plugin.plugin_id not in self._broken_source_formatters
+        ):
+            try:
+                found = plugin.source_formatter(result, flag)
+                if isinstance(found, str):
+                    raise TypeError("expected an iterable of labels, not a string")
+                sources = list(found)
+                if not all(isinstance(source, str) for source in sources):
+                    raise TypeError("source labels must be strings")
+                return sources
+            except Exception as exc:
+                # Warn once; the tool name is used for the rest of this scan.
+                self._broken_source_formatters.add(plugin.plugin_id)
+                logger.warning(
+                    f"[runner] '{plugin.plugin_id}' kaynak etiketi bozuk çıktı "
+                    f"yeğenim, araç adını yazıyorum. ({exc})"
+                )
+        return tool_name_sources(result, flag)
+
     def _record_result(self, plugin: ToolPlugin, result: ToolResult) -> None:
         self._partial_results.append(result)
         self._results_by_plugin[plugin.plugin_id] = result
+        self._result_plugins[id(result)] = plugin
         self._plugin_states[plugin.plugin_id] = "recorded"
         self._flag_found |= self._result_has_confirmed_flag(result)
         try:
@@ -1075,45 +1115,7 @@ class DayiRunner:
             for flag in all_flags:
                 sources: list[str] = []
                 for result in self._partial_results:
-                    has_precise_image_source = (
-                        result.tool_name in {"ocr_scanner", "qr_scanner"}
-                        and any(flag in hits for hits in result.extracted_flags.values())
-                    )
-                    if (
-                        flag in result.flags_found
-                        and not has_precise_image_source
-                        and result.tool_name not in sources
-                    ):
-                        sources.append(result.tool_name)
-                    for label, hits in result.extracted_flags.items():
-                        if flag not in hits:
-                            continue
-                        if result.tool_name in {"text_stego", "document_stego"} and label.startswith(
-                            ("text_stego:", "document:", "document_style:")
-                        ):
-                            source = label
-                        elif result.tool_name == "ocr_scanner":
-                            matching = next(
-                                (
-                                    item for item in result.ocr_findings
-                                    if item.source == label and flag in item.flags_found
-                                ),
-                                None,
-                            )
-                            if matching is not None:
-                                source = f"ocr:{label}:{matching.variant.name}"
-                                if matching.decoder_chain:
-                                    source += ">" + ">".join(matching.decoder_chain)
-                                if label.startswith("document_extracted/"):
-                                    source = f"document:{source}"
-                            elif label.startswith("document_extracted/"):
-                                source = f"document:{label}>ocr"
-                            else:
-                                source = result.tool_name
-                        elif result.tool_name == "qr_scanner" and ">qr:" in label:
-                            source = label
-                        else:
-                            source = result.tool_name
+                    for source in self._flag_sources(result, flag):
                         if source not in sources:
                             sources.append(source)
                 self._ui_call(

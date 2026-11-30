@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
-from typing import Awaitable, Callable, Mapping
+from typing import Awaitable, Callable, Iterable, Mapping
 
 from dayi.reporter import ToolResult
 
@@ -97,11 +97,21 @@ class PluginContext:
 
 PluginRunner = Callable[[PluginContext], Awaitable[ToolResult]]
 SuccessEvaluator = Callable[[ToolResult], bool]
+SourceFormatter = Callable[[ToolResult, str], Iterable[str]]
 
 
 def flags_found_success(result: ToolResult) -> bool:
     """Treat actual flag discovery as plugin success."""
     return bool(result.flags_found)
+
+
+def tool_name_sources(result: ToolResult, flag: str) -> list[str]:
+    """Default flag attribution: the tool name for any direct or extracted hit."""
+    if flag in result.flags_found or any(
+        flag in hits for hits in result.extracted_flags.values()
+    ):
+        return [result.tool_name]
+    return []
 
 
 def extraction_evidence_success(result: ToolResult) -> bool:
@@ -138,6 +148,10 @@ class ToolPlugin:
     success_evaluator: SuccessEvaluator = flags_found_success
     required_executables: tuple[str, ...] = ()
     required_python_modules: tuple[str, ...] = ()
+    # Ordered terminal sources for one flag in this plugin's result; None
+    # uses ``tool_name_sources``. Called only for flags the result found,
+    # synchronously while the report is built: return a short list quickly.
+    source_formatter: SourceFormatter | None = None
 
 
 @dataclass(frozen=True)
@@ -196,6 +210,10 @@ def _validate_plugin(plugin: ToolPlugin) -> None:
     if not callable(plugin.success_evaluator):
         raise PluginValidationError(
             f"success_evaluator must be callable: {plugin.plugin_id!r}"
+        )
+    if plugin.source_formatter is not None and not callable(plugin.source_formatter):
+        raise PluginValidationError(
+            f"source_formatter must be callable: {plugin.plugin_id!r}"
         )
     if not isinstance(plugin.skip_if_phase_succeeded, tuple) or any(
         not isinstance(phase, PluginPhase)
