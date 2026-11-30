@@ -27,6 +27,7 @@ Design principles:
 """
 import asyncio
 import importlib
+import ipaddress
 import json
 import logging
 import os
@@ -162,8 +163,74 @@ def select_notification_configuration(
     )
 
 
-def _normalize_notification_url(value: str, channel: Channel) -> tuple[str, str | None]:
-    """Validate and normalize one endpoint without network access."""
+_CTFD_PLAIN_HTTP_REJECTED = (
+    "plain HTTP to a non-loopback host would send the token unencrypted; "
+    "use HTTPS or pass --ctfd-allow-http"
+)
+_LOOPBACK_HOSTNAMES = frozenset({"localhost"})
+_IPV6_LOOPBACK = ipaddress.IPv6Address("::1")
+
+
+def is_loopback_host(hostname: str | None) -> bool:
+    """Return whether a URL hostname is a literal loopback destination.
+
+    Only the exact name ``localhost``, IPv4 addresses in 127.0.0.0/8 written
+    as four decimal octets, and the IPv6 address ``::1`` count. Names are
+    never resolved, and look-alikes (``localhost.example``, ``127.1``,
+    ``0x7f000001``, IPv4-mapped or zone-scoped IPv6) are not loopback.
+    """
+    if not hostname or not hostname.isascii():
+        return False
+    host = hostname.lower()
+    if host in _LOOPBACK_HOSTNAMES:
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        return address.scope_id is None and address == _IPV6_LOOPBACK
+    return address.is_loopback
+
+
+def _netloc_matches_hostname(parsed: urllib.parse.SplitResult) -> bool:
+    """Check that the host written in the netloc is exactly the parsed host.
+
+    Older CPython patch releases (before the CVE-2024-11168 fix) parse
+    ``http://evil.example[::1]`` with hostname ``::1``. Requiring the written
+    host to equal the parsed one keeps such URLs from being classified by a
+    host they will not connect to.
+    """
+    host_part = parsed.netloc.rpartition("@")[2]
+    if host_part.startswith("["):
+        end = host_part.find("]")
+        if end < 0:
+            return False
+        written = host_part[1:end]
+        remainder = host_part[end + 1:]
+        if remainder and not remainder.startswith(":"):
+            return False
+    else:
+        if "[" in host_part or "]" in host_part:
+            return False
+        written = host_part.partition(":")[0]
+    # urlsplit lowercases only up to a "%" (zone ID), so compare both sides
+    # case-insensitively; the check is structural, not about case.
+    return written.lower() == (parsed.hostname or "").lower()
+
+
+def _normalize_notification_url(
+    value: str,
+    channel: Channel,
+    *,
+    allow_http: bool = False,
+) -> tuple[str, str | None]:
+    """Validate and normalize one endpoint without network access.
+
+    CTFd requires HTTPS, except for loopback destinations or when the caller
+    passes ``allow_http`` (the ``--ctfd-allow-http`` opt-in). Discord always
+    requires HTTPS.
+    """
     candidate = value.strip()
     if not candidate:
         return "", None
@@ -182,12 +249,26 @@ def _normalize_notification_url(value: str, channel: Channel) -> tuple[str, str 
         return "", "the URL scheme is not allowed"
     if not hostname:
         return "", "a hostname is required"
+    if not _netloc_matches_hostname(parsed):
+        return "", "the host part of the URL is ambiguous"
     if parsed.username is not None or parsed.password is not None:
         return "", "userinfo is not allowed"
     if parsed.query or "?" in candidate:
         return "", "query strings are not allowed"
     if parsed.fragment or "#" in candidate:
         return "", "fragments are not allowed"
+
+    if channel == "ctfd" and not hostname.isascii():
+        # IDNA would map look-alikes such as full-width digits onto other
+        # hosts; require the ASCII (punycode) form instead of guessing.
+        return "", "the hostname must be ASCII (use the punycode form)"
+    if (
+        channel == "ctfd"
+        and parsed.scheme.lower() == "http"
+        and not allow_http
+        and not is_loopback_host(hostname)
+    ):
+        return "", _CTFD_PLAIN_HTTP_REJECTED
 
     path = parsed.path
     if channel == "ctfd":
@@ -319,7 +400,12 @@ def _urllib_post_json(
     if extra_headers:
         for key, val in extra_headers.items():
             req.add_header(key, val)
-    opener = urllib.request.build_opener(_NoRedirectHandler())
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirectHandler()]
+    if is_loopback_host(urllib.parse.urlsplit(url).hostname):
+        # Loopback is always contacted directly, never through a proxy from
+        # the environment, so a plain-HTTP token cannot leave the machine.
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(req, timeout=URLLIB_REQUEST_TIMEOUT) as resp:  # noqa: S310
             response_body = None
@@ -429,15 +515,18 @@ class IntegrationManager:
         ctfd_token: str = "",
         challenge_id: int = 0,
         challenge_name: str = "Dayı Auto-Solve",
+        ctfd_allow_http: bool = False,
     ) -> None:
         normalized_ctfd_url, ctfd_url_error = _normalize_notification_url(
-            ctfd_url, "ctfd"
+            ctfd_url, "ctfd", allow_http=ctfd_allow_http
         )
         normalized_webhook_url, webhook_url_error = _normalize_notification_url(
             webhook_url, "discord"
         )
         self.webhook_url = normalized_webhook_url
-        self.ctfd_url = normalized_ctfd_url
+        # Read-only after validation (see the ctfd_url property): changing it
+        # later would bypass the transport policy.
+        self._ctfd_url = normalized_ctfd_url
         self.ctfd_token = ctfd_token.strip()
         self.challenge_id = challenge_id
         self.challenge_name = challenge_name or _DEFAULT_CHALLENGE_NAME
@@ -469,11 +558,28 @@ class IntegrationManager:
         self._delivery_results: list[DeliveryResult] = []
 
         ctfd_requested = bool(ctfd_url or ctfd_token or challenge_id)
-        if ctfd_url_error is not None:
+        if ctfd_url_error == _CTFD_PLAIN_HTTP_REJECTED:
+            logger.warning(
+                "[integrations] Uzak CTFd adresi şifresiz HTTP kullanıyor; token "
+                "ağda açık metin gider, bu yüzden reddettim. HTTPS kullan ya da "
+                "riski bilerek --ctfd-allow-http ver. CTFd kanalı devre dışı."
+            )
+        elif ctfd_url_error is not None:
             logger.warning(
                 f"[integrations] CTFd URL geçersiz ({ctfd_url_error}); "
                 "CTFd kanalı devre dışı."
             )
+        elif self._ctfd_configured() and self.ctfd_url.startswith("http://"):
+            if is_loopback_host(urllib.parse.urlsplit(self.ctfd_url).hostname):
+                logger.info(
+                    "[integrations] CTFd bu makinede (loopback) şifresiz HTTP "
+                    "ile çalışıyor; proxy kullanılmadan doğrudan bağlanıyorum."
+                )
+            else:
+                logger.warning(
+                    "[integrations] --ctfd-allow-http açık: uzak CTFd'ye şifresiz "
+                    "HTTP ile bağlanıyorum; token ve flag'ler ağda açık metin gider."
+                )
         if ctfd_requested and not self._ctfd_configured():
             logger.warning(
                 "[integrations] CTFd yapılandırması eksik veya geçersiz; "
@@ -505,6 +611,11 @@ class IntegrationManager:
     def delivery_results(self) -> tuple[DeliveryResult, ...]:
         """Return immutable, secret-free delivery outcomes collected so far."""
         return tuple(self._delivery_results)
+
+    @property
+    def ctfd_url(self) -> str:
+        """Return the validated CTFd base URL (empty when disabled)."""
+        return self._ctfd_url
 
     @property
     def suppressed_deliveries(self) -> dict[Channel, int]:
@@ -958,6 +1069,7 @@ def build_integration(
     ctfd_token: str | None = None,
     challenge_id: int | None = None,
     challenge_name: str | None = None,
+    ctfd_allow_http: bool = False,
 ) -> Optional["IntegrationManager"]:
     """
     Select CLI/environment values and construct a manager for valid channels.
@@ -971,6 +1083,7 @@ def build_integration(
         ctfd_token:     CTFd API token.
         challenge_id:   CTFd challenge ID (0 = no submission).
         challenge_name: Human-readable challenge name (Discord embed label).
+        ctfd_allow_http: Explicit opt-in to plain HTTP for a non-loopback CTFd.
 
     Returns:
         Configured IntegrationManager instance, or None.
@@ -996,6 +1109,7 @@ def build_integration(
         ctfd_token=configuration.ctfd_token,
         challenge_id=configuration.challenge_id,
         challenge_name=configuration.challenge_name,
+        ctfd_allow_http=ctfd_allow_http,
     )
     if not manager.configured_channels:
         return None
