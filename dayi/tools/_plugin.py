@@ -149,7 +149,8 @@ class ToolPlugin:
     required_executables: tuple[str, ...] = ()
     required_python_modules: tuple[str, ...] = ()
     # Ordered terminal sources for one flag in this plugin's result; None
-    # uses ``tool_name_sources``.
+    # uses ``tool_name_sources``. Called only for flags the result found,
+    # synchronously while the report is built: return a short list quickly.
     source_formatter: SourceFormatter | None = None
 
 
