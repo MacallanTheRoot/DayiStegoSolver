@@ -229,7 +229,21 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         metavar="URL",
         type=str,
         default=None,
-        help="CTFd platform URL (örn: https://ctf.example.com). Flag otomatik gönderilir.",
+        help=(
+            "CTFd platform URL (örn: https://ctf.example.com). Flag otomatik "
+            "gönderilir. HTTPS zorunlu; şifresiz HTTP yalnız bu makine "
+            "(localhost, 127.0.0.0/8, ::1) için veya --ctfd-allow-http ile."
+        ),
+    )
+    integration_group.add_argument(
+        "--ctfd-allow-http",
+        action="store_true",
+        default=False,
+        help=(
+            "Uzak bir CTFd sunucusuna şifresiz HTTP ile bağlanmaya bilerek izin "
+            "ver. Token ve flag'ler ağda açık metin gider; TLS doğrulaması "
+            "HTTPS adreslerde kapanmaz."
+        ),
     )
     integration_group.add_argument(
         "--ctfd-token",
@@ -473,6 +487,7 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         ctfd_token=args.ctfd_token,
         challenge_id=args.challenge_id,
         challenge_name=args.challenge_name,
+        ctfd_allow_http=args.ctfd_allow_http,
     )
 
     # ── Summary log ───────────────────────────────────────────────────────────

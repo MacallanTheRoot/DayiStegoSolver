@@ -88,7 +88,9 @@ class NotificationDocumentationTests(unittest.TestCase):
     def test_network_security_and_doctor_limitations_are_documented(self) -> None:
         for concept in (
             "discord webhook urls require https",
-            "ctfd http remains accepted for backward",
+            "ctfd urls require https too",
+            "is rejected unless you pass `--ctfd-allow-http`",
+            "does not turn off certificate verification",
             "url userinfo, query strings, and fragments are rejected",
             "redirects are blocked", "requests use bounded timeouts",
             "does not test endpoints, credentials, or reachability",

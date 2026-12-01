@@ -401,12 +401,35 @@ independently, and an integration failure never invalidates a completed scan.
 `csl-ctfshitcli` is used only for rich Markdown writeups; Discord and CTFd do
 not depend on it, and built-in Markdown is the writeup fallback.
 
-Discord webhook URLs require HTTPS. CTFd HTTP remains accepted for backward
-compatibility, although HTTPS is recommended. URL userinfo, query strings, and
-fragments are rejected, redirects are blocked, requests use bounded timeouts,
-and CTFd response reads are bounded. `dayi doctor` validates local configuration
-only; it does not test endpoints, credentials, or reachability. Notification
-secrets are not added to TXT, JSON, or Markdown reports.
+Discord webhook URLs require HTTPS. CTFd URLs require HTTPS too, with one
+exception: a CTFd running on the same machine (`localhost`, `127.0.0.0/8` or
+`::1`, written literally) may use plain HTTP, and Dayı connects to it directly,
+never through a proxy. The name `localhost` is resolved by the system (normally
+`/etc/hosts`), so it is only as trustworthy as that local configuration.
+
+This is a breaking change: a plain-HTTP URL for any other host is rejected
+unless you pass `--ctfd-allow-http`. A rejected URL only disables CTFd
+submission, with a warning; the scan itself still runs and every flag is still
+reported locally. The option has no environment-variable form. Over plain HTTP
+the CTFd token and every submitted flag cross the network unencrypted, where
+anyone on the path can read or change them, so the option provides no
+confidentiality; use it only on a network you trust. With the urllib transport,
+a proxy configured in the environment (`HTTP_PROXY`) also receives such a
+request, token included. The option does not turn off certificate verification
+for HTTPS URLs. HTTPS only protects the connection: it does not make the server
+or what it accepts trustworthy, and it does not hide a token passed with
+`--ctfd-token` from other local users who can list processes, so prefer
+`DAYI_CTFD_TOKEN`.
+
+CTFd host names must be ASCII (use the punycode form). When Dayı is used as a
+library, `IntegrationManager` and `build_integration` take `ctfd_allow_http`
+(default `False`), and the validated `ctfd_url` is read-only. `dayi doctor`
+reports a remote plain-HTTP CTFd URL as invalid because the opt-in applies only
+to scans. URL userinfo, query strings, and fragments are rejected, redirects are
+blocked, requests use bounded timeouts, and CTFd response reads are bounded.
+`dayi doctor` validates local configuration only; it does not test endpoints,
+credentials, or reachability. Notification secrets are not added to TXT, JSON,
+or Markdown reports.
 
 Each scan makes at most 5 CTFd submission attempts and at most 10 Discord
 delivery attempts, with at most 2 requests in flight per service. Failed
@@ -1020,12 +1043,34 @@ gönderilir ve entegrasyon hatası tamamlanmış taramayı geçersiz kılmaz.
 `csl-ctfshitcli` yalnız zengin Markdown writeup için kullanılır; Discord ve CTFd
 ona bağlı değildir ve yerleşik Markdown fallback olarak kalır.
 
-Discord webhook URL'leri HTTPS gerektirir. CTFd HTTP geriye uyumluluk için kabul
-edilir, fakat HTTPS önerilir. URL userinfo, query string ve fragment alanları
-reddedilir; redirect engellenir, istek timeout'ları ve CTFd cevap okumaları
-sınırlıdır. `dayi doctor` yalnızca yerel yapılandırmayı doğrular; endpoint,
-credential veya erişilebilirlik testi yapmaz. Bildirim secret'ları TXT, JSON
-veya Markdown raporlarına eklenmez.
+Discord webhook URL'leri HTTPS gerektirir. CTFd URL'leri de HTTPS gerektirir;
+tek istisna aynı makinede çalışan bir CTFd'dir (`localhost`, `127.0.0.0/8` veya
+`::1`, adres olarak yazılmış): bu durumda şifresiz HTTP kullanılabilir ve Dayı
+proxy kullanmadan doğrudan bağlanır. `localhost` adını sistem çözer (genelde
+`/etc/hosts`); dolayısıyla bu yerel yapılandırma kadar güvenilirdir.
+
+Bu uyumluluğu bozan bir değişikliktir: başka bir sunucu için şifresiz HTTP
+adresi, `--ctfd-allow-http` verilmedikçe reddedilir. Reddedilen adres yalnız
+CTFd gönderimini bir uyarıyla kapatır; tarama yine çalışır ve her flag yerelde
+raporlanır. Bu seçeneğin ortam değişkeni karşılığı yoktur. Şifresiz HTTP'de CTFd
+token'ı ve gönderilen her flag ağda açık metin gider; yoldaki herkes okuyabilir
+veya değiştirebilir, yani seçenek gizlilik sağlamaz. Bu seçeneği yalnız
+güvendiğin bir ağda kullan. urllib transport'u kullanılırken ortamda tanımlı bir
+proxy (`HTTP_PROXY`) de bu isteği token'la birlikte alır. Seçenek HTTPS
+adreslerinde sertifika doğrulamasını kapatmaz. HTTPS yalnız bağlantıyı korur:
+sunucuyu veya kabul ettiklerini güvenilir yapmaz ve `--ctfd-token` ile verilen
+token'ı süreç listesini görebilen yerel kullanıcılardan gizlemez; bu yüzden
+`DAYI_CTFD_TOKEN` tercih edilmelidir.
+
+CTFd sunucu adları ASCII olmalıdır (punycode biçimini kullan). Dayı kütüphane
+olarak kullanıldığında `IntegrationManager` ve `build_integration`
+`ctfd_allow_http` parametresini alır (varsayılan `False`) ve doğrulanmış
+`ctfd_url` salt okunurdur. `dayi doctor`, uzak bir şifresiz HTTP CTFd adresini
+geçersiz gösterir; çünkü bu izin yalnız taramalar için geçerlidir. URL userinfo,
+query string ve fragment alanları reddedilir; redirect engellenir, istek
+timeout'ları ve CTFd cevap okumaları sınırlıdır. `dayi doctor` yalnızca yerel
+yapılandırmayı doğrular; endpoint, credential veya erişilebilirlik testi yapmaz.
+Bildirim secret'ları TXT, JSON veya Markdown raporlarına eklenmez.
 
 Her tarama en fazla 5 CTFd gönderim denemesi ve en fazla 10 Discord bildirim
 denemesi yapar; servis başına aynı anda en fazla 2 istek açıktır. Başarısız
