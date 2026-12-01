@@ -384,6 +384,10 @@ def diagnose_external_tool(
 SCAN_VERSION_DIRS = (Path("/usr/bin"), Path("/bin"), Path("/usr/local/bin"))
 SCAN_VERSION_TIMEOUT_SECONDS = 0.6
 SCAN_VERSION_TOTAL_SECONDS = 2.0
+_SCAN_WAIT_FLAGS = (
+    os.WEXITED | os.WNOHANG | os.WNOWAIT
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT") else None
+)
 _VERSION_TOKEN = re.compile(
     r"v?([0-9]+(?:\.[0-9]+)+(?:[a-z]+[0-9]+)?(?:[-+._~][a-z0-9]+)*)",
     re.IGNORECASE | re.ASCII,
@@ -419,7 +423,7 @@ def _scan_version_number(command: str, output: bytes) -> ToolVersion:
 
 def _read_scan_version(
     process: subprocess.Popen[bytes], deadline: float, cancel_event: threading.Event,
-) -> tuple[int | None, bytes]:
+) -> tuple[bool, bytes]:
     """Read a fixed total number of bytes, including output from descendants."""
     assert process.stdout is not None
     output = bytearray()
@@ -429,7 +433,7 @@ def _read_scan_version(
             check_cancelled(cancel_event)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return None, bytes(output)
+                return False, bytes(output)
             if not selector.select(min(remaining, 0.05)):
                 continue
             chunk = os.read(process.stdout.fileno(), VERSION_PROBE_STREAM_BYTES + 1 - len(output))
@@ -437,16 +441,21 @@ def _read_scan_version(
                 break
             output.extend(chunk)
             if len(output) > VERSION_PROBE_STREAM_BYTES:
-                return None, bytes(output)
+                return False, bytes(output)
 
     while True:
         check_cancelled(cancel_event)
-        code = process.poll()
-        if code is not None:
-            return code, bytes(output)
+        # Keep the exited leader waitable so its PID cannot be reused before
+        # cleanup signals the group. poll() reaps it immediately.
+        if _SCAN_WAIT_FLAGS is not None:
+            exited = os.waitid(os.P_PID, process.pid, _SCAN_WAIT_FLAGS) is not None
+        else:
+            exited = process.poll() is not None
+        if exited:
+            return True, bytes(output)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return None, bytes(output)
+            return False, bytes(output)
         cancel_event.wait(min(remaining, 0.05))
 
 
@@ -467,14 +476,17 @@ def _probe_scan_version(
     except (OSError, subprocess.SubprocessError):
         return ToolVersion("failed")
 
-    code = None
     try:
-        code, output = _read_scan_version(process, deadline, cancel_event)
+        exited, output = _read_scan_version(process, deadline, cancel_event)
     except OSError:
         return ToolVersion("failed")
     finally:
-        if code is None:
+        if process.returncode is None:
             try:
+                if _SCAN_WAIT_FLAGS is not None:
+                    # An external child watcher may already have reaped the
+                    # leader. In that case waitid raises and we skip the signal.
+                    os.waitid(os.P_PID, process.pid, _SCAN_WAIT_FLAGS)
                 os.killpg(process.pid, signal.SIGKILL)
             except OSError:
                 pass
@@ -487,9 +499,9 @@ def _probe_scan_version(
 
     if len(output) > VERSION_PROBE_STREAM_BYTES:
         return ToolVersion("output_limit")
-    if code is None:
+    if not exited:
         return ToolVersion("timeout")
-    if code != 0:
+    if process.returncode != 0:
         return ToolVersion("failed")
     return _scan_version_number(definition.command, output)
 

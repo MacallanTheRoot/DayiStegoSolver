@@ -4,9 +4,13 @@ import dataclasses
 import hashlib
 import json
 import os
+import signal
+import sys
 import re
 import threading
+import time
 import tracemalloc
+from pathlib import Path
 
 import pytest
 
@@ -148,6 +152,44 @@ def test_scan_version_probe_is_bounded_and_sanitized(probe_paths, monkeypatch, s
     monkeypatch.setattr(doctor, "SCAN_VERSION_TIMEOUT_SECONDS", 0.4)
     result = doctor.scan_tool_versions({"strings": True}, target, {}, threading.Event())
     assert dataclasses.asdict(result["strings"]) == {"status": status, "version": version}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux process status")
+@pytest.mark.parametrize(("exit_code", "status"), [(0, "available"), (2, "failed")])
+def test_scan_probe_stops_same_group_child_after_parent_exit(probe_paths, exit_code, status):
+    trusted, _, target = probe_paths
+    pid_path = trusted / "child.pid"
+    tool = trusted / "strings"
+    tool.write_text(
+        "#!/bin/sh\n"
+        "/usr/bin/sleep 15 </dev/null >/dev/null 2>&1 &\n"
+        f"printf '%s\\n' $! > '{pid_path}'\n"
+        "printf 'strings 2.42\\n'\n"
+        f"exit {exit_code}\n"
+    )
+    tool.chmod(0o700)
+
+    result = doctor.scan_tool_versions({"strings": True}, target, {}, threading.Event())
+    pid = int(pid_path.read_text())
+    child_stat = Path(f"/proc/{pid}/stat")
+    deadline = time.monotonic() + 1
+    try:
+        while True:
+            try:
+                state = child_stat.read_text().rsplit(")", 1)[1].split()[0]
+            except FileNotFoundError:
+                break
+            if state == "Z":
+                break  # The orphan is terminated and can be reaped by its adopter.
+            assert time.monotonic() < deadline, "same-group child remained live"
+            time.sleep(0.01)
+    except AssertionError:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        raise
+    assert result["strings"].status == status
 
 
 def test_missing_untrusted_and_skipped_executables(probe_paths, monkeypatch):
