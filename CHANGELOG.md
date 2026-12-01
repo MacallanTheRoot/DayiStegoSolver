@@ -71,6 +71,32 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Security
 
+- **Breaking:** report (`--output`, default `dayi_rapor`), writeup
+  (`--writeup`) and `--log-file` outputs no longer follow symbolic links.
+  Previously a link planted in the working directory, for example by an
+  extracted challenge archive, made Dayı overwrite or create the file it
+  pointed to, and a FIFO at the report path blocked the CLI. Dayı now refuses
+  an output path whose file or any directory written in it is a symbolic link
+  (dangling links included), and refuses directories, FIFOs, sockets and
+  devices; relative paths are checked from the current directory, absolute
+  paths from `/`. Reports and writeups are written to a new temporary file in
+  the same directory and renamed into place, so an existing file is replaced
+  atomically (its permission bits are kept; other hard links keep the old
+  content). Because the file is replaced rather than rewritten, writing now
+  needs write permission on the directory, a read-only existing report is
+  still refused, and the new file is owned by the current user (its group
+  follows the usual rules for new files); the old file's owner, group,
+  extended attributes and ACLs are not copied. Log files are appended to only
+  when they are regular files without other hard links. The optional ctfshit
+  exporter now writes into a private temporary directory and its result is
+  published with the same rules. A refused or failed report or writeup is
+  logged as an error and the CLI exits with code 1 (an interrupted scan keeps
+  130) instead of a traceback; a refused log file stops the CLI before the
+  scan. Platforms without no-follow, descriptor-relative file operations
+  refuse to write these outputs. This behaviour has been tested on Linux only.
+  Files extracted into the scan workspace and the `--workspace-dir` location
+  are not affected by these rules. This is not a sandbox against a concurrent
+  process of the same user.
 - **Breaking:** CTFd URLs must use HTTPS. Plain HTTP is still accepted for a
   CTFd on the same machine (`localhost`, `127.0.0.0/8` or `::1`, written
   literally); such requests now always go directly to the local server and

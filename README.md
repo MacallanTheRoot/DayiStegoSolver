@@ -358,6 +358,28 @@ status and a null version when unavailable. Executable probes use only
 allowlisted version commands and system tool locations, with a bounded time
 and output budget. TXT reports show the same observations in the header.
 
+Report, writeup and `--log-file` outputs never follow symbolic links. Dayı
+refuses an output path when the file, or any directory written in the path, is
+a symbolic link (dangling links included), and refuses directories, FIFOs,
+sockets and devices. Relative paths are checked from the current directory and
+absolute paths from `/`; if your output directory is reached through a symbolic
+link, give its real path or run Dayı from inside it. An existing regular report
+or writeup file is replaced atomically and keeps its permission bits; other
+hard links to it keep their old content. Replacing needs write permission on
+the directory, and a read-only report is still refused. The new file belongs to
+the current user; the old file's owner, group, ACLs and extended attributes are
+not kept. A log file is appended to only when it is a regular file with no
+other hard links. A refused or failed report or writeup is logged as an error
+and Dayı exits with code 1 (an interrupted scan keeps exit code 130); a refused
+log file stops Dayı with exit code 1 before the scan starts. On a platform
+without no-follow, directory-relative file operations Dayı refuses to write
+these files instead of falling back to an unsafe write; this behaviour has been
+tested on Linux only. These rules cover report, writeup and log files only:
+files extracted into the scan workspace and the `--workspace-dir` location are
+not changed by them. This protects against links planted in a challenge
+directory. It is not a sandbox against another process of the same user
+changing that directory at the same moment.
+
 Configuration is selected independently for each field: an explicit CLI value
 wins over a nonblank environment value, followed by the default or disabled
 state.
@@ -1018,6 +1040,29 @@ Dayı yerleşik Markdown raporu üretir. İsteğe bağlı olarak:
 - daha zengin writeup için doğrulanmış `csl-ctfshitcli` kurulumu kullanabilir;
 - bulunan flag'leri yapılandırılmış CTFd sunucusuna gönderebilir;
 - bağımsız Discord bildirimi gönderebilir.
+
+Rapor, writeup ve `--log-file` çıktıları sembolik bağlantıları asla takip
+etmez. Dosyanın kendisi ya da yolda yazılı herhangi bir klasör sembolik
+bağlantıysa (kırık bağlantılar dahil) Dayı o yola yazmaz; klasör, FIFO, soket
+ve aygıt hedeflerini de reddeder. Göreli yollar bulunduğun klasörden, mutlak
+yollar `/` dizininden itibaren denetlenir; çıktı klasörüne sembolik bağlantı
+üzerinden ulaşıyorsan gerçek yolunu ver ya da Dayı'yı o klasörün içinden
+çalıştır. Var olan normal rapor veya writeup dosyası atomik olarak değiştirilir
+ve izin bitleri korunur; ona giden diğer sabit bağlantılar eski içeriği tutar.
+Değiştirmek için klasöre yazma izni gerekir; salt okunur bir rapor yine
+reddedilir. Yeni dosya mevcut kullanıcıya aittir; eski dosyanın sahibi, grubu,
+ACL'leri ve genişletilmiş öznitelikleri korunmaz. Log dosyasına yalnızca başka
+sabit bağlantısı olmayan normal bir dosyaysa eklenir. Reddedilen veya
+yazılamayan rapor ya da writeup hata olarak loglanır ve Dayı 1 çıkış koduyla
+biter (kesilen tarama 130 çıkış kodunu korur); reddedilen log dosyası Dayı'yı
+tarama başlamadan 1 çıkış koduyla durdurur. Bağlantıyı takip etmeyen, klasöre
+göreli dosya işlemleri olmayan bir platformda Dayı güvensiz yazmaya geri dönmek
+yerine bu dosyaları yazmayı reddeder; bu davranış yalnızca Linux'ta test
+edildi. Bu kurallar yalnızca rapor, writeup ve log dosyalarını kapsar: tarama
+çalışma alanına çıkarılan dosyalar ve `--workspace-dir` konumu bu kurallarla
+değişmez. Bu koruma challenge klasörüne yerleştirilmiş bağlantılara karşıdır;
+aynı anda o klasörü değiştiren aynı kullanıcıya ait başka bir sürece karşı bir
+sandbox değildir.
 
 Yapılandırma her alan için ayrı seçilir: açık CLI değeri boş olmayan ortam
 değişkeninden, ortam değeri de varsayılan veya devre dışı durumdan önceliklidir.
