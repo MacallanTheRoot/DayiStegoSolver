@@ -85,7 +85,13 @@ class ReporterResolverIntegrationTests(unittest.TestCase):
                 project_root=reporter._DAYI_PROJECT_ROOT,
             )
 
-        self.assertEqual(observed["output_file"], normalized)
+        # T3.12: the exporter writes into a private directory under the same
+        # file name; the result is then published to the requested path.
+        private_output = observed["output_file"]
+        assert isinstance(private_output, Path)
+        self.assertEqual(private_output.name, normalized.name)
+        self.assertNotEqual(private_output.parent, normalized.parent)
+        self.assertFalse(private_output.exists())
         self.assertFalse(Path(observed["workspace_root"]).exists())
         self.assertEqual(
             observed["metadata"],

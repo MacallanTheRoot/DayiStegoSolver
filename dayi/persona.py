@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, TextIO
 
 from dayi import __version__
+from dayi.safe_output import open_append_text
 
 
 # ANSI codes — nothing fancy, just what works in every terminal
@@ -121,6 +122,28 @@ class DayiFormatter(logging.Formatter):
         return f"{color}{super().format(record)}{_Colors.RESET}"
 
 
+class _SafeFileHandler(logging.FileHandler):
+    """FileHandler whose (re)open never follows links or appends to special files."""
+
+    def __init__(self, filename: str, encoding: str) -> None:
+        self._dayi_path = filename
+        super().__init__(filename, mode="a", encoding=encoding)
+
+    def _open(self):  # type: ignore[override]
+        return open_append_text(self._dayi_path, encoding=self.encoding or "utf-8", errors=self.errors)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # FileHandler.emit reopens outside its own error handling; a refused
+        # reopen must not escape into the logging call.
+        if self.stream is None:
+            try:
+                self.stream = self._open()
+            except OSError:
+                self.handleError(record)
+                return
+        super().emit(record)
+
+
 def setup_logger(
     name: str = "dayi",
     log_file: Optional[str] = None,
@@ -148,7 +171,7 @@ def setup_logger(
     logger.addHandler(console)
 
     if log_file:
-        fh = logging.FileHandler(log_file, encoding="utf-8")
+        fh = _SafeFileHandler(log_file, encoding="utf-8")
         fh._dayi_owned = True  # type: ignore[attr-defined]
         fh.setLevel(logging.DEBUG)
         fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
