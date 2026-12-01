@@ -8,18 +8,24 @@ import json
 import os
 import platform
 import re
+import selectors
+import signal
 import shutil
 import site
+import stat
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from dayi import MAX_SUPPORTED_PYTHON, MIN_SUPPORTED_PYTHON, __version__
+from dayi.cancellation import check_cancelled
 from dayi.ctfshit_resolver import resolve_writeup_exporter
+from dayi.forensics import FileIdentity, ToolVersion, file_identity
 from dayi.integrations import inspect_native_notification_configuration
 
 DOCTOR_SCHEMA_VERSION = 1
@@ -256,7 +262,9 @@ def _drain_bounded(stream: Any, destination: bytearray) -> None:
             pass
 
 
-def _normalize_version_text(stdout: bytes, stderr: bytes) -> str | None:
+def _normalize_version_text(
+    stdout: bytes, stderr: bytes, *, max_chars: int | None = VERSION_TEXT_CHARS,
+) -> str | None:
     """Return one concise control-free line from bounded probe output."""
     raw = stdout if stdout.strip() else stderr
     text = _ANSI_ESCAPE_PATTERN.sub("", raw.decode("utf-8", errors="replace"))
@@ -267,7 +275,7 @@ def _normalize_version_text(stdout: bytes, stderr: bytes) -> str | None:
         )
         normalized = " ".join(cleaned.split())
         if normalized:
-            return normalized[:VERSION_TEXT_CHARS]
+            return normalized[:max_chars]
     return None
 
 
@@ -368,6 +376,212 @@ def diagnose_external_tool(
         definition.category,
         definition.capability,
     )
+
+
+# Scan reports reuse the doctor allowlist and version normalization. Their
+# probes have a tighter budget and an isolated environment, since a normal
+# scan may be launched from a challenge directory with credentials configured.
+SCAN_VERSION_DIRS = (Path("/usr/bin"), Path("/bin"), Path("/usr/local/bin"))
+SCAN_VERSION_TIMEOUT_SECONDS = 0.6
+SCAN_VERSION_TOTAL_SECONDS = 2.0
+_SCAN_WAIT_FLAGS = (
+    os.WEXITED | os.WNOHANG | os.WNOWAIT
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT") else None
+)
+_VERSION_TOKEN = re.compile(
+    r"v?([0-9]+(?:\.[0-9]+)+(?:[a-z]+[0-9]+)?(?:[-+._~][a-z0-9]+)*)",
+    re.IGNORECASE | re.ASCII,
+)
+_SCAN_PYTHON_TOOLS = {
+    "python:oletools.olevba": ("oletools",),
+    "python:pypdf": ("pypdf",),
+    "python:pytesseract": ("pytesseract", "tesseract"),
+    "python:scapy.PcapReader": ("scapy",),
+}
+_SCAN_EXTERNAL_TOOLS = {definition.command: definition for definition in EXTERNAL_TOOL_DEFINITIONS}
+ScanVersionCache = dict[str, tuple[Path, Path, FileIdentity, ToolVersion]]
+
+
+def _scan_version_number(command: str, output: bytes) -> ToolVersion:
+    try:
+        output.decode("utf-8")
+    except UnicodeDecodeError:
+        return ToolVersion("unavailable")
+    line = _normalize_version_text(output, b"", max_chars=None) or ""
+    # Accept a version-only line or a recognizable banner. Numbers later in
+    # error messages and prose are not tool versions.
+    banner = re.match(
+        rf"^(?:GNU )?{re.escape(command)}(?: version)?(?: \([^()]*\))*(?:: *| +)",
+        line, re.IGNORECASE,
+    )
+    if banner is not None:
+        tokens = line[banner.end():].split(maxsplit=1)
+        line = tokens[0] if tokens else ""
+    match = _VERSION_TOKEN.fullmatch(line) if len(line) <= 64 else None
+    return ToolVersion("available", match[1]) if match else ToolVersion("unavailable")
+
+
+def _read_scan_version(
+    process: subprocess.Popen[bytes], deadline: float, cancel_event: threading.Event,
+) -> tuple[bool, bytes]:
+    """Read a fixed total number of bytes, including output from descendants."""
+    assert process.stdout is not None
+    output = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            check_cancelled(cancel_event)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False, bytes(output)
+            if not selector.select(min(remaining, 0.05)):
+                continue
+            chunk = os.read(process.stdout.fileno(), VERSION_PROBE_STREAM_BYTES + 1 - len(output))
+            if not chunk:
+                break
+            output.extend(chunk)
+            if len(output) > VERSION_PROBE_STREAM_BYTES:
+                return False, bytes(output)
+
+    while True:
+        check_cancelled(cancel_event)
+        # Keep the exited leader waitable so its PID cannot be reused before
+        # cleanup signals the group. poll() reaps it immediately.
+        if _SCAN_WAIT_FLAGS is not None:
+            exited = os.waitid(os.P_PID, process.pid, _SCAN_WAIT_FLAGS) is not None
+        else:
+            exited = process.poll() is not None
+        if exited:
+            return True, bytes(output)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False, bytes(output)
+        cancel_event.wait(min(remaining, 0.05))
+
+
+def _probe_scan_version(
+    definition: ExternalToolDefinition,
+    selected: Path,
+    executable: Path,
+    deadline: float,
+    cancel_event: threading.Event,
+) -> ToolVersion:
+    check_cancelled(cancel_event)
+    try:
+        process = subprocess.Popen(
+            [str(selected), *definition.version_args], executable=str(executable),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            cwd="/", env={"PATH": os.defpath, "LC_ALL": "C"}, start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ToolVersion("failed")
+
+    try:
+        exited, output = _read_scan_version(process, deadline, cancel_event)
+    except OSError:
+        return ToolVersion("failed")
+    finally:
+        if process.returncode is None:
+            try:
+                if _SCAN_WAIT_FLAGS is not None:
+                    # An external child watcher may already have reaped the
+                    # leader. In that case waitid raises and we skip the signal.
+                    os.waitid(os.P_PID, process.pid, _SCAN_WAIT_FLAGS)
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                process.wait(timeout=0.25)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if process.stdout is not None:
+            process.stdout.close()
+
+    if len(output) > VERSION_PROBE_STREAM_BYTES:
+        return ToolVersion("output_limit")
+    if not exited:
+        return ToolVersion("timeout")
+    if process.returncode != 0:
+        return ToolVersion("failed")
+    return _scan_version_number(definition.command, output)
+
+
+def _scan_external_version(
+    definition: ExternalToolDefinition,
+    ran: bool,
+    target: Path,
+    cache: ScanVersionCache,
+    deadline: float,
+    cancel_event: threading.Event,
+) -> ToolVersion:
+    found = shutil.which(definition.command)
+    if found is None:
+        return ToolVersion("missing")
+    if not ran or os.name != "posix":
+        return ToolVersion("not_probed")
+    candidate = Path(found)
+    try:
+        trusted = {directory.resolve() for directory in SCAN_VERSION_DIRS}
+        if not candidate.is_absolute() or candidate.parent not in SCAN_VERSION_DIRS:
+            return ToolVersion("untrusted_location")
+        executable = candidate.resolve(strict=True)
+        target_directory = target.absolute().parent.resolve()
+        if executable.parent not in trusted or executable.is_relative_to(target_directory):
+            return ToolVersion("untrusted_location")
+        info = executable.stat()
+        if not stat.S_ISREG(info.st_mode):
+            return ToolVersion("untrusted_location")
+        # The target may itself be a hard link to an installed executable.
+        try:
+            target_info = target.stat()
+        except OSError:
+            target_info = None
+        if target_info is not None and os.path.samestat(info, target_info):
+            return ToolVersion("untrusted_location")
+        identity = file_identity(info)
+    except (OSError, RuntimeError):
+        return ToolVersion("unavailable")
+    previous = cache.get(definition.command)
+    cache_key = (candidate, executable, identity)
+    if previous is not None and previous[:3] == cache_key:
+        return previous[3]
+    now = time.monotonic()
+    if now >= deadline:
+        return ToolVersion("budget_exhausted")
+    result = _probe_scan_version(
+        definition, candidate, executable, min(deadline, now + SCAN_VERSION_TIMEOUT_SECONDS), cancel_event,
+    )
+    if result.version is not None:
+        try:
+            if file_identity(executable.stat()) != identity:
+                return ToolVersion("unavailable")
+        except OSError:
+            return ToolVersion("unavailable")
+        cache[definition.command] = (*cache_key, result)
+    return result
+
+
+def scan_tool_versions(
+    commands: dict[str, bool], target: Path, cache: ScanVersionCache, cancel_event: threading.Event,
+) -> dict[str, ToolVersion]:
+    """Observe local versions for known commands, with no plugin-supplied argv."""
+    tools: dict[str, bool] = {}
+    for command, ran in commands.items():
+        for name in _SCAN_PYTHON_TOOLS.get(command, (command,)):
+            if name in _SCAN_EXTERNAL_TOOLS or command in _SCAN_PYTHON_TOOLS:
+                tools[name] = tools.get(name, False) or ran
+    versions = {}
+    deadline = time.monotonic() + SCAN_VERSION_TOTAL_SECONDS
+    for name, ran in sorted(tools.items()):
+        check_cancelled(cancel_event)
+        if name in _SCAN_EXTERNAL_TOOLS:
+            versions[name] = _scan_external_version(
+                _SCAN_EXTERNAL_TOOLS[name], ran, target, cache, deadline, cancel_event,
+            )
+        else:
+            # The optional report field does not search ambient Python metadata.
+            versions[name] = ToolVersion("not_probed")
+    return versions
 
 
 def _normal_site_roots() -> tuple[Path, ...]:

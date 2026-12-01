@@ -344,6 +344,20 @@ Dayı writes a built-in Markdown report. It can optionally:
 - submit discovered flags to a configured CTFd instance;
 - send independent Discord notifications.
 
+JSON and TXT scan reports include the target's pre-scan SHA-256 and byte size.
+A stable result means identity, size and modification metadata agreed at the
+checkpoints. Plugins open the target path independently, so this observation
+cannot certify the exact bytes consumed by every plugin. If the target
+changes, becomes unavailable, or hashing is interrupted, the report gives
+the integrity status and omits the digest value. JSON stores this under
+`meta.target_integrity`.
+
+Optional `meta.tool_versions` entries describe local installation observations
+for recognized tools in the scan results. These entries carry an explicit
+status and a null version when unavailable. Executable probes use only
+allowlisted version commands and system tool locations, with a bounded time
+and output budget. TXT reports show the same observations in the header.
+
 Configuration is selected independently for each field: an explicit CLI value
 wins over a nonblank environment value, followed by the default or disabled
 state.
