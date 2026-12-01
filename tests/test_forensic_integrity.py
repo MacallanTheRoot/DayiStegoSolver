@@ -177,7 +177,7 @@ def test_scan_probe_stops_same_group_child_after_parent_exit(probe_paths, exit_c
         while True:
             try:
                 state = child_stat.read_text().rsplit(")", 1)[1].split()[0]
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 break
             if state == "Z":
                 break  # The orphan is terminated and can be reaped by its adopter.
