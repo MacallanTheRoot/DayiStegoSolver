@@ -132,6 +132,8 @@ jobs:
           hypothesis==6.168.5
           idna==3.20
           iniconfig==2.3.1
+          jsonschema==4.26.0
+          jsonschema-specifications==2025.9.1
           markdown-it-py==4.3.0
           mdurl==0.1.2
           msoffcrypto-tool==6.1.0
@@ -155,7 +157,9 @@ jobs:
           pytest-asyncio==1.5.0
           pytest==9.2.0
           qrcode==8.2
+          referencing==0.37.0
           rich==15.0.0
+          rpds-py==2026.9.1
           scapy==2.8.0
           setuptools==84.2.1
           sortedcontainers==2.4.0

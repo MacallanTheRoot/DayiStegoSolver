@@ -1262,4 +1262,5 @@ class DayiRunner:
             plugins_not_run=plugins_not_run,
             target_integrity=self._target_integrity,
             tool_versions=self._tool_versions,
+            full_scan=self._active_full_scan if scan_status is not None else None,
         )

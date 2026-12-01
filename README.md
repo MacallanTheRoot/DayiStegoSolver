@@ -520,6 +520,41 @@ A plugin that was never reached is reported with a skip reason only when that
 rule would certainly have applied; otherwise it carries the `not_started_*`
 reason. Both fields are `null` for reports that were not produced by a scan.
 
+### Versioned JSON reports
+
+JSON scan reports emit top-level `schema_version: 1` and `full_scan`. The
+mode is a snapshot from scan start. It is `true` for full scan, `false` for
+default early-stop mode, and `null` when the mode was not recorded. Existing
+JSON fields keep their meanings. Older reports without `schema_version` are
+unversioned. Consumers can select a parser by version and report unsupported
+versions explicitly. Changes to the closed v1 shape or field semantics require
+a new version.
+
+The [Draft 2020-12 schema](dayi/schemas/report-v1.json) ships in both wheel and
+source distributions. In an installation, it is available at
+`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`.
+Schema validation is a development and consumer operation.
+
+- `all_flags_found` and `flag_attribution` record flags and ordered source
+  labels. An independent expected answer is needed to determine whether a
+  challenge was solved.
+- `scan_status` describes pipeline termination. `completed` means the
+  pipeline reached its normal end and may include skips, errors or timeouts.
+  `early_stopped`, `cancelled` and `failed` can carry partial results.
+  `scan_status` and `plugins_not_run` are `null` when lifecycle tracking
+  is unavailable.
+- `plugins_not_run` lists plugin IDs and coded reasons for entries without a
+  recorded result. It includes started plugins whose results were cancelled,
+  interrupted or discarded. `tool_results` retains tool names, independent
+  `skipped`, `error` and `timed_out` indicators, a nullable return code
+  and a free-text skip reason.
+- `analysis_limits` records observed reductions in analysis coverage. An
+  empty list means no limit event was recorded. Target integrity and local
+  version information remain optional observations under `meta`.
+- Nonfinite OCR confidence and QR geometry use their existing unavailable
+  representations (`null` and `[]`, respectively). Required numeric fields
+  such as tool elapsed time must be finite for JSON serialization.
+
 ### Large extracted files
 
 Files extracted by binwalk, zip_cracker, the steghide empty-passphrase
