@@ -48,6 +48,10 @@ REPORT_SCHEMA_VERSION = 1
 _DAYI_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+class JsonReportSerializationError(ValueError):
+    """The JSON encoder rejected report data before publication."""
+
+
 # ---------------------------------------------------------------------------
 # Data Models (plain dataclasses, zero external dependencies)
 # ---------------------------------------------------------------------------
@@ -932,10 +936,11 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         "tool_results":     [_tool_to_dict(tr) for tr in report.tool_results],
     }
 
-    write_output_text(
-        output_path,
-        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
-    )
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    except ValueError as exc:
+        raise JsonReportSerializationError(str(exc)) from exc
+    write_output_text(output_path, serialized)
     logger.info(f"[reporter] JSON rapor yazıldı → {output_path}")
 
 

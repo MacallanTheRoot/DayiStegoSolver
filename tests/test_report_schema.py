@@ -7,12 +7,12 @@ import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from jsonschema import Draft202012Validator
 
-from dayi import __version__
+from dayi import __version__, cli
 from dayi.document.model import DocumentFinding
 from dayi.forensics import ToolVersion
 from dayi.image_analysis import OCRFinding, OCRVariant, QRFinding
@@ -350,6 +350,27 @@ def test_nonfinite_required_number_fails_serialization(tmp_path: Path, existing:
     assert set(tmp_path.iterdir()) == before
     if original is not None:
         assert output.read_bytes() == original
+
+
+@pytest.mark.parametrize(("scan_exit", "existing"), [(0, False), (130, True)])
+def test_json_cli_serialization_failure_preserves_exit_and_output(
+    tmp_path: Path, scan_exit: int, existing: bool,
+) -> None:
+    output = tmp_path / "report.json"
+    if existing:
+        write_json_report(_manual(), output)
+    before = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
+    report = _manual()
+    report.scan_status = "cancelled" if scan_exit else "completed"
+    report.tool_results.append(ToolResult("synthetic", [], 0, "", "", [], float("inf")))
+    args = cli.parse_cli_args(["scan", "synthetic", "--format", "json", "--output", str(output)])
+    with (
+        patch("dayi.cli.setup_logger") as setup,
+        patch("dayi.cli._run_analysis", new=AsyncMock(return_value=(report, scan_exit))),
+    ):
+        assert asyncio.run(cli.async_main(args)) == (scan_exit or 1)
+        setup.return_value.error.assert_called_once()
+    assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == before
 
 
 @pytest.mark.parametrize("placement", ["existing", "dangling", "parent"])
