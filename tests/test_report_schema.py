@@ -2,10 +2,12 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -17,6 +19,7 @@ from dayi.image_analysis import OCRFinding, OCRVariant, QRFinding
 from dayi.persona import TerminalUI
 from dayi.reporter import ScanReport, ToolResult, write_json_report
 from dayi.runner import DayiRunner
+from dayi.safe_output import UnsafeOutputPathError, write_output_text
 from dayi.scanner import AnalysisLimit, ArtifactFinding
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
 
@@ -330,11 +333,68 @@ def test_nonfinite_image_observations_use_json_missing_values(
     assert tool["qr_findings"][0]["polygon"] == []
 
 
-def test_nonfinite_required_number_fails_serialization(tmp_path: Path) -> None:
+@pytest.mark.parametrize("existing", [False, True], ids=["new", "replacement"])
+def test_nonfinite_required_number_fails_serialization(tmp_path: Path, existing: bool) -> None:
+    output = tmp_path / "report.json"
+    original = None
+    if existing:
+        write_json_report(_manual(), output)
+        original = output.read_bytes()
+    before = set(tmp_path.iterdir())
     report = _manual()
     report.tool_results.append(ToolResult("synthetic", [], 0, "", "", [], float("inf")))
-    with pytest.raises(ValueError, match="Out of range float values"):
-        write_json_report(report, tmp_path / "invalid.json")
+    with patch("dayi.reporter.write_output_text", wraps=write_output_text) as publish:
+        with pytest.raises(ValueError, match="Out of range float values"):
+            write_json_report(report, output)
+        publish.assert_not_called()
+    assert set(tmp_path.iterdir()) == before
+    if original is not None:
+        assert output.read_bytes() == original
+
+
+@pytest.mark.parametrize("placement", ["existing", "dangling", "parent"])
+def test_json_report_refuses_symlinks_without_side_effects(tmp_path: Path, placement: str) -> None:
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    sentinel = real_dir / "report.json"
+    sentinel.write_bytes(b"unrelated sentinel\n")
+    if placement == "parent":
+        link = tmp_path / "alias"
+        target = real_dir
+        output = link / sentinel.name
+        link.symlink_to(target, target_is_directory=True)
+    else:
+        output = link = tmp_path / "alias.json"
+        target = sentinel if placement == "existing" else real_dir / "absent.json"
+        link.symlink_to(target)
+
+    with pytest.raises(UnsafeOutputPathError):
+        write_json_report(_manual(), output)
+
+    assert link.readlink() == target
+    assert sentinel.read_bytes() == b"unrelated sentinel\n"
+    assert set(tmp_path.iterdir()) == {real_dir, link}
+    assert set(real_dir.iterdir()) == {sentinel}
+
+
+def test_replacing_hardlinked_json_report_preserves_other_link(
+    tmp_path: Path, validator: Draft202012Validator,
+) -> None:
+    other = tmp_path / "other.json"
+    write_json_report(_manual(), other)
+    original = other.read_bytes()
+    output = tmp_path / "report.json"
+    os.link(other, output)
+    report = _manual()
+    report.all_flags.append(FLAG)
+
+    result = _serialize(report, output)
+
+    validator.validate(result)
+    assert result["all_flags_found"] == [FLAG]
+    assert other.read_bytes() == original
+    assert not output.samefile(other)
+    assert set(tmp_path.iterdir()) == {other, output}
 
 
 @pytest.mark.parametrize(("path", "invalid"), [

@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import re
+import shutil
 import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -37,6 +38,7 @@ from dayi.ctfshit_resolver import resolve_writeup_exporter
 from dayi.document.model import DocumentFinding
 from dayi.forensics import TargetIntegrity, ToolVersion
 from dayi.image_analysis import OCRFinding, QRFinding
+from dayi.safe_output import open_regular_file, write_output_bytes, write_output_text
 from dayi.scanner import AnalysisLimit, ArtifactFinding
 
 logger = logging.getLogger("dayi")
@@ -523,8 +525,7 @@ def _fallback_markdown(report: ScanReport, output_path: Path) -> None:
         "---\n",
     ]
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text("\n".join(lines), encoding="utf-8")
+    write_output_text(output_path, "\n".join(lines), create_parents=True)
     logger.info(f"[reporter] Yedek Markdown write-up yazıldı → {output_path}")
 
 
@@ -601,7 +602,11 @@ def export_markdown_writeup(
     solved    = bool(report.all_flags)
     first_flag = report.all_flags[0] if report.all_flags else ""
 
-    with tempfile.TemporaryDirectory(prefix="dayi_writeup_") as tmp_root:
+    # The exporter writes into a private directory; the result is then
+    # published with the same no-follow rules as every other output (TM-C02).
+    with tempfile.TemporaryDirectory(prefix="dayi_writeup_") as tmp_root, \
+            tempfile.TemporaryDirectory(prefix="dayi_writeup_out_") as private_out:
+        private_output = Path(private_out) / output_md_path.name
         tmp_dir       = Path(tmp_root)
         challenge_dir = tmp_dir / challenge_slug
         challenge_dir.mkdir(parents=True, exist_ok=True)
@@ -634,23 +639,8 @@ def export_markdown_writeup(
         try:
             success, total, stats = export_writeups(
                 workspace_root=tmp_dir,
-                output_file=output_md_path,
+                output_file=private_output,
             )
-
-            if success:
-                logger.info(
-                    f"[reporter] 📝 Makaleni de yazdım yeğenim, at bloguna, havan olsun! "
-                    f"→ {output_md_path}"
-                )
-            else:
-                # export_writeups returned success=False (no solved challenges?)
-                # This can happen if solved=False in the meta; fall back gracefully.
-                logger.warning(
-                    "[reporter] writeup_exporter 'çözülmüş challenge bulunamadı' dedi. "
-                    "Yedek Markdown'a geçiyorum yeğenim..."
-                )
-                _fallback_markdown(report, output_md_path)
-
         except Exception as exc:
             logger.warning(
                 "[reporter] ctfshit exporter başarısız (%s); "
@@ -658,7 +648,39 @@ def export_markdown_writeup(
                 type(exc).__name__,
             )
             _fallback_markdown(report, output_md_path)
-        # TemporaryDirectory __exit__ cleans up tmp_root automatically here
+            return
+
+        if not success:
+            # export_writeups returned success=False (no solved challenges?)
+            # This can happen if solved=False in the meta; fall back gracefully.
+            logger.warning(
+                "[reporter] writeup_exporter 'çözülmüş challenge bulunamadı' dedi. "
+                "Yedek Markdown'a geçiyorum yeğenim..."
+            )
+            _fallback_markdown(report, output_md_path)
+            return
+
+        try:
+            exported = open_regular_file(private_output)
+        except OSError as exc:
+            logger.warning(
+                "[reporter] ctfshit exporter çıktısı okunamadı (%s); "
+                "yerleşik Markdown çıktısı kullanılıyor.",
+                type(exc).__name__,
+            )
+            _fallback_markdown(report, output_md_path)
+            return
+        with exported:
+            write_output_bytes(
+                output_md_path,
+                lambda target: shutil.copyfileobj(exported, target),
+                create_parents=True,
+            )
+        logger.info(
+            f"[reporter] 📝 Makaleni de yazdım yeğenim, at bloguna, havan olsun! "
+            f"→ {output_md_path}"
+        )
+        # TemporaryDirectory __exit__ cleans up both private directories here
 
 
 # ---------------------------------------------------------------------------
@@ -803,7 +825,7 @@ def write_txt_report(report: ScanReport, output_path: Path) -> None:
 
         lines.append("")
 
-    output_path.write_text("\n".join(lines), encoding="utf-8")
+    write_output_text(output_path, "\n".join(lines))
     logger.info(f"[reporter] TXT rapor yazıldı → {output_path}")
 
 
@@ -910,8 +932,9 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         "tool_results":     [_tool_to_dict(tr) for tr in report.tool_results],
     }
 
-    output_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
+    write_output_text(
+        output_path,
+        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
     )
     logger.info(f"[reporter] JSON rapor yazıldı → {output_path}")
 

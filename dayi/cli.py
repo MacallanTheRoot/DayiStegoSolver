@@ -46,6 +46,7 @@ from dayi.runner import (
     validate_workspace_parent,
 )
 from dayi.reporter import ScanReport, write_report, export_markdown_writeup
+from dayi.safe_output import UnsafeOutputPathError
 from dayi.integrations import build_integration
 from dayi.wordlists import resolve_wordlist
 from dayi.tools.ocr_scanner import validate_ocr_language
@@ -547,6 +548,27 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         return report, 130
 
 
+_OUTPUT_REFUSAL_TEXT = {
+    "symlink": "hedef bir sembolik bağlantı; takip etmiyorum",
+    "symlink-parent": "yoldaki bir klasör sembolik bağlantı; takip etmiyorum",
+    "not-regular": "hedef normal bir dosya değil",
+    "not-directory": "yoldaki bir bileşen klasör değil",
+    "hard-link": "dosyanın başka sabit bağlantıları var; eklemek onları da değiştirir",
+    "invalid-name": "geçerli bir dosya adı yok",
+    "unsupported-platform": "bu platformda güvenli yazma desteklenmiyor",
+}
+
+
+def _describe_output_error(exc: OSError, path: object) -> str:
+    """Short Turkish reason plus the path the user asked for (no secrets)."""
+    if isinstance(exc, UnsafeOutputPathError):
+        reason = _OUTPUT_REFUSAL_TEXT.get(exc.reason, exc.reason)
+    else:
+        reason = exc.strerror or type(exc).__name__
+    filename = exc.filename if exc.filename is not None else path
+    return f"{reason} ({filename})"
+
+
 async def async_main(args: argparse.Namespace) -> int:
     """
     Async entry point: configures logger, dispatches analysis, writes report.
@@ -557,11 +579,19 @@ async def async_main(args: argparse.Namespace) -> int:
     Returns:
         Exit code.
     """
-    logger = setup_logger(
-        name="dayi",
-        log_file=args.log_file,
-        verbose=args.verbose,
-    )
+    try:
+        logger = setup_logger(
+            name="dayi",
+            log_file=args.log_file,
+            verbose=args.verbose,
+        )
+    except OSError as exc:
+        print(
+            f"[✗] Yeğenim log dosyasını açamadım, taramaya başlamıyorum: "
+            f"{_describe_output_error(exc, args.log_file)}",
+            file=sys.stderr,
+        )
+        return 1
 
     logger.info(BANNER)
     logger.info(
@@ -572,7 +602,13 @@ async def async_main(args: argparse.Namespace) -> int:
 
     if report is not None:
         output_path: Path = args.output
-        write_report(report, output_path, fmt=args.format)
+        try:
+            write_report(report, output_path, fmt=args.format)
+        except OSError as exc:
+            logger.error(
+                f"[✗] Yeğenim raporu yazamadım: {_describe_output_error(exc, output_path)}"
+            )
+            return exit_code or 1
         suffix = ".json" if args.format == "json" else ".txt"
         logger.info(f"\n[✓] Rapor hazır yeğenim! → {output_path}{suffix}")
 
@@ -587,11 +623,18 @@ async def async_main(args: argparse.Namespace) -> int:
             elif ctfshit_source == "environment":
                 logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
             logger.info("[*] Write-up hazırlanıyor... Dayı kalemini eline aldı yeğenim!")
-            export_markdown_writeup(
-                report,
-                writeup_path,
-                ctfshit_path=ctfshit_path,
-            )
+            try:
+                export_markdown_writeup(
+                    report,
+                    writeup_path,
+                    ctfshit_path=ctfshit_path,
+                )
+            except OSError as exc:
+                logger.error(
+                    "[✗] Yeğenim write-up dosyasını yazamadım: "
+                    f"{_describe_output_error(exc, writeup_path)}"
+                )
+                return exit_code or 1
 
     return exit_code
 

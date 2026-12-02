@@ -358,6 +358,29 @@ status and a null version when unavailable. Executable probes use only
 allowlisted version commands and system tool locations, with a bounded time
 and output budget. TXT reports show the same observations in the header.
 
+Report, writeup and `--log-file` outputs never follow symbolic links. Dayı
+refuses an output path when the file, or any directory written in the path, is
+a symbolic link (dangling links included), and refuses directories, FIFOs,
+sockets and devices. Relative paths are checked from the current directory and
+absolute paths from `/`; if your output directory is reached through a symbolic
+link, give its real path or run Dayı from inside it. An existing regular report
+or writeup file is replaced atomically and keeps its permission bits; other
+hard links to it keep their old content. Replacing needs write permission on
+the directory, and a read-only report is still refused. The new file belongs to
+the current user; the old file's owner, group, ACLs and extended attributes are
+not kept. The directory's group and ACL rules can change who can read the
+replacement. A log file is appended to only when it is a regular file with no
+other hard links. A refused or failed report or writeup is logged as an error
+and Dayı exits with code 1 (an interrupted scan keeps exit code 130); a refused
+log file stops Dayı with exit code 1 before the scan starts. On a platform
+without no-follow, directory-relative file operations Dayı refuses to write
+these files instead of falling back to an unsafe write; this behaviour has been
+tested on Linux only. These rules cover report, writeup and log files only:
+files extracted into the scan workspace and the `--workspace-dir` location are
+not changed by them. This protects against links planted in a challenge
+directory. It is not a sandbox against another process of the same user
+changing that directory at the same moment.
+
 Configuration is selected independently for each field: an explicit CLI value
 wins over a nonblank environment value, followed by the default or disabled
 state.
@@ -534,6 +557,8 @@ The [Draft 2020-12 schema](dayi/schemas/report-v1.json) ships in both wheel and
 source distributions. In an installation, it is available at
 `importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`.
 Schema validation is a development and consumer operation.
+JSON serialization finishes before atomic publication starts. A serialization
+error leaves any existing report in place.
 
 - `all_flags_found` and `flag_attribution` record flags and ordered source
   labels. An independent expected answer is needed to determine whether a
@@ -1054,6 +1079,38 @@ Dayı yerleşik Markdown raporu üretir. İsteğe bağlı olarak:
 - bulunan flag'leri yapılandırılmış CTFd sunucusuna gönderebilir;
 - bağımsız Discord bildirimi gönderebilir.
 
+TXT ve JSON raporları, taramadan önce hedef yolundan okunan verinin SHA-256
+özetini ve boyutunu kaydedebilir. `meta.target_integrity`, bu gözlemi ve
+`pre_scan_path_observation` kapsamını belirtir. Gözlem her eklentinin okuduğu
+baytları doğrulamaz. Hedef değişirse, okunamazsa veya okuma kesilirse özet ve
+boyut boş kalır. `meta.tool_versions`, izin verilen yerel araçların zaman ve
+çıktı sınırları içinde gözlemlenen sürümlerini ve gözlem durumlarını bildirir.
+Sürüm belirlenemediğinde değeri `null` olur.
+
+Rapor, writeup ve `--log-file` çıktıları sembolik bağlantıları asla takip
+etmez. Dosyanın kendisi ya da yolda yazılı herhangi bir klasör sembolik
+bağlantıysa (kırık bağlantılar dahil) Dayı o yola yazmaz; klasör, FIFO, soket
+ve aygıt hedeflerini de reddeder. Göreli yollar bulunduğun klasörden, mutlak
+yollar `/` dizininden itibaren denetlenir; çıktı klasörüne sembolik bağlantı
+üzerinden ulaşıyorsan gerçek yolunu ver ya da Dayı'yı o klasörün içinden
+çalıştır. Var olan normal rapor veya writeup dosyası atomik olarak değiştirilir
+ve izin bitleri korunur; ona giden diğer sabit bağlantılar eski içeriği tutar.
+Değiştirmek için klasöre yazma izni gerekir; salt okunur bir rapor yine
+reddedilir. Yeni dosya mevcut kullanıcıya aittir; eski dosyanın sahibi, grubu,
+ACL'leri ve genişletilmiş öznitelikleri korunmaz. Klasörün grup ve ACL kuralları
+yeni dosyayı kimlerin okuyabileceğini değiştirebilir. Log dosyasına yalnızca başka
+sabit bağlantısı olmayan normal bir dosyaysa eklenir. Reddedilen veya
+yazılamayan rapor ya da writeup hata olarak loglanır ve Dayı 1 çıkış koduyla
+biter (kesilen tarama 130 çıkış kodunu korur); reddedilen log dosyası Dayı'yı
+tarama başlamadan 1 çıkış koduyla durdurur. Bağlantıyı takip etmeyen, klasöre
+göreli dosya işlemleri olmayan bir platformda Dayı güvensiz yazmaya geri dönmek
+yerine bu dosyaları yazmayı reddeder; bu davranış yalnızca Linux'ta test
+edildi. Bu kurallar yalnızca rapor, writeup ve log dosyalarını kapsar: tarama
+çalışma alanına çıkarılan dosyalar ve `--workspace-dir` konumu bu kurallarla
+değişmez. Bu koruma challenge klasörüne yerleştirilmiş bağlantılara karşıdır;
+aynı anda o klasörü değiştiren aynı kullanıcıya ait başka bir sürece karşı bir
+sandbox değildir.
+
 Yapılandırma her alan için ayrı seçilir: açık CLI değeri boş olmayan ortam
 değişkeninden, ortam değeri de varsayılan veya devre dışı durumdan önceliklidir.
 
@@ -1193,6 +1250,24 @@ Nedenler:
 Hiç ulaşılmayan bir eklenti, yalnızca ilgili atlama kuralı kesin olarak
 geçerliyse atlama nedeniyle raporlanır; aksi halde `not_started_*` nedenini
 taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
+
+### Sürümlü JSON raporları
+
+JSON raporları üst seviyede `schema_version: 1` ve `full_scan` alanlarını
+içerir. `full_scan`, tarama başındaki modu kaydeder. Tam taramada `true`,
+varsayılan erken durdurma modunda `false`, mod kaydedilmemişse `null` olur.
+Mevcut alanların anlamı korunur. `schema_version` alanı olmayan eski raporlar
+sürümsüzdür. v1 şemasının yapısı veya alan anlamları değişirse yeni sürüm
+gerekir.
+
+[Draft 2020-12 şeması](dayi/schemas/report-v1.json), wheel ve kaynak
+dağıtımlarına dahildir. Kurulu pakette
+`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`
+ile erişilebilir. Şema doğrulaması geliştirme ve raporu okuma aşamalarında
+yapılır. JSON serileştirme atomik dosya değişiminden önce tamamlanır.
+Serileştirme hatasında varsa önceki rapor yerinde kalır. Sonlu olmayan OCR
+güveni `null`, QR geometrisi ise `[]` olarak kaydedilir. Diğer zorunlu sayısal
+alanlar sonlu olmalıdır.
 
 ### Büyük çıkarılmış dosyalar
 
