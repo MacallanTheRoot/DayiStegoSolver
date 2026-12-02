@@ -43,6 +43,7 @@ dev = [
     "build>=1.2.1",
     "coverage[toml]==7.16.2",
     "hypothesis==6.168.5",
+    "jsonschema==4.26.0",
     "pyflakes>=3.2",
     "pytest>=8",
     "pytest-asyncio>=0.23",
@@ -58,6 +59,9 @@ Repository = "https://github.com/MacallanTheRoot/DayiStegoSolver"
 [tool.setuptools.packages.find]
 where   = ["."]
 include = ["dayi*"]
+
+[tool.setuptools.package-data]
+dayi = ["schemas/report-v1.json"]
 
 [tool.coverage.run]
 branch = true

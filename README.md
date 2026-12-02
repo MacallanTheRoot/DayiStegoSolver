@@ -368,7 +368,8 @@ or writeup file is replaced atomically and keeps its permission bits; other
 hard links to it keep their old content. Replacing needs write permission on
 the directory, and a read-only report is still refused. The new file belongs to
 the current user; the old file's owner, group, ACLs and extended attributes are
-not kept. A log file is appended to only when it is a regular file with no
+not kept. The directory's group and ACL rules can change who can read the
+replacement. A log file is appended to only when it is a regular file with no
 other hard links. A refused or failed report or writeup is logged as an error
 and Dayı exits with code 1 (an interrupted scan keeps exit code 130); a refused
 log file stops Dayı with exit code 1 before the scan starts. On a platform
@@ -541,6 +542,43 @@ the tool name in `tool_results`. Reasons:
 A plugin that was never reached is reported with a skip reason only when that
 rule would certainly have applied; otherwise it carries the `not_started_*`
 reason. Both fields are `null` for reports that were not produced by a scan.
+
+### Versioned JSON reports
+
+JSON scan reports emit top-level `schema_version: 1` and `full_scan`. The
+mode is a snapshot from scan start. It is `true` for full scan, `false` for
+default early-stop mode, and `null` when the mode was not recorded. Existing
+JSON fields keep their meanings. Older reports without `schema_version` are
+unversioned. Consumers can select a parser by version and report unsupported
+versions explicitly. Changes to the closed v1 shape or field semantics require
+a new version.
+
+The [Draft 2020-12 schema](dayi/schemas/report-v1.json) ships in both wheel and
+source distributions. In an installation, it is available at
+`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`.
+Schema validation is a development and consumer operation.
+JSON serialization finishes before atomic publication starts. A serialization
+error leaves any existing report in place.
+
+- `all_flags_found` and `flag_attribution` record flags and ordered source
+  labels. An independent expected answer is needed to determine whether a
+  challenge was solved.
+- `scan_status` describes pipeline termination. `completed` means the
+  pipeline reached its normal end and may include skips, errors or timeouts.
+  `early_stopped`, `cancelled` and `failed` can carry partial results.
+  `scan_status` and `plugins_not_run` are `null` when lifecycle tracking
+  is unavailable.
+- `plugins_not_run` lists plugin IDs and coded reasons for entries without a
+  recorded result. It includes started plugins whose results were cancelled,
+  interrupted or discarded. `tool_results` retains tool names, independent
+  `skipped`, `error` and `timed_out` indicators, a nullable return code
+  and a free-text skip reason.
+- `analysis_limits` records observed reductions in analysis coverage. An
+  empty list means no limit event was recorded. Target integrity and local
+  version information remain optional observations under `meta`.
+- Nonfinite OCR confidence and QR geometry use their existing unavailable
+  representations (`null` and `[]`, respectively). Required numeric fields
+  such as tool elapsed time must be finite for JSON serialization.
 
 ### Large extracted files
 
@@ -1041,6 +1079,14 @@ Dayı yerleşik Markdown raporu üretir. İsteğe bağlı olarak:
 - bulunan flag'leri yapılandırılmış CTFd sunucusuna gönderebilir;
 - bağımsız Discord bildirimi gönderebilir.
 
+TXT ve JSON raporları, taramadan önce hedef yolundan okunan verinin SHA-256
+özetini ve boyutunu kaydedebilir. `meta.target_integrity`, bu gözlemi ve
+`pre_scan_path_observation` kapsamını belirtir. Gözlem her eklentinin okuduğu
+baytları doğrulamaz. Hedef değişirse, okunamazsa veya okuma kesilirse özet ve
+boyut boş kalır. `meta.tool_versions`, izin verilen yerel araçların zaman ve
+çıktı sınırları içinde gözlemlenen sürümlerini ve gözlem durumlarını bildirir.
+Sürüm belirlenemediğinde değeri `null` olur.
+
 Rapor, writeup ve `--log-file` çıktıları sembolik bağlantıları asla takip
 etmez. Dosyanın kendisi ya da yolda yazılı herhangi bir klasör sembolik
 bağlantıysa (kırık bağlantılar dahil) Dayı o yola yazmaz; klasör, FIFO, soket
@@ -1051,7 +1097,8 @@ yollar `/` dizininden itibaren denetlenir; çıktı klasörüne sembolik bağlan
 ve izin bitleri korunur; ona giden diğer sabit bağlantılar eski içeriği tutar.
 Değiştirmek için klasöre yazma izni gerekir; salt okunur bir rapor yine
 reddedilir. Yeni dosya mevcut kullanıcıya aittir; eski dosyanın sahibi, grubu,
-ACL'leri ve genişletilmiş öznitelikleri korunmaz. Log dosyasına yalnızca başka
+ACL'leri ve genişletilmiş öznitelikleri korunmaz. Klasörün grup ve ACL kuralları
+yeni dosyayı kimlerin okuyabileceğini değiştirebilir. Log dosyasına yalnızca başka
 sabit bağlantısı olmayan normal bir dosyaysa eklenir. Reddedilen veya
 yazılamayan rapor ya da writeup hata olarak loglanır ve Dayı 1 çıkış koduyla
 biter (kesilen tarama 130 çıkış kodunu korur); reddedilen log dosyası Dayı'yı
@@ -1203,6 +1250,24 @@ Nedenler:
 Hiç ulaşılmayan bir eklenti, yalnızca ilgili atlama kuralı kesin olarak
 geçerliyse atlama nedeniyle raporlanır; aksi halde `not_started_*` nedenini
 taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
+
+### Sürümlü JSON raporları
+
+JSON raporları üst seviyede `schema_version: 1` ve `full_scan` alanlarını
+içerir. `full_scan`, tarama başındaki modu kaydeder. Tam taramada `true`,
+varsayılan erken durdurma modunda `false`, mod kaydedilmemişse `null` olur.
+Mevcut alanların anlamı korunur. `schema_version` alanı olmayan eski raporlar
+sürümsüzdür. v1 şemasının yapısı veya alan anlamları değişirse yeni sürüm
+gerekir.
+
+[Draft 2020-12 şeması](dayi/schemas/report-v1.json), wheel ve kaynak
+dağıtımlarına dahildir. Kurulu pakette
+`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`
+ile erişilebilir. Şema doğrulaması geliştirme ve raporu okuma aşamalarında
+yapılır. JSON serileştirme atomik dosya değişiminden önce tamamlanır.
+Serileştirme hatasında varsa önceki rapor yerinde kalır. Sonlu olmayan OCR
+güveni `null`, QR geometrisi ise `[]` olarak kaydedilir. Diğer zorunlu sayısal
+alanlar sonlu olmalıdır.
 
 ### Büyük çıkarılmış dosyalar
 

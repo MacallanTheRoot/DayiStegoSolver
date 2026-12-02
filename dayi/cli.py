@@ -45,7 +45,7 @@ from dayi.runner import (
     WorkspaceConfigurationError,
     validate_workspace_parent,
 )
-from dayi.reporter import ScanReport, write_report, export_markdown_writeup
+from dayi.reporter import JsonReportSerializationError, ScanReport, write_report, export_markdown_writeup
 from dayi.safe_output import UnsafeOutputPathError
 from dayi.integrations import build_integration
 from dayi.wordlists import resolve_wordlist
@@ -604,6 +604,9 @@ async def async_main(args: argparse.Namespace) -> int:
         output_path: Path = args.output
         try:
             write_report(report, output_path, fmt=args.format)
+        except JsonReportSerializationError:
+            logger.error("[✗] Yeğenim rapor geçerli JSON olarak serileştirilemedi.")
+            return exit_code or 1
         except OSError as exc:
             logger.error(
                 f"[✗] Yeğenim raporu yazamadım: {_describe_output_error(exc, output_path)}"

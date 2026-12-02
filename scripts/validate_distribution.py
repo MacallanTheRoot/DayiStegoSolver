@@ -28,6 +28,7 @@ WHEEL_REQUIRED = {
     "dayi/plugin_inspector.py",
     "dayi/reporter.py",
     "dayi/runner.py",
+    "dayi/schemas/report-v1.json",
     "dayi/scanner.py",
     "dayi/tools/__init__.py",
     "dayi/tools/_plugin.py",

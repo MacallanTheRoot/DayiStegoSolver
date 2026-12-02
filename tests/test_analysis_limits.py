@@ -834,7 +834,10 @@ class ReportRenderingTests(unittest.TestCase):
         write_json_report(self._report([_result("a")]), path)
         payload = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(payload["analysis_limits"], [])
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertIsNone(payload["full_scan"])
         self.assertEqual(list(payload), [
+            "schema_version", "full_scan",
             "meta", "all_flags_found", "flag_attribution", "artifacts_found",
             "retained_workspace", "scan_status", "plugins_not_run",
             "analysis_limits", "tool_results",

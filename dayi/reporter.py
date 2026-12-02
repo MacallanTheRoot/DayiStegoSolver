@@ -24,6 +24,7 @@ v3.0 Addition — export_markdown_writeup():
 """
 import json
 import logging
+import math
 import re
 import shutil
 import tempfile
@@ -42,7 +43,13 @@ from dayi.scanner import AnalysisLimit, ArtifactFinding
 
 logger = logging.getLogger("dayi")
 
+REPORT_SCHEMA_VERSION = 1
+
 _DAYI_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class JsonReportSerializationError(ValueError):
+    """The JSON encoder rejected report data before publication."""
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +92,7 @@ class PluginNotRun:
 class ScanReport:
     """Top-level report aggregating all tool results for a single target file.
 
-    ``scan_status`` and ``plugins_not_run`` are filled by the runner. They are
+    ``scan_status``, ``plugins_not_run``, and ``full_scan`` are filled by the runner. They are
     ``None`` on reports built without runner lifecycle tracking (for example
     manually constructed reports), meaning "not recorded", not "complete".
     """
@@ -103,6 +110,7 @@ class ScanReport:
     plugins_not_run: list[PluginNotRun] | None = None
     target_integrity: TargetIntegrity | None = None
     tool_versions: dict[str, ToolVersion] = field(default_factory=dict)
+    full_scan: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -842,6 +850,19 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
     """
     attribution = _build_flag_attribution(report.tool_results)
 
+    def _ocr_to_dict(finding: OCRFinding) -> dict[str, object]:
+        result = finding.to_dict()
+        confidence = finding.mean_word_confidence
+        if confidence is not None and not math.isfinite(confidence):
+            result["mean_word_confidence"] = None
+        return result
+
+    def _qr_to_dict(finding: QRFinding) -> dict[str, object]:
+        result = finding.to_dict()
+        if any(not math.isfinite(coordinate) for point in finding.polygon for coordinate in point):
+            result["polygon"] = []
+        return result
+
     def _tool_to_dict(tr: ToolResult) -> dict[str, Any]:
         return {
             "tool":            tr.tool_name,
@@ -859,8 +880,8 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
             "stream_flags":    tr.stream_flags,
             "artifacts_found": [_artifact_to_dict(item) for item in tr.artifacts_found],
             "document_findings": [item.to_dict() for item in tr.document_findings],
-            "ocr_findings": [item.to_dict() for item in tr.ocr_findings],
-            "qr_findings": [item.to_dict() for item in tr.qr_findings],
+            "ocr_findings": [_ocr_to_dict(item) for item in tr.ocr_findings],
+            "qr_findings": [_qr_to_dict(item) for item in tr.qr_findings],
             "stdout":          _truncate(tr.stdout),
             "stderr":          _truncate(tr.stderr),
         }
@@ -874,6 +895,8 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         }
 
     payload: dict[str, Any] = {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "full_scan": report.full_scan,
         "meta": {
             "tool":         f"Dayı Stego Solver v{__version__}",
             "target_file":  report.target_file,
@@ -913,7 +936,11 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         "tool_results":     [_tool_to_dict(tr) for tr in report.tool_results],
     }
 
-    write_output_text(output_path, json.dumps(payload, ensure_ascii=False, indent=2))
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    except ValueError as exc:
+        raise JsonReportSerializationError(str(exc)) from exc
+    write_output_text(output_path, serialized)
     logger.info(f"[reporter] JSON rapor yazıldı → {output_path}")
 
 
