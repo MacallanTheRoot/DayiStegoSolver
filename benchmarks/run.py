@@ -118,6 +118,7 @@ class Scanner:
     python: str
     source: Path
     package_version: str
+    report_schema: bytes
 
 
 @dataclass(frozen=True)
@@ -335,19 +336,37 @@ def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> Pr
         )
     except OSError:
         return ProcessResult(None, None, error="launch_failed")
+
+    interrupted = False
+    cleaning = False
+
+    def handle_interrupt(_signal: int, _frame: object) -> None:
+        nonlocal interrupted
+        if interrupted:
+            return
+        interrupted = True
+        if not cleaning:
+            raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGINT, handle_interrupt)
     try:
-        process.wait(timeout=max(0, watchdog - (time.monotonic() - started)))
-    except subprocess.TimeoutExpired:
-        cleanup_error = _stop_scan(process)
-        return ProcessResult(process.returncode, time.monotonic() - started, True, cleanup_error)
-    except KeyboardInterrupt:
-        cleanup_error = _stop_scan(process)
-        return ProcessResult(process.returncode, time.monotonic() - started, error=cleanup_error, interrupted=True)
+        try:
+            process.wait(timeout=max(0, watchdog - (time.monotonic() - started)))
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+            cleaning = True
+            timed_out = isinstance(exc, subprocess.TimeoutExpired)
+            interrupted = interrupted or not timed_out
+            cleanup_error = _stop_scan(process)
+            return ProcessResult(process.returncode, time.monotonic() - started, timed_out, cleanup_error, interrupted)
+    finally:
+        signal.signal(signal.SIGINT, previous)
     error = "cleanup_unconfirmed" if process.returncode is not None and process.returncode < 0 else None
     return ProcessResult(process.returncode, time.monotonic() - started, error=error)
 
 
-def read_report(path: Path, target: Path, fixture: Fixture, full_scan: bool) -> Observation:
+def read_report(
+    path: Path, target: Path, fixture: Fixture, full_scan: bool, schema: Draft202012Validator,
+) -> Observation:
     try:
         raw = _read_file(path, MAX_REPORT_BYTES)
     except FileNotFoundError:
@@ -363,7 +382,6 @@ def read_report(path: Path, target: Path, fixture: Fixture, full_scan: bool) -> 
         return Observation("invalid_structure", report_sha256=digest)
     if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
         return Observation("unsupported_schema", report_sha256=digest)
-    schema = Draft202012Validator(_strict_json((CHECKOUT / REPORT_SCHEMA).read_bytes()))
     if not schema.is_valid(report):
         return Observation("invalid_structure", report_sha256=digest)
     meta = report["meta"]
@@ -509,6 +527,7 @@ def _capability(
 
 def _attempt(
     fixture: Fixture, config: Config, scanner: Scanner, directory: Path, environment: dict[str, Any],
+    schema: Draft202012Validator,
 ) -> dict[str, Any]:
     directory.mkdir(mode=0o700)
     workspace = directory / "workspace"
@@ -525,7 +544,7 @@ def _attempt(
     if config.full_scan:
         command.append("--full-scan")
     process = execute_scan(command, directory, config.watchdog_seconds)
-    observation = read_report(report_path, target, fixture, config.full_scan)
+    observation = read_report(report_path, target, fixture, config.full_scan, schema)
     try:
         unchanged = _read_file(target, generate.MAX_FILE) == fixture.content
     except (OSError, BenchmarkError):
@@ -540,6 +559,7 @@ def _attempt(
 def measure(
     fixtures: Sequence[Fixture], config: Config, scanner: Scanner, output: Path, environment: dict[str, Any],
 ) -> dict[str, Any]:
+    schema = Draft202012Validator(_strict_json(scanner.report_schema))
     rows = []
     repetitions = []
     start = time.monotonic()
@@ -550,7 +570,7 @@ def measure(
         attempts = []
         for number, fixture in enumerate(fixtures, 1):
             attempt_path = directory / f"fixture-{number:02d}"
-            row = _attempt(fixture, config, scanner, attempt_path, environment)
+            row = _attempt(fixture, config, scanner, attempt_path, environment, schema)
             if row["process"]["interrupted"]:
                 raise KeyboardInterrupt(row["process"]["error"])
             if row["process"]["error"] in {"cleanup_deadline", "cleanup_unconfirmed"}:
@@ -602,7 +622,8 @@ def _pinned_scanner(source: Path, revision: str) -> tuple[Scanner, str]:
                 write_output_bytes(destination, lambda file: file.write(contents))
             else:
                 raise BenchmarkError("Unexpected file type in scanner source tree")
-    if (source / REPORT_SCHEMA).read_bytes() != (CHECKOUT / REPORT_SCHEMA).read_bytes():
+    report_schema = (source / REPORT_SCHEMA).read_bytes()
+    if report_schema != (CHECKOUT / REPORT_SCHEMA).read_bytes():
         raise BenchmarkError("Worktree report schema differs from the pinned scanner")
     python = str(Path(sys.executable).absolute())
     package = subprocess.run(
@@ -610,7 +631,7 @@ def _pinned_scanner(source: Path, revision: str) -> tuple[Scanner, str]:
         cwd=source, env=scanner_environment(source), check=True, timeout=10,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ).stdout.decode("ascii").strip()
-    return Scanner(python, source, package), sha256(archive).hexdigest()
+    return Scanner(python, source, package, report_schema), sha256(archive).hexdigest()
 
 
 def _environment(scanner: Scanner) -> dict[str, Any]:
@@ -679,7 +700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "run_id": uuid4().hex, "started_at": datetime.now(timezone.utc).isoformat(),
             "revision": revision, "scanner_archive_sha256": scan_digest,
             "runner_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
-            "report_schema_sha256": sha256((source / REPORT_SCHEMA).read_bytes()).hexdigest(),
+            "report_schema_sha256": sha256(scanner.report_schema).hexdigest(),
             "package_version": scanner.package_version, "corpus_manifest_sha256": corpus.manifest_sha256,
             "generator_version": corpus.generator_version, "environment": _environment(scanner),
             "config": {**asdict(config), "threads": 1, "bf_limit": 1000, "flag_pattern": "builtin",

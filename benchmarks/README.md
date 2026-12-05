@@ -109,8 +109,7 @@ checkouts and the corpus. Its existing parent must be owned by you, writable by
 you, and free of symlink components and group/other write access. Ancestors must
 be owned by root or the caller and protected from replacement by other users.
 A root-owned sticky directory such as `/tmp` can contain a private parent.
-The absolute
-output path must be free of flag-like text because tools can print input
+The absolute output path must be free of flag-like text because tools can print input
 directories as part of their scan output. Each run
 creates a mode-0700 directory and retains the raw `report.json` and evaluated
 `observation.json` for each attempt, plus `summary.txt` and versioned
@@ -120,7 +119,8 @@ retry. This protects previous runs and trusts the caller's private directory
 and interpreter environment.
 
 The runner uses the checkout's committed `HEAD` Dayı files from a Git archive.
-It records the commit, archive and runner hashes, report-schema hash, package
+It validates every report with the same archived schema bytes used for the
+recorded hash. It records the commit, archive and runner hashes, package
 and Python versions, manifest hash, execution configuration and local
 dependency inventory. Native installations also contribute the bounded
 `meta.tool_versions` observations that Dayı actually emits. Package metadata
@@ -159,9 +159,10 @@ scanner dependency plan.
   successfully or with its cancellation status within the cooperative window,
   or the launcher cannot be reaped in time, the campaign aborts after saving
   that attempt's evidence. An unexpected signal exit also aborts. Ctrl+C during
-  a scan records the interrupted attempt and any unconfirmed cleanup. Console
-  streams are discarded. Raw JSON is retained
-  even when it fails evaluation.
+  a scan records the interrupted attempt and any unconfirmed cleanup.
+  Additional Ctrl+C signals received during bounded cleanup let it finish.
+  Console streams are discarded. Raw JSON is retained even when it fails
+  evaluation.
 - A flag is scored once per fixture attempt. TP is the count in both the
   expected and observed sets, FP is the observed minus expected count, and FN
   is the expected minus observed count. With no usable report the expected

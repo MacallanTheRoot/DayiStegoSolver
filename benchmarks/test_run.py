@@ -9,6 +9,7 @@ import sys
 import time
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from benchmarks import generate, run
 from dayi import __version__
@@ -17,6 +18,8 @@ from dayi.reporter import ScanReport, ToolResult, write_json_report
 
 FLAG = "FLAG{synthetic_expected}"
 OTHER = "FLAG{synthetic_unexpected}"
+REPORT_SCHEMA = (run.CHECKOUT / run.REPORT_SCHEMA).read_bytes()
+REPORT_VALIDATOR = Draft202012Validator(json.loads(REPORT_SCHEMA))
 
 
 @pytest.fixture
@@ -135,7 +138,7 @@ def _observe(tmp_path: Path, flags: list[str], *, status: str | None = "complete
              full: bool = True, plugin_timeout: bool = False, plugin_error: bool = False):
     path = tmp_path / "report.json"
     _report(path, flags, status, full=full, timeout=plugin_timeout, error=plugin_error)
-    return run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), full)
+    return run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), full, REPORT_VALIDATOR)
 
 
 @pytest.mark.parametrize(("expected", "observed", "counts", "exact"), [
@@ -207,7 +210,7 @@ def test_report_evaluation_failures(tmp_path: Path, damage: str, state: str) -> 
                 "sha256": "a" * 64, "size_bytes": 6,
             }
         path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATOR)
     assert observation.status == state
     row = run.evaluate(_fixture(FLAG), observation, run.ProcessResult(0, 0.1), True)
     assert row["correctness"]["unobserved_expected"] == 1
@@ -220,7 +223,7 @@ def test_completed_label_with_unknown_or_interrupted_plugin_data_is_not_clean(tm
     report = _report(path, [])
     report["plugins_not_run"] = not_run
     path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(None), True)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(None), True, REPORT_VALIDATOR)
     row = run.evaluate(_fixture(None), observation, run.ProcessResult(0, 0.2), True)
     assert row["report"]["plugins_not_run"] == not_run
     assert row["correctness"]["observed_exact_match"]
@@ -232,7 +235,7 @@ def test_evidence_output_handles_escaped_surrogates(tmp_path: Path) -> None:
     report = _report(path, [FLAG])
     report["flag_attribution"] = {FLAG: ["\ud800"]}
     path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATOR)
     row = run.evaluate(_fixture(FLAG), observation, run.ProcessResult(0, 0.2), True)
     evidence = tmp_path / "observation.json"
     run._write_json(evidence, row)
@@ -334,7 +337,7 @@ def test_unconfirmed_cleanup_stops_campaign_after_saving_evidence(
         return run.ProcessResult(-9, 1.0, watchdog_timeout=watchdog, error="cleanup_unconfirmed")
 
     monkeypatch.setattr(run, "execute_scan", failed_cleanup)
-    scanner = run.Scanner(sys.executable, tmp_path, __version__)
+    scanner = run.Scanner(sys.executable, tmp_path, __version__, REPORT_SCHEMA)
     with pytest.raises(run.BenchmarkError, match="cleanup"):
         run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}})
     evidence, = tmp_path.glob("repeat-*/fixture-*/observation.json")
@@ -360,8 +363,12 @@ def test_interrupt_records_cleanup_and_aborts_without_next_attempt(
             raise KeyboardInterrupt
 
     monkeypatch.setattr(run.subprocess, "Popen", lambda *_args, **_kwargs: InterruptedProcess())
-    monkeypatch.setattr(run, "_stop_scan", lambda _proc: cleanup_error)
-    scanner = run.Scanner(sys.executable, tmp_path, __version__)
+    def cleanup(_proc):
+        signal.raise_signal(signal.SIGINT)
+        return cleanup_error
+
+    monkeypatch.setattr(run, "_stop_scan", cleanup)
+    scanner = run.Scanner(sys.executable, tmp_path, __version__, REPORT_SCHEMA)
     with pytest.raises(KeyboardInterrupt) as interruption:
         run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}})
     assert interruption.value.args == (cleanup_error,)
@@ -390,7 +397,8 @@ def test_scanner_dependency_inventory_excludes_ambient_pythonpath(tmp_path: Path
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     monkeypatch.setattr(run, "PACKAGES", (package,))
-    assert run._environment(run.Scanner(sys.executable, tmp_path, __version__))["python_packages"] == {package: None}
+    scanner = run.Scanner(sys.executable, tmp_path, __version__, REPORT_SCHEMA)
+    assert run._environment(scanner)["python_packages"] == {package: None}
 
 
 def test_process_launch_failure_has_no_measured_latency(tmp_path: Path) -> None:
@@ -407,7 +415,7 @@ def test_two_fixture_repetitions_and_no_answer_or_ambient_configuration(
     assert not any("ambient-secret" in value for value in run.scanner_environment(tmp_path).values())
     pair = (_fixture(FLAG), _fixture(None))
     config = run.Config()
-    source = run.Scanner(sys.executable, tmp_path / "source", __version__)
+    source = run.Scanner(sys.executable, tmp_path / "source", __version__, REPORT_SCHEMA)
     visits = []
 
     def fake(command, directory, timeout):
@@ -432,6 +440,27 @@ def test_two_fixture_repetitions_and_no_answer_or_ambient_configuration(
     assert all((directory / "observation.json").is_file() for directory in visits)
     with pytest.raises((OSError, run.BenchmarkError)):
         run.new_output(out, tmp_path / "elsewhere")
+
+
+def test_report_validation_uses_pinned_schema_after_worktree_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout = tmp_path / "checkout"
+    worktree_schema = checkout / run.REPORT_SCHEMA
+    worktree_schema.parent.mkdir(parents=True)
+    worktree_schema.write_bytes(REPORT_SCHEMA)
+    monkeypatch.setattr(run, "CHECKOUT", checkout)
+
+    def fake(command, directory, timeout):
+        worktree_schema.write_text("false")
+        _report(directory / "report.json", [FLAG])
+        return run.ProcessResult(0, 0.1)
+
+    monkeypatch.setattr(run, "execute_scan", fake)
+    scanner = run.Scanner(sys.executable, checkout, __version__, REPORT_SCHEMA)
+    result = run.measure((_fixture(FLAG),), run.Config(), scanner, tmp_path, {"external_tools": {}})
+    assert result["aggregate"]["valid_reports"] == 3
+    assert result["aggregate"]["tp"] == 3
 
 
 def test_output_rejects_existing_dangling_and_parent_symlinks(tmp_path: Path) -> None:
