@@ -16,7 +16,8 @@ import pytest
 from dayi import provenance as provenance_module, runner
 from dayi.cancellation import WorkCancelled
 from dayi.document import DocumentAnalysis, DocumentType
-from dayi.forensics import hash_target
+from dayi.document.model import ExtractedDocumentArtifact
+from dayi.forensics import file_identity, hash_target
 from dayi.provenance import ProvenanceRecorder
 from dayi.reporter import ToolResult, write_json_report
 from dayi.runner import DayiRunner
@@ -360,6 +361,118 @@ def test_binwalk_and_zip_report_the_immediate_parent(tmp_path: Path, monkeypatch
     assert member.parent.path == archive.path
     assert member.parent.sha256 == archive.sha256
     assert member.sha256 == digest(b"payload") and member.size_bytes == 7
+
+
+@pytest.mark.asyncio
+async def test_binwalk_discovery_limit_marks_provenance_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker = recorder(tmp_path)
+    workspace = tracker.workspace / "binwalk"
+
+    async def native(*_args, **_kwargs):
+        for name in ("first", "second"):
+            (workspace / name).mkdir()
+            (workspace / name / "data").write_bytes(b"synthetic")
+        return 0, "", "", 0.0, False
+
+    monkeypatch.setattr(binwalk, "is_tool_available", lambda _: True)
+    monkeypatch.setattr(binwalk, "async_run_command", native)
+    monkeypatch.setattr(binwalk, "MAX_DISCOVERY_ENTRIES", 1)
+    with pytest.raises(ValueError, match="binwalk extraction entry limit exceeded"):
+        await binwalk.run_binwalk(
+            tracker.target, re.compile("FLAG"), workspace=workspace,
+            provenance=tracker.for_plugin("binwalk"),
+        )
+    assert tracker.snapshot().artifacts == ()
+    assert tracker.snapshot().incomplete_plugins == ("binwalk",)
+    assert (workspace / "first" / "data").read_bytes() == b"synthetic"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["complete", "changed", "cancelled"])
+async def test_document_analyzes_embedded_files_before_provenance_hashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str,
+) -> None:
+    from dayi.tools import exiftool, strings
+
+    tracker = recorder(tmp_path)
+    first, second = (tracker.workspace / name for name in ("first.zip", "second.bin"))
+    first.write_bytes(b"synthetic archive")
+    second.write_bytes(b"synthetic second member")
+    hashes = {path: digest(path.read_bytes()) for path in (first, second)}
+    members = tuple(
+        ExtractedDocumentArtifact(
+            f"word/embeddings/{path.name}", path, kind, path.stat().st_size,
+            hashes[path], 0, method="synthetic_extract",
+            parent_path=tracker.target, parent_identity=file_identity(tracker.target.stat()),
+            identity=file_identity(path.stat()),
+        )
+        for path, kind in ((first, "ZIP"), (second, "BIN"))
+    )
+    analyzers_done = threading.Event()
+    child_bytes = b"FLAG{embedded_binwalk}"
+    pattern = re.compile(r"FLAG\{[^}]+\}")
+
+    async def analyze(*_args):
+        return DocumentAnalysis("DOCX", (), members, (), (), len(members), sum(member.size for member in members))
+
+    async def native(command, *_args, **_kwargs):
+        workspace = Path(command[command.index("-C") + 1])
+        output = workspace / "_first.zip.extracted"
+        output.mkdir()
+        (output / "native-child").write_bytes(child_bytes)
+        return 0, "", "", 0.0, False
+
+    async def embedded(path, _pattern, _timeout):
+        flags = []
+        if path == second:
+            if outcome == "cancelled":
+                raise asyncio.CancelledError
+            if outcome == "changed":
+                second.write_bytes(b"replaced while being analyzed")
+            analyzers_done.set()
+            flags = ["FLAG{later_analyzer}"]
+        return ToolResult("test", [], 0, "", "", flags, 0.0)
+
+    original_hash = tracker._hash
+
+    def observe(*args, **kwargs):
+        assert analyzers_done.is_set()
+        return original_hash(*args, **kwargs)
+
+    monkeypatch.setattr(document_stego_scanner, "detect_document_type", lambda _path: DocumentType.DOCX)
+    monkeypatch.setattr(document_stego_scanner, "_await_analysis", analyze)
+    monkeypatch.setattr(exiftool, "run_exiftool", embedded)
+    monkeypatch.setattr(strings, "run_strings", embedded)
+    monkeypatch.setattr(binwalk, "is_tool_available", lambda _: True)
+    monkeypatch.setattr(binwalk, "async_run_command", native)
+    monkeypatch.setattr(tracker, "_hash", observe)
+    task = document_stego_scanner.run_document_stego(
+        tracker.target, tracker.workspace, pattern, provenance=tracker.for_plugin("document"),
+    )
+    if outcome == "cancelled":
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert tracker.snapshot().artifacts == ()
+        assert tracker.snapshot().incomplete_plugins == ("document",)
+        return
+    result = await task
+    observed_flags = {flag for flags in result.extracted_flags.values() for flag in flags}
+    assert observed_flags == {"FLAG{embedded_binwalk}", "FLAG{later_analyzer}"}
+    recorded = {Path(item.path).name: item for item in tracker.snapshot().artifacts}
+    assert recorded["first.zip"].sha256 == hashes[first]
+    first_parent = recorded["first.zip"].parent
+    assert first_parent is not None and first_parent.sha256 == digest(tracker.target.read_bytes())
+    assert recorded["native-child"].sha256 == digest(child_bytes)
+    assert recorded["native-child"].parent is None
+    if outcome == "changed":
+        assert recorded["second.bin"].status == "changed"
+        assert recorded["second.bin"].sha256 is None
+    else:
+        assert recorded["second.bin"].sha256 == hashes[second]
+    # Recursive binwalk cannot establish the immediate parent of its child.
+    assert tracker.snapshot().incomplete_plugins == ("document",)
 
 
 @pytest.mark.asyncio

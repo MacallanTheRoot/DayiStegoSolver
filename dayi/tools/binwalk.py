@@ -23,7 +23,9 @@ import re
 import shutil
 import tempfile
 import threading
+from functools import partial
 from pathlib import Path
+from typing import Callable
 
 from dayi.cancellation import check_cancelled, run_cancellable_thread
 from dayi.provenance import ArtifactRecorder
@@ -132,6 +134,7 @@ async def run_binwalk(
     workspace: Path | None = None,
     *,
     provenance: ArtifactRecorder | None = None,
+    deferred_observations: list[Callable[[threading.Event], None]] | None = None,
 ) -> ToolResult:
     """
     Run binwalk with extraction mode against the target file.
@@ -146,6 +149,8 @@ async def run_binwalk(
         flag_pattern: Compiled regex pattern to search for flags.
         timeout:      Subprocess timeout in seconds.
         workspace:    Optional caller-owned extraction directory.
+        deferred_observations: Optional callbacks for a caller that retains the
+            workspace and records provenance after its analyzers finish.
 
     Returns:
         Populated ToolResult with extracted_dir (path before cleanup) and
@@ -219,11 +224,16 @@ async def run_binwalk(
         if not timed_out:
             logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
 
-            extract_dir = await run_cancellable_thread(
-                lambda event: _find_extraction_directory(
-                    tmpdir, target_copy.name, event
+            try:
+                extract_dir = await run_cancellable_thread(
+                    lambda event: _find_extraction_directory(
+                        tmpdir, target_copy.name, event
+                    )
                 )
-            )
+            except (OSError, ValueError):
+                if provenance is not None:
+                    provenance.mark_incomplete()
+                raise
             try:
                 await run_cancellable_thread(
                     lambda event: _validate_extraction_budget(extract_dir, event)
@@ -266,9 +276,14 @@ async def run_binwalk(
                 )
             )
             if provenance is not None and observe_outputs:
-                await run_cancellable_thread(lambda event: provenance.record_tree(
-                    tmpdir, target_copy, "binwalk_recursive_extraction", MAX_DISCOVERY_ENTRIES, event,
-                ))
+                observe = partial(
+                    provenance.record_tree, tmpdir, target_copy,
+                    "binwalk_recursive_extraction", MAX_DISCOVERY_ENTRIES,
+                )
+                if deferred_observations is not None and not owns_workspace:
+                    deferred_observations.append(observe)
+                else:
+                    await run_cancellable_thread(observe)
 
             if extracted_flags:
                 total_flags = sum(len(v) for v in extracted_flags.values())

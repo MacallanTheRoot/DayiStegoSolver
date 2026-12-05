@@ -608,9 +608,11 @@ identity before and after streaming from a pinned descriptor. The existing
 separately, with up to one growth-detection byte per file. Budget events in
 `analysis_limits` use `source: "artifact_provenance"`. An incomplete list of
 observations can still describe files that were measured before cleanup.
-ZIP streams for provenance are read after ZIP analysis finishes. A further
-interrupt during concurrent plugin cleanup or a blocking filesystem call can
-leave the scan's provenance incomplete. Artifact hashes describe
+ZIP and document artifacts are hashed after their analyzers finish, including
+binwalk outputs produced during embedded document analysis. Cancellation
+before those observations leaves the producer's provenance incomplete. A
+further interrupt during concurrent plugin cleanup or a blocking filesystem
+call can also leave the scan's provenance incomplete. Artifact hashes describe
 observed bytes, and parent links describe observed derivations. This evidence
 cannot establish immutable custody. Text previews, decoded text and final flags
 retain their existing reporting semantics.
@@ -1332,9 +1334,11 @@ Kaynak zinciri gözlemleri 4.096 dosya ve 128 MiB tarama
 sınırlarını ayrı bir bütçe olarak kullanır. Her okumada büyümeyi saptamak
 için dosya başına bir ek bayt okunabilir. Bu olaylar `analysis_limits` içinde
 `source: "artifact_provenance"` değerini taşır. Temizlikten önce ölçülen
-dosyaların kayıtları saklanır. ZIP kaynak zinciri akışları ZIP analizi
-tamamlandıktan sonra okunur. Eşzamanlı eklentiler temizlenirken bir kez daha
-kesme gelirse veya dosya sistemi çağrısı engellenirse kaynak zinciri eksik
+dosyaların kayıtları saklanır. ZIP ve belge çıktılarının özetleri analizleri
+tamamlandıktan sonra hesaplanır. Belge içi analizde binwalk tarafından üretilen
+çıktılar da bu kapsamdadır. Bu gözlemlerden önce iptal gelirse eklentinin
+kaynak zinciri eksik kalır. Eşzamanlı eklentiler temizlenirken bir kez daha
+kesme gelirse veya dosya sistemi çağrısı engellenirse kaynak zinciri de eksik
 kalabilir. Dosya özeti gözlenen baytları, ebeveyn ilişkisi ise gözlenen
 çıkarma işlemini gösterir. Bu kayıt değişmez bir delil zinciri kanıtı
 oluşturmaz. Metin önizlemeleri, çözülen metin ve bulunan flag'ler mevcut

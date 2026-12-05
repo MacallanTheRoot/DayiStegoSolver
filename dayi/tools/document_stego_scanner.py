@@ -141,6 +141,7 @@ async def _run_embedded_pipeline(
     timeout: float,
     document_type: DocumentType,
     provenance: ArtifactRecorder | None = None,
+    deferred_observations: list[Callable[[threading.Event], None]] | None = None,
 ) -> tuple[dict[str, list[str]], list[ArtifactFinding], list[str]]:
     """Apply compatible existing local scanners without recursive runners."""
     from dayi.tools.binwalk import run_binwalk
@@ -187,6 +188,7 @@ async def _run_embedded_pipeline(
                     per_tool,
                     workspace=workspace / "document_binwalk" / artifact.sha256[:16],
                     provenance=provenance,
+                    deferred_observations=deferred_observations,
                 ),
             ))
         results = await asyncio.gather(
@@ -289,27 +291,6 @@ async def run_document_stego(
 
     if provenance is not None and analysis.errors:
         provenance.mark_incomplete()
-    if provenance is not None and analysis.extracted_artifacts:
-        def observe_artifacts(event: threading.Event) -> None:
-            for artifact in analysis.extracted_artifacts:
-                if artifact.method is None:
-                    provenance.mark_incomplete()
-                    continue
-                parent = (
-                    provenance.parent(artifact.parent_path, event, expected_identity=artifact.parent_identity)
-                    if artifact.parent_path is not None and artifact.parent_identity is not None
-                    else None
-                )
-                provenance.record(
-                    artifact.path, artifact.method, parent, cancel_event=event,
-                    expected_identity=artifact.identity, require_identity=True,
-                    expected_sha256=artifact.sha256,
-                )
-        try:
-            await run_cancellable_thread(observe_artifacts)
-        except asyncio.CancelledError:
-            provenance.mark_incomplete()
-            raise
 
     findings = list(analysis.findings)
     extracted_flags: dict[str, list[str]] = {}
@@ -333,14 +314,46 @@ async def run_document_stego(
             ),
         )
 
-    media_flags, media_artifacts, media_summaries = await _run_embedded_pipeline(
-        analysis,
-        flag_pattern,
-        workspace,
-        max(1.0, min(20.0, timeout - (time.monotonic() - started))),
-        document_type,
-        provenance,
-    )
+    deferred_observations: list[Callable[[threading.Event], None]] = []
+    try:
+        media_flags, media_artifacts, media_summaries = await _run_embedded_pipeline(
+            analysis,
+            flag_pattern,
+            workspace,
+            max(1.0, min(20.0, timeout - (time.monotonic() - started))),
+            document_type,
+            provenance,
+            deferred_observations,
+        )
+        # Reserve the embedded-analysis deadline for the analyzers themselves.
+        # The workspace is still available, and writer identities are checked
+        # when the provenance reads begin.
+        if provenance is not None and analysis.extracted_artifacts:
+            def observe_artifacts(event: threading.Event) -> None:
+                for artifact in analysis.extracted_artifacts:
+                    if artifact.method is None:
+                        provenance.mark_incomplete()
+                        continue
+                    parent = (
+                        provenance.parent(
+                            artifact.parent_path, event, expected_identity=artifact.parent_identity,
+                        )
+                        if artifact.parent_path is not None and artifact.parent_identity is not None
+                        else None
+                    )
+                    provenance.record(
+                        artifact.path, artifact.method, parent, cancel_event=event,
+                        expected_identity=artifact.identity, require_identity=True,
+                        expected_sha256=artifact.sha256,
+                    )
+                for observe in deferred_observations:
+                    observe(event)
+
+            await run_cancellable_thread(observe_artifacts)
+    except asyncio.CancelledError:
+        if provenance is not None:
+            provenance.mark_incomplete()
+        raise
     for label, flags in media_flags.items():
         _merge_flags(extracted_flags, label, flags, seen_flags)
     _merge_artifacts(artifacts, media_artifacts)
