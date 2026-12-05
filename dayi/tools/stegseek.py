@@ -10,9 +10,9 @@ to be passed directly.
 import asyncio
 import logging
 import re
-import tempfile
 from pathlib import Path
 
+from dayi.provenance import ArtifactRecorder, temporary_extraction
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, scan_file
 from dayi.tools._base import (
@@ -48,6 +48,8 @@ async def run_stegseek(
     flag_pattern: re.Pattern,
     wordlist_path: Path | None,
     timeout: float = 300.0,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Run stegseek against the target file with an optional wordlist.
@@ -84,8 +86,8 @@ async def run_stegseek(
             [BINARY],
         )
 
-    with tempfile.TemporaryDirectory(prefix="dayi_stegseek_") as tmpdir_str:
-        out_path = Path(tmpdir_str) / "stegseek_extracted"
+    with temporary_extraction("dayi_stegseek_", provenance) as tmpdir:
+        out_path = tmpdir / "stegseek_extracted"
 
         if (
             wordlist_path
@@ -108,6 +110,7 @@ async def run_stegseek(
             stderr_observer=stream_scanner.stderr,
             limits=limits,
         )
+        identity = provenance.source_identity(out_path) if provenance is not None and not timed_out else None
 
         stream_flags = stream_scanner.findings(stdout, stderr)
         flags = list(dict.fromkeys(
@@ -115,12 +118,19 @@ async def run_stegseek(
         ))
         extracted_flags: dict[str, list[str]] = {}
         extraction_succeeded = False
+        if timed_out and provenance is not None:
+            provenance.mark_incomplete()
 
         if not timed_out:
             logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
             # Scan extracted output file if it was created
             if out_path.is_file() and out_path.stat().st_size > 0:
                 extraction_succeeded = True
+                if provenance is not None:
+                    await provenance.record_file(
+                        out_path, "stegseek_extract", provenance.parent(target),
+                        expected_identity=identity, require_identity=True,
+                    )
                 hits = await asyncio.to_thread(
                     scan_file, out_path, flag_pattern, limits=limits, stream=True
                 )
@@ -152,6 +162,7 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
         context.flag_pattern,
         context.wordlist,
         timeout,
+        provenance=context.provenance,
     )
 
 

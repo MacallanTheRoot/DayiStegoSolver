@@ -19,7 +19,6 @@ MINI-WORDLIST SUPPORT: run_outguess_bruteforce() accepts an optional
 import asyncio
 import logging
 import re
-import tempfile
 import time
 import uuid
 from dataclasses import replace
@@ -31,6 +30,7 @@ from dayi.extraction import (
     ExtractionEvidence,
     validate_extracted_payload,
 )
+from dayi.provenance import ArtifactRecorder, temporary_extraction
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, flag_coverage_reduced
 from dayi.tools._base import (
@@ -61,6 +61,8 @@ async def run_outguess(
     target: Path,
     flag_pattern: re.Pattern,
     timeout: float = 30.0,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Run outguess with empty passphrase and attempt extraction.
@@ -95,8 +97,8 @@ async def run_outguess(
             [BINARY],
         )
 
-    with tempfile.TemporaryDirectory(prefix="dayi_outguess_") as tmpdir_str:
-        out_path = Path(tmpdir_str) / "outguess_extracted.bin"
+    with temporary_extraction("dayi_outguess_", provenance) as tmpdir:
+        out_path = tmpdir / "outguess_extracted.bin"
         # -r: retrieve (extract); outguess uses empty passphrase by default
         cmd = [BINARY, "-r", str(target), str(out_path)]
 
@@ -111,6 +113,7 @@ async def run_outguess(
             stderr_observer=stream_scanner.stderr,
             limits=limits,
         )
+        identity = provenance.source_identity(out_path) if provenance is not None and not timed_out else None
 
         stream_flags = stream_scanner.findings(stdout, stderr)
         flags = list(dict.fromkeys(
@@ -118,6 +121,8 @@ async def run_outguess(
         ))
         extracted_flags: dict[str, list[str]] = {}
         extraction_succeeded = False
+        if timed_out and provenance is not None:
+            provenance.mark_incomplete()
 
         if not timed_out:
             evidence = await asyncio.to_thread(
@@ -127,6 +132,13 @@ async def run_outguess(
             )
             extraction_succeeded = evidence.verified
             if evidence.verified:
+                if provenance is not None:
+                    await provenance.record_file(
+                        out_path, "outguess_retrieve", provenance.parent(target),
+                        expected_identity=identity, require_identity=True,
+                        expected_sha256=(evidence.content_sha256
+                                         if evidence.output_size <= MAX_EXTRACTION_VALIDATION_BYTES else None),
+                    )
                 logger.info(
                     TOOL_SUCCESS_MESSAGES.get(
                         TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]
@@ -171,6 +183,8 @@ async def run_outguess_bruteforce(
     max_concurrent: int = 4,
     bf_limit: int = 1000,
     progress_callback: Callable[[int, int | None], None] | None = None,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Brute-force outguess extraction using a wordlist source.
@@ -263,6 +277,8 @@ async def run_outguess_bruteforce(
                     cmd, BF_TOOL_NAME, timeout_per_attempt
                 )
             if timed_out or rc != 0:
+                if timed_out and provenance is not None:
+                    provenance.mark_incomplete()
                 evidence = await asyncio.to_thread(
                     validate_extracted_payload,
                     out_path,
@@ -273,6 +289,7 @@ async def run_outguess_bruteforce(
                     confidence="low" if evidence.non_empty else "none",
                     verified=False,
                 ), password
+            identity = provenance.source_identity(out_path) if provenance is not None else None
             evidence = await asyncio.to_thread(
                 validate_extracted_payload,
                 out_path,
@@ -286,6 +303,13 @@ async def run_outguess_bruteforce(
                     confidence="low" if evidence.non_empty else "none",
                     verified=False,
                 ), password
+            if evidence.verified and provenance is not None:
+                await provenance.record_file(
+                    out_path, "outguess_retrieve", provenance.parent(target),
+                    expected_identity=identity, require_identity=True,
+                    expected_sha256=(evidence.content_sha256
+                                     if evidence.output_size <= MAX_EXTRACTION_VALIDATION_BYTES else None),
+                )
             return evidence, password
         finally:
             try:
@@ -312,6 +336,8 @@ async def run_outguess_bruteforce(
                 cmd, BF_TOOL_NAME, timeout_per_attempt
             )
             if timed_out:
+                if provenance is not None:
+                    provenance.mark_incomplete()
                 return None, "known-invalid baseline timed out", True
             if rc != 0:
                 return None, "known-invalid baseline command failed", False
@@ -336,8 +362,7 @@ async def run_outguess_bruteforce(
             except OSError:
                 logger.debug("[outguess_bf] Geçici baseline çıktısı temizlenemedi.")
 
-    with tempfile.TemporaryDirectory(prefix="dayi_outguess_bf_") as tmpdir_str:
-        tmpdir = Path(tmpdir_str)
+    with temporary_extraction("dayi_outguess_bf_", provenance) as tmpdir:
         baseline, baseline_error, baseline_timed_out = await build_baseline(tmpdir)
         batch_size = max_concurrent * 4
         batch: list[str] = []
@@ -430,7 +455,9 @@ async def run_outguess_bruteforce(
 
 
 async def _plugin_run_empty(context: PluginContext) -> ToolResult:
-    return await run_outguess(context.target, context.flag_pattern, context.timeout)
+    return await run_outguess(
+        context.target, context.flag_pattern, context.timeout, provenance=context.provenance,
+    )
 
 
 async def _plugin_run_mini(context: PluginContext) -> ToolResult:
@@ -441,6 +468,7 @@ async def _plugin_run_mini(context: PluginContext) -> ToolResult:
         timeout_per_attempt=5.0,
         max_concurrent=max(1, context.bf_threads // 2),
         progress_callback=context.report_progress,
+        provenance=context.provenance,
     )
 
 
@@ -453,6 +481,7 @@ async def _plugin_run_main(context: PluginContext) -> ToolResult:
         max_concurrent=max(1, context.bf_threads // 2),
         bf_limit=context.bf_limit,
         progress_callback=context.report_progress,
+        provenance=context.provenance,
     )
 
 

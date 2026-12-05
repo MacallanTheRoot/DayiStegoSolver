@@ -1,10 +1,12 @@
 import base64
+import hashlib
 import io
 import json
 import re
 import socket
 import stat
 import tempfile
+import threading
 import unittest
 import urllib.request
 import zipfile
@@ -23,6 +25,8 @@ from dayi.document.limits import (
     MAX_ZIP_MEMBERS,
 )
 from dayi.doctor import PYTHON_CAPABILITY_DEFINITIONS
+from dayi.forensics import hash_target
+from dayi.provenance import ProvenanceRecorder
 from dayi.reporter import ScanReport, export_markdown_writeup, write_json_report
 from dayi.tools._plugin import PluginPhase, discover_plugins
 from dayi.tools.document_stego_scanner import PLUGIN_SPECS, run_document_stego
@@ -505,6 +509,63 @@ class RelationshipsAndEmbeddedTests(unittest.TestCase):
 
 
 class DocumentPluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nested_crc_error_keeps_completed_artifacts_and_marks_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            png = b"\x89PNG\r\n\x1a\n" + b"synthetic first image"
+            inner_path = _write_docx(root / "inner.docx", members={
+                "word/media/a.png": png,
+                "word/media/b.png": b"synthetic corrupted image",
+            })
+            inner = bytearray(inner_path.read_bytes())
+            marker = b"word/media/b.png"
+            central_name = inner.rindex(marker)
+            central_header = central_name - 46
+            assert inner[central_header:central_header + 4] == b"PK\x01\x02"
+            inner[central_header + 16] ^= 1
+            target = _write_docx(root / "outer.docx", members={"word/embeddings/inner.docx": bytes(inner)})
+            workspace = root / "workspace"
+            workspace.mkdir()
+            tracker = ProvenanceRecorder(workspace, target, hash_target(target, threading.Event()))
+            with patch(
+                "dayi.tools.document_stego_scanner._run_embedded_pipeline",
+                new=AsyncMock(return_value=({}, [], [])),
+            ):
+                result = await run_document_stego(
+                    target, workspace, PATTERN, provenance=tracker.for_plugin(PLUGIN_SPECS[0].plugin_id),
+                )
+            snapshot = tracker.snapshot()
+            assert snapshot.incomplete_plugins == (PLUGIN_SPECS[0].plugin_id,)
+            assert "word/embeddings/inner.docx" in result.stderr and "CRC" in result.stderr
+            assert {item.sha256 for item in snapshot.artifacts} == {
+                hashlib.sha256(inner).hexdigest(), hashlib.sha256(png).hexdigest(),
+            }
+
+    async def test_nested_materialized_document_reports_the_immediate_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            png = b"\x89PNG\r\n\x1a\n" + b"synthetic image"
+            inner = _write_docx(root / "inner.docx", members={"word/media/image.png": png}).read_bytes()
+            target = _write_docx(root / "outer.docx", members={"word/embeddings/document.docx": inner})
+            workspace = root / "workspace"
+            workspace.mkdir()
+            tracker = ProvenanceRecorder(workspace, target, hash_target(target, threading.Event()))
+            with patch(
+                "dayi.tools.document_stego_scanner._run_embedded_pipeline",
+                new=AsyncMock(return_value=({}, [], [])),
+            ):
+                await run_document_stego(
+                    target, workspace, PATTERN, provenance=tracker.for_plugin(PLUGIN_SPECS[0].plugin_id),
+                )
+            artifacts = {item.sha256: item for item in tracker.snapshot().artifacts}
+            inner_digest = hashlib.sha256(inner).hexdigest()
+            child = artifacts[hashlib.sha256(png).hexdigest()]
+            assert child.parent is not None
+            assert child.parent.kind == "artifact"
+            assert child.parent.path == artifacts[inner_digest].path
+            assert child.parent.sha256 == inner_digest
+            assert child.size_bytes == len(png)
+
     async def test_plugin_contract_and_content_based_execution(self) -> None:
         plugin = PLUGIN_SPECS[0]
         self.assertEqual(plugin.plugin_id, "document_stego_scanner")

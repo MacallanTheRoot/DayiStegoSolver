@@ -7,8 +7,10 @@ import binascii
 import hashlib
 import importlib
 import json
+import os
 import re
 import shutil
+import threading
 import time
 import zlib
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
 
 from dayi.cancellation import run_cancellable_thread
+from dayi.forensics import FileIdentity, file_identity
 from dayi.image_analysis import (
     MAX_AGGREGATE_QR_BYTES,
     MAX_AGGREGATE_RECURSIVE_BYTES,
@@ -33,6 +36,7 @@ from dayi.image_analysis import (
     inspect_image_dimensions,
     sanitize_image_text,
 )
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
 from dayi.text_stego import analyze_text_input, detect_text_bytes
@@ -612,7 +616,7 @@ def _decoded_image(payload: bytes) -> bytes | None:
     return None
 
 
-def _persist_recursive_image(data: bytes, workspace: Path) -> Path | None:
+def _persist_recursive_image(data: bytes, workspace: Path) -> tuple[Path, FileIdentity | None] | None:
     kind = detect_image_magic_bytes(data[:16])
     if kind is None:
         return None
@@ -624,10 +628,13 @@ def _persist_recursive_image(data: bytes, workspace: Path) -> Path | None:
         target = root / f"{digest[:24]}.{kind.lower()}"
         if not target.resolve(strict=False).is_relative_to(resolved_root):
             return None
+        identity = None
         if not target.exists():
             with target.open("xb") as output:
                 output.write(data)
-        return target
+                output.flush()
+                identity = file_identity(os.fstat(output.fileno()))
+        return target, identity
     except OSError:
         return None
 
@@ -646,6 +653,7 @@ async def run_qr_scanner(
     timeout: float = 45.0,
     verbose: bool = False,
     backend: QRBackend | None = None,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """Decode QR symbols passively and feed their text to bounded analyzers."""
     command = ["internal:qr", str(target), str(workspace)]
@@ -673,10 +681,12 @@ async def run_qr_scanner(
     recursive_bytes = 0
     recursive_count = 0
     recursive_paths: list[Path] = []
+    pending_provenance: list[tuple[Path, FileIdentity | None, Path, FileIdentity, str]] = []
     timed_out = False
 
     while queue and time.monotonic() < deadline:
         path, source, depth, _digest = queue.pop(0)
+        source_identity = provenance.source_identity(path) if provenance is not None else None
         variant_symbols: list[tuple[str, _DecodedSymbol]] = []
         if selected.name in {"opencv", "pyzbar"}:
             remaining = _remaining_plugin_time(deadline)
@@ -751,8 +761,11 @@ async def run_qr_scanner(
             ):
                 digest = hashlib.sha256(image_data).hexdigest()
                 if digest not in seen_images:
-                    persisted = _persist_recursive_image(image_data, workspace)
-                    if persisted is not None:
+                    materialized = _persist_recursive_image(image_data, workspace)
+                    if materialized is not None:
+                        persisted, identity = materialized
+                        if provenance is not None and identity is not None:
+                            pending_provenance.append((path, source_identity, persisted, identity, digest))
                         seen_images.add(digest)
                         recursive_count += 1
                         recursive_bytes += len(image_data)
@@ -816,6 +829,26 @@ async def run_qr_scanner(
                 artifacts.extend(result.artifacts_found)
 
     stderr = "QR plugin time budget exhausted" if timed_out or time.monotonic() >= deadline else ""
+    if provenance is not None and pending_provenance:
+        # Preserve the declared QR solver deadline. The existing recursion cap
+        # bounds this list, which is read in production order while files remain.
+        def observe_images(event: threading.Event) -> None:
+            for source_path, source_identity, produced_path, identity, digest in pending_provenance:
+                parent = (
+                    provenance.parent(source_path, event, expected_identity=source_identity)
+                    if source_identity is not None else None
+                )
+                provenance.record(
+                    produced_path, "qr_decoded_image", parent, cancel_event=event,
+                    expected_identity=identity, expected_sha256=digest,
+                )
+
+        try:
+            await run_cancellable_thread(observe_images)
+        except asyncio.CancelledError:
+            provenance.mark_incomplete()
+            raise
+
     lines = [
         f"QR backend: {selected.name}",
         "QR payloads are passive; URLs and command-like content are never opened or executed.",
@@ -843,13 +876,19 @@ async def run_qr_scanner(
 
 
 async def _plugin_run(context: PluginContext) -> ToolResult:
-    return await run_qr_scanner(
-        context.target,
-        context.workspace,
-        context.flag_pattern,
-        timeout=min(45.0, max(1.0, context.timeout)),
-        verbose=context.verbose,
-    )
+    try:
+        return await run_qr_scanner(
+            context.target,
+            context.workspace,
+            context.flag_pattern,
+            timeout=min(45.0, max(1.0, context.timeout)),
+            verbose=context.verbose,
+            provenance=context.provenance,
+        )
+    except asyncio.CancelledError:
+        if context.provenance is not None:
+            context.provenance.mark_incomplete()
+        raise
 
 
 def _flag_sources(result: ToolResult, flag: str) -> list[str]:

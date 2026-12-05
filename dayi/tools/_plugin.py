@@ -11,6 +11,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Awaitable, Callable, Iterable, Mapping
 
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 
 logger = logging.getLogger("dayi")
@@ -66,6 +67,7 @@ class PluginContext:
         repr=False,
         compare=False,
     )
+    provenance: ArtifactRecorder | None = field(default=None, repr=False, compare=False)
 
     def result(self, plugin_id: str) -> ToolResult | None:
         """Return a previously completed plugin result, if available."""

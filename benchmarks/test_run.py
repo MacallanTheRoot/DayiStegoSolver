@@ -14,13 +14,15 @@ from jsonschema import Draft202012Validator
 
 from benchmarks import generate, run
 from dayi import __version__
+from dayi.provenance import ProvenanceObservations
 from dayi.reporter import ScanReport, ToolResult, write_json_report
+from dayi.scanner import AnalysisLimit
 
 
 FLAG = "FLAG{synthetic_expected}"
 OTHER = "FLAG{synthetic_unexpected}"
 REPORT_SCHEMA = (run.CHECKOUT / run.REPORT_SCHEMA).read_bytes()
-REPORT_VALIDATOR = Draft202012Validator(json.loads(REPORT_SCHEMA))
+REPORT_VALIDATORS = {1: Draft202012Validator(json.loads(REPORT_SCHEMA))}
 
 
 @pytest.fixture
@@ -139,7 +141,37 @@ def _observe(tmp_path: Path, flags: list[str], *, status: str | None = "complete
              full: bool = True, plugin_timeout: bool = False, plugin_error: bool = False):
     path = tmp_path / "report.json"
     _report(path, flags, status, full=full, timeout=plugin_timeout, error=plugin_error)
-    return run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), full, REPORT_VALIDATOR)
+    return run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), full, REPORT_VALIDATORS)
+
+
+def test_v1_and_v2_evidence_use_their_own_contracts_without_affecting_scoring(tmp_path: Path) -> None:
+    path = tmp_path / "report.json"
+    report = ScanReport(
+        "sample.png", "builtin", None, "start", "finish", [], [],
+        flag_pattern_source="builtin", scan_status="completed", plugins_not_run=[], full_scan=True,
+    )
+    schema_v2 = (run.CHECKOUT / run.REPORT_SCHEMA_V2).read_bytes()
+    schemas = {**REPORT_VALIDATORS, 2: Draft202012Validator(json.loads(schema_v2))}
+    fixture = _fixture(None)
+    process = run.ProcessResult(0, 0.1)
+    write_json_report(report, path)
+    legacy = run.read_report(path, tmp_path / "sample.png", fixture, True, schemas)
+    assert legacy.status == "valid"
+    assert legacy.payload is not None and legacy.payload["schema_version"] == 1
+    legacy_result = run.evaluate(fixture, legacy, process, True)
+
+    report.artifact_provenance = ProvenanceObservations(incomplete_plugins=("binwalk",))
+    report.provenance_limits = (("binwalk", AnalysisLimit(
+        "artifact_provenance", "file_count_budget", "skipped", 4096, "files",
+    )),)
+    write_json_report(report, path)
+    modern = run.read_report(path, tmp_path / "sample.png", fixture, True, schemas)
+    assert modern.status == "valid"
+    result = run.evaluate(fixture, modern, process, True)
+    assert result["correctness"] == legacy_result["correctness"]
+    assert result["health"] == legacy_result["health"]
+    assert result["report"]["artifact_provenance"]["incomplete_plugins"] == ["binwalk"]
+    assert run.read_report(path, tmp_path / "sample.png", fixture, True, REPORT_VALIDATORS).status == "unsupported_schema"
 
 
 @pytest.mark.parametrize(("expected", "observed", "counts", "exact"), [
@@ -211,7 +243,7 @@ def test_report_evaluation_failures(tmp_path: Path, damage: str, state: str) -> 
                 "sha256": "a" * 64, "size_bytes": 6,
             }
         path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATOR)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATORS)
     assert observation.status == state
     row = run.evaluate(_fixture(FLAG), observation, run.ProcessResult(0, 0.1), True)
     assert row["correctness"]["unobserved_expected"] == 1
@@ -224,7 +256,7 @@ def test_completed_label_with_unknown_or_interrupted_plugin_data_is_not_clean(tm
     report = _report(path, [])
     report["plugins_not_run"] = not_run
     path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(None), True, REPORT_VALIDATOR)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(None), True, REPORT_VALIDATORS)
     row = run.evaluate(_fixture(None), observation, run.ProcessResult(0, 0.2), True)
     assert row["report"]["plugins_not_run"] == not_run
     assert row["correctness"]["observed_exact_match"]
@@ -236,7 +268,7 @@ def test_evidence_output_handles_escaped_surrogates(tmp_path: Path) -> None:
     report = _report(path, [FLAG])
     report["flag_attribution"] = {FLAG: ["\ud800"]}
     path.write_text(json.dumps(report))
-    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATOR)
+    observation = run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), True, REPORT_VALIDATORS)
     row = run.evaluate(_fixture(FLAG), observation, run.ProcessResult(0, 0.2), True)
     evidence = tmp_path / "observation.json"
     run._write_json(evidence, row)

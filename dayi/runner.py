@@ -19,6 +19,7 @@ from dayi.cancellation import run_cancellable_thread
 from dayi.doctor import ScanVersionCache, scan_tool_versions
 from dayi.forensics import TargetIntegrity, TargetObservation, ToolVersion, hash_target
 from dayi.persona import PlainTerminalUI, TerminalUI, create_terminal_ui
+from dayi.provenance import ProvenanceObservations, ProvenanceRecorder
 from dayi.reporter import PluginNotRun, ScanReport, ToolResult
 from dayi.scanner import (
     MAX_ARTIFACT_FINDINGS,
@@ -96,7 +97,10 @@ def _create_scan_workspace(parent: Path | None) -> Path:
     """Create one unique runner-owned workspace under a custom or system parent."""
     try:
         if parent is None:
-            return Path(tempfile.mkdtemp(prefix="dayi_runner_"))
+            # Resolve the trusted temporary parent once so image discovery and
+            # provenance use the same spelling without resolving artifact links.
+            system_parent = Path(tempfile.gettempdir()).resolve()
+            return Path(tempfile.mkdtemp(prefix="dayi_runner_", dir=system_parent))
         resolved_parent = _prepare_workspace_parent(parent)
         return Path(tempfile.mkdtemp(prefix="dayi_runner_", dir=resolved_parent))
     except WorkspaceConfigurationError:
@@ -274,6 +278,7 @@ class DayiRunner:
         self._started_at = ""
         self._announced_artifacts: set[tuple[str, str, str | None]] = set()
         self._workspace: Path | None = None
+        self._provenance: ProvenanceRecorder | None = None
         self._retained_workspace: Path | None = None
         self._last_report: ScanReport | None = None
         self._mini_wordlist: list[str] = []
@@ -306,6 +311,7 @@ class DayiRunner:
         self._mini_wordlist.clear()
         self._flag_found = False
         self._retained_workspace = None
+        self._provenance = None
         self._last_report = None
         self._termination = None
         self._plugin_states.clear()
@@ -333,6 +339,7 @@ class DayiRunner:
             observation = await run_cancellable_thread(
                 lambda cancel_event: hash_target(target, cancel_event)
             )
+            self._provenance = ProvenanceRecorder(self._workspace, target, observation)
             if isinstance(self.pattern, BoundedFlagPattern):
                 self.pattern.start_scan(budget_seconds=self.timeout)
             await self._run_concurrent_phase()
@@ -545,6 +552,7 @@ class DayiRunner:
             artifact_reporter=lambda message: loop.call_soon_threadsafe(
                 self._ui_call, "show_artifact", message
             ),
+            provenance=self._provenance.for_plugin(plugin_id) if self._provenance else None,
         )
 
     async def _run_concurrent_phase(self) -> None:
@@ -1243,6 +1251,13 @@ class DayiRunner:
             self._ui_call("show_no_flags")
 
         scan_status, plugins_not_run = self._execution_summary()
+        provenance = self._provenance
+        provenance_observations = (
+            provenance.snapshot(input_unchanged=(
+                self._target_integrity is not None and self._target_integrity.status == "metadata_unchanged"
+            ))
+            if provenance is not None else ProvenanceObservations()
+        )
         return ScanReport(
             target_file=self._report_target or str(self.target.resolve()),
             flag_pattern=self.pattern_display,
@@ -1263,4 +1278,6 @@ class DayiRunner:
             target_integrity=self._target_integrity,
             tool_versions=self._tool_versions,
             full_scan=self._active_full_scan if scan_status is not None else None,
+            artifact_provenance=provenance_observations if scan_status is not None else None,
+            provenance_limits=provenance.limits() if provenance is not None else (),
         )

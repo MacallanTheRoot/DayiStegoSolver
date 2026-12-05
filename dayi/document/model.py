@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from dayi.forensics import FileIdentity
+
 from dayi.text_stego import escape_unsafe_text
 
 DocumentConfidence = Literal["confirmed", "high", "medium", "low"]
@@ -51,6 +53,10 @@ class ExtractedDocumentArtifact:
     size: int
     sha256: str
     depth: int
+    parent_path: Path | None = None
+    parent_identity: FileIdentity | None = None
+    method: str | None = None
+    identity: FileIdentity | None = None
 
 
 @dataclass(frozen=True)

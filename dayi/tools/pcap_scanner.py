@@ -5,7 +5,9 @@ import asyncio
 import importlib
 import itertools
 import logging
+import os
 import re
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass
@@ -14,7 +16,10 @@ from types import ModuleType
 from typing import Any, Callable
 
 from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
+from dayi.cancellation import WorkCancelled, check_cancelled, run_cancellable_thread
+from dayi.forensics import FileIdentity, file_identity
 from dayi.persona import log_artifact
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
 from dayi.tools._base import async_run_isolated, make_skipped_result
@@ -69,6 +74,7 @@ class PCAPExtraction:
     carved_dir: str | None
     packet_limit_reached: bool
     text_limit_reached: bool
+    carved_files: tuple[tuple[Path, FileIdentity], ...] = ()
 
 
 class PCAPSafetyError(ValueError):
@@ -186,7 +192,7 @@ def _carve_payload(
     payload: bytes,
     workspace: Path | None,
     carved_index: int,
-) -> Path | None:
+) -> tuple[Path, FileIdentity] | None:
     """Persist one recognized and bounded raw payload inside the workspace."""
     if workspace is None or not payload:
         return None
@@ -204,12 +210,14 @@ def _carve_payload(
     try:
         with destination.open("xb") as output:
             output.write(payload)
+            output.flush()
+            identity = file_identity(os.fstat(output.fileno()))
     except FileExistsError:
         return None
     except OSError:
         destination.unlink(missing_ok=True)
         raise
-    return destination
+    return destination, identity
 
 
 def _extract_pcap_sync(
@@ -218,6 +226,7 @@ def _extract_pcap_sync(
     workspace: Path | None,
     timeout: float,
     progress_callback: ProgressCallback | None,
+    cancel_event: threading.Event | None = None,
 ) -> PCAPExtraction:
     """Stream packets with PcapReader and retain only bounded cleartext."""
     deadline = time.monotonic() + max(1.0, timeout)
@@ -229,12 +238,14 @@ def _extract_pcap_sync(
     dns_queries_extracted = 0
     carved_files_count = 0
     carved_dir: str | None = None
+    carved_files: list[tuple[Path, FileIdentity]] = []
     packet_limit_reached = False
     text_limit_reached = False
 
     with dependencies.scapy.PcapReader(str(target)) as pcap_reader:
         try:
             for packet in itertools.islice(pcap_reader, MAX_PACKETS + 1):
+                check_cancelled(cancel_event)
                 if packets_scanned >= MAX_PACKETS:
                     packet_limit_reached = True
                     break
@@ -321,14 +332,15 @@ def _extract_pcap_sync(
                             carved_files_count < MAX_CARVED_FILES
                             and (raw_size is None or raw_size <= MAX_CARVED_PAYLOAD_BYTES)
                         ):
-                            carved_path = _carve_payload(
+                            carved = _carve_payload(
                                 payload,
                                 workspace,
                                 carved_files_count + 1,
                             )
-                            if carved_path is not None:
+                            if carved is not None:
+                                carved_files.append(carved)
                                 carved_files_count += 1
-                                carved_dir = str(carved_path.parent)
+                                carved_dir = str(carved[0].parent)
                         payload_text = (
                             _safe_text(payload[:MAX_PACKET_TEXT_BYTES], MAX_PACKET_TEXT_BYTES)
                             if not text_limit_reached
@@ -363,6 +375,8 @@ def _extract_pcap_sync(
 
                 if packets_scanned % PROGRESS_INTERVAL == 0:
                     _safe_callback(progress_callback, packets_scanned, None)
+        except WorkCancelled:
+            raise
         except Exception as exc:
             errors.append(f"packet stream failed: {type(exc).__name__}: {exc}")
 
@@ -376,6 +390,7 @@ def _extract_pcap_sync(
             carved_dir=carved_dir,
             packet_limit_reached=packet_limit_reached,
             text_limit_reached=text_limit_reached,
+            carved_files=tuple(carved_files),
         )
 
 
@@ -409,6 +424,8 @@ async def run_pcap_scanner(
     timeout: float = 60.0,
     progress_callback: ProgressCallback | None = None,
     artifact_callback: ArtifactCallback | None = None,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """Stream a capture and scan bounded cleartext for flags and artifacts."""
     command = ["python:scapy.PcapReader", str(target)]
@@ -442,6 +459,7 @@ async def run_pcap_scanner(
         "pcap dosyasını dinlemeye aldım..."
     )
     started = time.monotonic()
+    parent = provenance.parent(target) if provenance is not None else None
     try:
         if isinstance(dependencies.scapy, ModuleType):
             extraction = await async_run_isolated(
@@ -452,15 +470,16 @@ async def run_pcap_scanner(
                 timeout=timeout,
             )
         else:
-            extraction = await asyncio.to_thread(
-                _extract_pcap_sync,
-                target,
-                dependencies,
-                workspace,
-                timeout,
-                progress_callback,
-            )
+            extraction = await run_cancellable_thread(lambda event: _extract_pcap_sync(
+                target, dependencies, workspace, timeout, progress_callback, event,
+            ))
+    except asyncio.CancelledError:
+        if provenance is not None:
+            provenance.mark_incomplete()
+        raise
     except asyncio.TimeoutError:
+        if provenance is not None:
+            provenance.mark_incomplete()
         return ToolResult(
             tool_name=TOOL_NAME,
             command=command,
@@ -472,12 +491,21 @@ async def run_pcap_scanner(
             timed_out=True,
         )
     except Exception as exc:
+        if provenance is not None:
+            provenance.mark_incomplete()
         reason = f"PCAP parsing failed: {type(exc).__name__}: {exc}"
         logger.warning(
             f"[-] Yeğenim ağ kaydı cızırtıya boğuldu, okuyamadım: {exc}"
         )
         return make_skipped_result(TOOL_NAME, reason, command)
 
+    if provenance is not None:
+        try:
+            for path, identity in extraction.carved_files:
+                await provenance.record_file(path, "pcap_payload", parent, expected_identity=identity)
+        except asyncio.CancelledError:
+            provenance.mark_incomplete()
+            raise
     errors = list(extraction.errors)
     if extraction.packet_limit_reached:
         errors.append(f"packet limit reached ({MAX_PACKETS})")
@@ -546,6 +574,7 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
         timeout=context.timeout,
         progress_callback=context.report_progress,
         artifact_callback=context.report_artifact,
+        provenance=context.provenance,
     )
 
 
