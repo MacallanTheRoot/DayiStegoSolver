@@ -148,11 +148,15 @@ scanner dependency plan.
   tools.
 - The default tool timeout is 4 s and the outer watchdog is 30 s per scan.
   Pass `--tool-timeout`, `--watchdog` and `--repetitions` to record an explicit
-  alternative. The watchdog sends SIGINT for CLI cancellation, allows up to
-  1.5 s for cooperative cleanup and partial-report publication, then kills the
-  scanner group and allows up to another 1.5 s for reaping. Workers in separate
-  sessions depend on the CLI's own cancellation and timeout cleanup. Console
-  streams are discarded. Raw JSON is retained even when it fails evaluation.
+  alternative. The watchdog sends SIGINT for CLI cancellation and allows up
+  to 5 s for tool cleanup and partial-report publication. Workers in separate
+  sessions depend on the CLI for cleanup, including its 2 s native-tool
+  termination grace. The watchdog kills any remaining scanner-group processes
+  and allows up to 1.5 s to reap the launcher. If the CLI fails to exit
+  successfully or with its cancellation status within the cooperative window,
+  or the launcher cannot be reaped in time, the campaign aborts after saving
+  that attempt's evidence. Console streams are discarded. Raw JSON is retained
+  even when it fails evaluation.
 - A flag is scored once per fixture attempt. TP is the count in both the
   expected and observed sets, FP is the observed minus expected count, and FN
   is the expected minus observed count. With no usable report the expected

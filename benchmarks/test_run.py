@@ -4,7 +4,9 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import signal
 import sys
+import time
 
 import pytest
 
@@ -248,25 +250,95 @@ def test_runtime_and_zero_denominators() -> None:
 
 def test_watchdog_drains_process_group_and_preserves_partial_report(tmp_path: Path) -> None:
     script = """
-import pathlib, signal, sys, time
-ready = pathlib.Path(sys.argv[1])
-signal.signal(signal.SIGINT, lambda *_: (ready.write_text('partial'), sys.exit(130)))
-time.sleep(30)
+import pathlib, signal, subprocess, sys, time
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])
+pathlib.Path('child.pid').write_text(str(child.pid))
+signal.signal(signal.SIGINT, lambda *_: (pathlib.Path('partial').write_text('partial'), sys.exit(130)))
+time.sleep(15)
 """
-    partial = tmp_path / "partial"
-    outcome = run.execute_scan([sys.executable, "-c", script, str(partial)], tmp_path, 0.5)
-    assert outcome.watchdog_timeout and outcome.return_code == 130
-    assert outcome.elapsed_seconds is not None and outcome.elapsed_seconds < 5
-    assert partial.read_text() == "partial"
+    try:
+        outcome = run.execute_scan([sys.executable, "-c", script], tmp_path, 1)
+        assert outcome.watchdog_timeout and outcome.return_code == 130 and outcome.error is None
+        assert outcome.elapsed_seconds is not None and outcome.elapsed_seconds < 5
+        assert (tmp_path / "partial").read_text() == "partial"
+        assert _child_stopped(tmp_path)
+    finally:
+        _cleanup_test_child(tmp_path)
 
 
-def test_watchdog_force_kills_uncooperative_scanner(tmp_path: Path) -> None:
+def _child_stopped(directory: Path) -> bool:
+    pid = int((directory / "child.pid").read_text())
+    for _ in range(100):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except FileNotFoundError:
+            return True
+        if state == "Z":
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _cleanup_test_child(directory: Path) -> None:
+    marker = directory / "child.pid"
+    if marker.is_file() and not _child_stopped(directory):
+        try:
+            os.kill(int(marker.read_text()), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_watchdog_allows_cli_to_finish_separate_tool_cleanup(tmp_path: Path) -> None:
+    script = """
+import pathlib, signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'], start_new_session=True)
+pathlib.Path('child.pid').write_text(str(child.pid))
+def stop(*_):
+    child.terminate()
+    time.sleep(2.1)
+    child.kill()
+    child.wait()
+    pathlib.Path('partial').write_text('partial')
+    sys.exit(130)
+signal.signal(signal.SIGINT, stop)
+time.sleep(15)
+"""
+    try:
+        result = run.execute_scan([sys.executable, "-c", script], tmp_path, 1)
+        assert result.watchdog_timeout and result.return_code == 130 and result.error is None
+        assert (tmp_path / "partial").read_text() == "partial"
+        assert _child_stopped(tmp_path)
+    finally:
+        _cleanup_test_child(tmp_path)
+
+
+def test_watchdog_force_kills_uncooperative_scanner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "CANCEL_GRACE_SECONDS", 0.2, raising=False)
     result = run.execute_scan(
         [sys.executable, "-c", "import signal,time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(30)"],
         tmp_path, 0.5,
     )
     assert result.watchdog_timeout and result.return_code == -9
+    assert result.error == "cleanup_unconfirmed"
     assert result.elapsed_seconds is not None and result.elapsed_seconds < 5
+
+
+def test_unconfirmed_cleanup_stops_campaign_after_saving_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failed_cleanup(command, directory, timeout):
+        _report(directory / "report.json", [FLAG], status="cancelled")
+        return run.ProcessResult(-9, 1.0, watchdog_timeout=True, error="cleanup_unconfirmed")
+
+    monkeypatch.setattr(run, "execute_scan", failed_cleanup)
+    scanner = run.Scanner(sys.executable, tmp_path, __version__)
+    with pytest.raises(run.BenchmarkError, match="cleanup"):
+        run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}})
+    evidence, = tmp_path.glob("repeat-*/fixture-*/observation.json")
+    assert json.loads(evidence.read_text())["report"]["all_flags_found"] == [FLAG]
+    assert evidence.with_name("report.json").is_file()
 
 
 def test_actual_child_receives_only_allowlisted_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

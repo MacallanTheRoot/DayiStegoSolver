@@ -36,7 +36,9 @@ MANIFEST_SCHEMA = Path(__file__).with_name("manifest.schema.json")
 REPORT_SCHEMA = Path("dayi/schemas/report-v1.json")
 TECHNIQUES = {technique.name: technique for technique in generate.TECHNIQUES}
 SCAN_PATH = "/usr/local/bin:/usr/bin:/bin"
-SHUTDOWN_SECONDS = 1.5
+# Dayı gives native tools 2 seconds to respond to SIGTERM before escalation.
+CANCEL_GRACE_SECONDS = 5.0
+REAP_GRACE_SECONDS = 1.5
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 SOURCE_IMPORT = (
     "import sys; from pathlib import Path; root = Path(sys.argv.pop(1)); "
@@ -281,30 +283,34 @@ def _signal_group(process: subprocess.Popen[bytes], sig: int) -> None:
         pass
 
 
-def _stop_scan(process: subprocess.Popen[bytes]) -> bool:
+def _stop_scan(process: subprocess.Popen[bytes]) -> str | None:
     # Let the CLI cancel its own worker sessions and publish any partial report.
     # Observe the leader without reaping it so the process group ID stays reserved.
     if process.returncode is not None:
-        return True
-    deadline = time.monotonic() + SHUTDOWN_SECONDS
+        return None if process.returncode in (0, 130) else "cleanup_unconfirmed"
+    deadline = time.monotonic() + CANCEL_GRACE_SECONDS
     owned = True
+    cooperative = False
     try:
         _signal_group(process, signal.SIGINT)
         while (remaining := deadline - time.monotonic()) > 0:
             if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                cooperative = True
                 break
             time.sleep(min(0.025, remaining))
     except ChildProcessError:
         owned = False
-        return process.poll() is not None
+        return "cleanup_unconfirmed"
     finally:
         if owned:
             _signal_group(process, signal.SIGKILL)
     try:
-        process.wait(timeout=SHUTDOWN_SECONDS)
+        process.wait(timeout=REAP_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
-        return False
-    return True
+        return "cleanup_deadline"
+    if not cooperative or process.returncode not in (0, 130):
+        return "cleanup_unconfirmed"
+    return None
 
 
 def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> ProcessResult:
@@ -320,9 +326,8 @@ def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> Pr
     try:
         process.wait(timeout=max(0, watchdog - (time.monotonic() - started)))
     except subprocess.TimeoutExpired:
-        stopped = _stop_scan(process)
-        return ProcessResult(process.returncode, time.monotonic() - started, True,
-                             None if stopped else "cleanup_deadline")
+        cleanup_error = _stop_scan(process)
+        return ProcessResult(process.returncode, time.monotonic() - started, True, cleanup_error)
     except KeyboardInterrupt:
         _stop_scan(process)
         raise
@@ -532,6 +537,8 @@ def measure(
         for number, fixture in enumerate(fixtures, 1):
             attempt_path = directory / f"fixture-{number:02d}"
             row = _attempt(fixture, config, scanner, attempt_path, environment)
+            if row["process"]["error"] in {"cleanup_deadline", "cleanup_unconfirmed"}:
+                raise BenchmarkError("Watchdog cleanup could not be confirmed; attempt evidence retained")
             row["evidence_directory"] = attempt_path.relative_to(output).as_posix()
             attempts.append(row)
         repetitions.append({"number": index, "elapsed_seconds": time.monotonic() - repetition_start,
@@ -661,7 +668,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "generator_version": corpus.generator_version, "environment": _environment(scanner),
             "config": {**asdict(config), "threads": 1, "bf_limit": 1000, "flag_pattern": "builtin",
                        "wordlist": None, "notifications": False, "warmup_runs": 0,
-                       "watchdog_cleanup_grace_seconds": SHUTDOWN_SECONDS, "execution_path": SCAN_PATH},
+                       "watchdog_cleanup_grace_seconds": CANCEL_GRACE_SECONDS,
+                       "watchdog_reap_grace_seconds": REAP_GRACE_SECONDS, "execution_path": SCAN_PATH},
         }
         _write_json(output / "run.json", metadata)
         data = measure(corpus.fixtures, config, scanner, output, metadata["environment"])
