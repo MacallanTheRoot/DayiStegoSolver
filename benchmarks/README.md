@@ -106,7 +106,10 @@ python -m benchmarks.run --corpus "$root/corpus" --output "$root/full"
 
 Keep the results private. The output name must be fresh and outside Git
 checkouts and the corpus. Its existing parent must be owned by you, writable by
-you, and free of symlink components and group/other write access. The absolute
+you, and free of symlink components and group/other write access. Ancestors must
+be owned by root or the caller and protected from replacement by other users.
+A root-owned sticky directory such as `/tmp` can contain a private parent.
+The absolute
 output path must be free of flag-like text because tools can print input
 directories as part of their scan output. Each run
 creates a mode-0700 directory and retains the raw `report.json` and evaluated
@@ -155,7 +158,9 @@ scanner dependency plan.
   and allows up to 1.5 s to reap the launcher. If the CLI fails to exit
   successfully or with its cancellation status within the cooperative window,
   or the launcher cannot be reaped in time, the campaign aborts after saving
-  that attempt's evidence. Console streams are discarded. Raw JSON is retained
+  that attempt's evidence. An unexpected signal exit also aborts. Ctrl+C during
+  a scan records the interrupted attempt and any unconfirmed cleanup. Console
+  streams are discarded. Raw JSON is retained
   even when it fails evaluation.
 - A flag is scored once per fixture attempt. TP is the count in both the
   expected and observed sets, FP is the observed minus expected count, and FN

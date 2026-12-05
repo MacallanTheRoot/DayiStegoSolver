@@ -126,6 +126,7 @@ class ProcessResult:
     elapsed_seconds: float | None
     watchdog_timeout: bool = False
     error: str | None = None
+    interrupted: bool = False
 
 
 @dataclass(frozen=True)
@@ -157,7 +158,7 @@ def _strict_json(data: bytes) -> Any:
 
 
 @contextmanager
-def _directory(path: Path) -> Iterator[tuple[Path, int]]:
+def _directory(path: Path, *, trusted: bool = False) -> Iterator[tuple[Path, int]]:
     absolute = path.absolute()
     if ".." in absolute.parts:
         raise BenchmarkError("Directory paths cannot contain '..' components")
@@ -165,12 +166,23 @@ def _directory(path: Path) -> Iterator[tuple[Path, int]]:
     fd = os.open(absolute.anchor, flags)
     try:
         for part in absolute.parts[1:]:
+            if trusted:
+                _check_output_ancestor(fd)
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
+        if trusted:
+            _check_output_ancestor(fd)
         yield absolute, fd
     finally:
         os.close(fd)
+
+
+def _check_output_ancestor(fd: int) -> None:
+    info = os.fstat(fd)
+    # A sticky shared directory permits only trusted owners to replace the next trusted entry.
+    if info.st_uid not in (0, os.geteuid()) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
+        raise BenchmarkError("Output ancestry must be owned by root or the caller and protected from replacement")
 
 
 def _read_file(path: Path | str, maximum: int, *, dir_fd: int | None = None) -> bytes:
@@ -251,7 +263,7 @@ def _load_corpus(root: Path, fd: int) -> Corpus:
 def new_output(path: Path, corpus_root: Path) -> Path:
     if path.name in {"", ".", ".."}:
         raise BenchmarkError("Expected a fresh output directory name")
-    with _directory(path.absolute().parent) as (parent, fd):
+    with _directory(path.absolute().parent, trusted=True) as (parent, fd):
         output = parent / path.name
         # Some native tools include the absolute input directory in their output.
         if get_builtin_flag_pattern().search(str(output)):
@@ -329,9 +341,10 @@ def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> Pr
         cleanup_error = _stop_scan(process)
         return ProcessResult(process.returncode, time.monotonic() - started, True, cleanup_error)
     except KeyboardInterrupt:
-        _stop_scan(process)
-        raise
-    return ProcessResult(process.returncode, time.monotonic() - started)
+        cleanup_error = _stop_scan(process)
+        return ProcessResult(process.returncode, time.monotonic() - started, error=cleanup_error, interrupted=True)
+    error = "cleanup_unconfirmed" if process.returncode is not None and process.returncode < 0 else None
+    return ProcessResult(process.returncode, time.monotonic() - started, error=error)
 
 
 def read_report(path: Path, target: Path, fixture: Fixture, full_scan: bool) -> Observation:
@@ -384,7 +397,8 @@ def evaluate(
     process_failed = process.return_code not in (None, 0) and not process.watchdog_timeout
     valid = observation.status == "valid"
     complete = (
-        valid and process.return_code == 0 and not process.watchdog_timeout and process.error is None
+        valid and process.return_code == 0 and not process.watchdog_timeout and not process.interrupted
+        and process.error is None
         and (status == "completed" or (status == "early_stopped" and not full_scan))
         and lifecycle_consistent
         and not plugin_errors and not plugin_timeouts and not limits and capability_unavailable is None
@@ -537,8 +551,10 @@ def measure(
         for number, fixture in enumerate(fixtures, 1):
             attempt_path = directory / f"fixture-{number:02d}"
             row = _attempt(fixture, config, scanner, attempt_path, environment)
+            if row["process"]["interrupted"]:
+                raise KeyboardInterrupt(row["process"]["error"])
             if row["process"]["error"] in {"cleanup_deadline", "cleanup_unconfirmed"}:
-                raise BenchmarkError("Watchdog cleanup could not be confirmed; attempt evidence retained")
+                raise BenchmarkError("Scanner cleanup could not be confirmed; attempt evidence retained")
             row["evidence_directory"] = attempt_path.relative_to(output).as_posix()
             attempts.append(row)
         repetitions.append({"number": index, "elapsed_seconds": time.monotonic() - repetition_start,
@@ -689,8 +705,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(any(aggregate_results[key] for key in (
             "report_failures", "process_failures", "watchdog_timeouts", "launch_failures",
         )))
-    except KeyboardInterrupt:
-        print("Benchmark interrupted; evidence already written is retained.", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        detail = " Scanner cleanup could not be confirmed." if exc.args and exc.args[0] else ""
+        print(f"Benchmark interrupted; evidence already written is retained.{detail}", file=sys.stderr)
         return 130
     except (OSError, BenchmarkError, subprocess.SubprocessError, tarfile.TarError) as exc:
         print(f"Benchmark failed: {exc}", file=sys.stderr)

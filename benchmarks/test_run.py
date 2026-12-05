@@ -325,12 +325,13 @@ def test_watchdog_force_kills_uncooperative_scanner(tmp_path: Path, monkeypatch:
     assert result.elapsed_seconds is not None and result.elapsed_seconds < 5
 
 
+@pytest.mark.parametrize("watchdog", [True, False])
 def test_unconfirmed_cleanup_stops_campaign_after_saving_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, watchdog: bool,
 ) -> None:
     def failed_cleanup(command, directory, timeout):
         _report(directory / "report.json", [FLAG], status="cancelled")
-        return run.ProcessResult(-9, 1.0, watchdog_timeout=True, error="cleanup_unconfirmed")
+        return run.ProcessResult(-9, 1.0, watchdog_timeout=watchdog, error="cleanup_unconfirmed")
 
     monkeypatch.setattr(run, "execute_scan", failed_cleanup)
     scanner = run.Scanner(sys.executable, tmp_path, __version__)
@@ -339,6 +340,34 @@ def test_unconfirmed_cleanup_stops_campaign_after_saving_evidence(
     evidence, = tmp_path.glob("repeat-*/fixture-*/observation.json")
     assert json.loads(evidence.read_text())["report"]["all_flags_found"] == [FLAG]
     assert evidence.with_name("report.json").is_file()
+
+
+def test_signal_exit_before_watchdog_is_unconfirmed(tmp_path: Path) -> None:
+    command = [sys.executable, "-c", "import os,signal; os.kill(os.getpid(), signal.SIGKILL)"]
+    result = run.execute_scan(command, tmp_path, 3)
+    assert result.return_code == -signal.SIGKILL and not result.watchdog_timeout
+    assert result.error == "cleanup_unconfirmed"
+
+
+@pytest.mark.parametrize("cleanup_error", [None, "cleanup_unconfirmed"])
+def test_interrupt_records_cleanup_and_aborts_without_next_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cleanup_error: str | None,
+) -> None:
+    class InterruptedProcess:
+        returncode = 130
+
+        def wait(self, *, timeout: float) -> int:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *_args, **_kwargs: InterruptedProcess())
+    monkeypatch.setattr(run, "_stop_scan", lambda _proc: cleanup_error)
+    scanner = run.Scanner(sys.executable, tmp_path, __version__)
+    with pytest.raises(KeyboardInterrupt) as interruption:
+        run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}})
+    assert interruption.value.args == (cleanup_error,)
+    evidence, = tmp_path.glob("repeat-*/fixture-*/observation.json")
+    process = json.loads(evidence.read_text())["process"]
+    assert process["interrupted"] and process["error"] == cleanup_error
 
 
 def test_actual_child_receives_only_allowlisted_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -427,6 +456,18 @@ def test_output_path_rejects_flag_like_parent_and_name(tmp_path: Path) -> None:
         with pytest.raises(run.BenchmarkError, match="flag-like"):
             run.new_output(path, tmp_path / "corpus")
         assert not path.exists()
+
+
+def test_output_rejects_private_parent_under_replaceable_ancestor(tmp_path: Path) -> None:
+    ancestor = tmp_path / "shared"
+    ancestor.mkdir()
+    ancestor.chmod(0o777)
+    parent = ancestor / "private"
+    parent.mkdir(mode=0o700)
+    output = parent / "result"
+    with pytest.raises(run.BenchmarkError, match="ancestry"):
+        run.new_output(output, tmp_path / "corpus")
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("configuration", [
