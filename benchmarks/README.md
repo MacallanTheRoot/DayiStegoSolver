@@ -88,3 +88,142 @@ python benchmarks/generate.py --verify-native
 The opt-in check prints measured fresh and pinned hashes and requires exact marker recovery. Its equality check is on the extracted marker bytes. The fresh encrypted file hashes can differ. Steghide performs the JPEG and WAV extraction. UnZip and Python's `zipfile` both verify the encrypted ZIP. Native calls run without a shell in separate temporary directories with five-second timeouts and a per-file output limit. Extracted markers are read as data and removed with the temporary directory.
 
 This corpus supports fixture verification. Dayı detection accuracy, false-positive rate and performance require a separate benchmark run.
+
+## Measure solver behavior
+
+Run the development-only benchmark from a Git source checkout on Linux with
+Python 3.10–3.13 and the `dev` extra. Materialize the corpus with the compatible
+generation environment described above. Use the interpreter whose optional
+solver dependencies you want to measure. For example, using a full-extras
+environment and the three-run default configuration:
+
+```sh
+python -m pip install -e '.[dev,ui,ocr,qr,pdf,ole,pcap]' 'qrcode==8.2'
+root=$(mktemp -d)
+python -m benchmarks.generate --output "$root/corpus"
+python -m benchmarks.run --corpus "$root/corpus" --output "$root/full"
+```
+
+Keep the results private. The output name must be fresh and outside Git
+checkouts and the corpus. Its existing parent must be owned by you, writable by
+you, and free of symlink components and group/other write access. Ancestors must
+be owned by root or the caller and protected from replacement by other users.
+A root-owned sticky directory such as `/tmp` can contain a private parent.
+The absolute output path must be free of flag-like text because tools can print input
+directories as part of their scan output. Each run
+creates a mode-0700 directory and retains the raw `report.json` and evaluated
+`observation.json` for each attempt, plus `summary.txt` and versioned
+`results.json`. The latter is written last and marks the end of measurement.
+An interruption preserves evidence already written. Use a new directory on
+retry. This protects previous runs and trusts the caller's private directory
+and interpreter environment.
+
+The runner uses the checkout's committed `HEAD` Dayı files from a Git archive.
+It validates every report with the same archived schema bytes used for the
+recorded hash. It records the commit, archive and runner hashes, package
+and Python versions, manifest hash, execution configuration and local
+dependency inventory. Native installations also contribute the bounded
+`meta.tool_versions` observations that Dayı actually emits. Package metadata
+and executable availability describe the environment. They do not prove that
+an optional backend loaded or was used. Package metadata comes from the same
+isolated interpreter as the scan. The evaluator's validator is recorded
+separately. The corpus manifest's
+`required_tools` describes generation or independent verification, not a
+scanner dependency plan.
+
+### Scan and scoring contract
+
+- The benchmark checks the original v1 manifest, technique pairs, file sizes,
+  hashes, native pins and safe flat paths before any scan. Reads are relative
+  to the verified corpus directory descriptor. It stages only each
+  verified carrier as `sample.<ext>` in its own directory. The manifest,
+  solution files, exact flags and fixture passphrases stay with the evaluator.
+- Each attempt runs the real CLI with the built-in general flag pattern,
+  one brute-force thread, and the existing 1,000-guess cap. There is no supplied
+  wordlist or fixture hint. Full scan is the default. Use `--mode default`
+  for a separate early-stop campaign. The runner preserves emitted lifecycle
+  states and acquires all flag observations from the validated v1 JSON.
+- The subprocess gets a fresh environment with only the fixed system
+  executable path, locale/timezone and private home/config/temp paths. CTFd,
+  Discord and ambient proxy or loader settings are absent. The runner never
+  executes extracted artifacts. The CLI and its tools run as the calling
+  user. This is intended for the public synthetic fixtures and trusted local
+  tools.
+- The default tool timeout is 4 s and the outer watchdog is 30 s per scan.
+  Pass `--tool-timeout`, `--watchdog` and `--repetitions` to record an explicit
+  alternative. The watchdog sends SIGINT for CLI cancellation and allows up
+  to 5 s for tool cleanup and partial-report publication. Workers in separate
+  sessions depend on the CLI for cleanup, including its 2 s native-tool
+  termination grace. The watchdog kills any remaining scanner-group processes
+  and allows up to 1.5 s to reap the launcher. If the CLI fails to exit
+  successfully or with its cancellation status within the cooperative window,
+  or the launcher cannot be reaped in time, the campaign aborts after saving
+  that attempt's evidence. An unexpected signal exit also aborts. The runner
+  checks for Ctrl+C at intervals of at most 0.1 s while waiting for a scan.
+  It retains the attempt and reports any unconfirmed cleanup before exiting.
+  Repeated Ctrl+C during launch, cleanup or evidence publication lets these
+  operations finish.
+  Console streams are discarded. Raw JSON is retained even when it fails
+  evaluation.
+- A flag is scored once per fixture attempt. TP is the count in both the
+  expected and observed sets, FP is the observed minus expected count, and FN
+  is the expected minus observed count. With no usable report the expected
+  flags count as unrecovered and are also counted under `unobserved_expected`.
+  Partial but valid reports contribute recorded flags. A positive with any
+  expected flag missing is unrecovered. An unexpected flag precludes an exact
+  match even if the expected flag was found.
+- TN is a negative attempt with no observed flags and complete execution.
+  Complete means a valid report, clean process exit before the watchdog,
+  expected lifecycle termination (`completed` or a policy `early_stopped`
+  in default mode) with matching unrun reasons, no recorded plugin error,
+  timeout or analysis limit, and
+  no known unavailable tested capability. An observed exact flag-set match is
+  reported separately from a clean exact match, which also requires complete
+  execution. Normal plugin skips and nonzero tool return codes alone do not
+  count as errors. Recorded skip reasons and unrun registry IDs are preserved.
+- Every scheduled attempt contributes to the coverage denominator. A missing
+  Steghide executable or an explicit QR-backend skip is recorded as capability
+  unavailable. The runner still attempts the fixture and preserves any
+  observed flags. Missing, invalid or mismatched reports, process failures,
+  watchdogs and plugin outcomes remain visible as separate fields.
+- Precision is TP/(TP+FP), recall is TP/(TP+FN), and F1 is
+  2TP/(2TP+FP+FN), micro-aggregated by distinct flag observations per attempt.
+  Positive recovery uses all scheduled positive attempts; clean and
+  false-positive control rates use all scheduled negative attempts. Clean
+  exact-match and watchdog rates use all scheduled attempts. Plugin timeout
+  frequency uses attempts with recorded tool outcomes. A zero denominator is
+  JSON null. Counts are also grouped by technique, fixture and repetition.
+
+`results.json` uses `benchmark_schema_version: 1`. It includes each attempt's
+monotonic elapsed time, process outcome, report status, paths relative to the
+run directory and retained telemetry. JSON is the results contract and keeps
+nested telemetry and genuine nulls. `summary.txt` gives the readable totals.
+For flat analysis, derive a CSV from the per-attempt or aggregate fields
+without flattening the stored evidence.
+
+The runner makes at least three measured repetitions and uses no warm-up.
+It runs sequentially in manifest order. Timing includes launch through process
+exit or watchdog cleanup; launch failures have no measurement. Median is the
+ordinary midpoint median, and P95 is the nearest-rank element at
+`ceil(0.95 × n)` in the ordered measured sample. Timeouts count as measured
+times when the process launched. Per-fixture and pooled scan statistics use
+individual scan measurements. Repetition wall time also includes fixture
+staging, validation and per-attempt result writes. Benchmark wall time covers
+all repetitions, excluding preflight and final summary publication. With three
+repetitions, per-fixture P95 is the maximum and is descriptive.
+
+Compare revisions with the same manifest hash, interpreter and dependency
+profile, hardware and load, scanner mode, repetition count and budgets. Keep
+the runs on separate paths and prefer sequential campaigns. Core and
+full-extras results describe different configurations. Fresh native encryptions
+can have different bytes even if their extraction semantics match, so compare
+the same pinned fixtures.
+
+A clean result is an observation on these synthetic controls. An empty
+`analysis_limits` list means no limit event was recorded, and tool labels can
+differ from registry IDs. Partial scans can still contain flags. OCR-derived
+flags are scanner observations, and the target hash is a pre-scan identity
+observation. The private regression harness serves different case manifests
+and expectation-based regression checks. This runner compares independently
+retained labels against observed final flags from fixed, general-pattern
+scans. It neither imports private corpora nor adds candidate validation.
