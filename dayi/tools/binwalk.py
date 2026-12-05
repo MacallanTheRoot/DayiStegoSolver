@@ -258,10 +258,6 @@ async def run_binwalk(
                 )
 
             extracted_dir_str = str(extract_dir)
-            if provenance is not None and observe_outputs:
-                await run_cancellable_thread(lambda event: provenance.record_tree(
-                    tmpdir, target_copy, "binwalk_recursive_extraction", MAX_DISCOVERY_ENTRIES, event,
-                ))
             logger.debug(f"[binwalk] Çıkarım klasörü taranıyor: {extract_dir}")
 
             extracted_flags = await run_cancellable_thread(
@@ -269,6 +265,10 @@ async def run_binwalk(
                     extract_dir, flag_pattern, limits=limits, cancel_event=event
                 )
             )
+            if provenance is not None and observe_outputs:
+                await run_cancellable_thread(lambda event: provenance.record_tree(
+                    tmpdir, target_copy, "binwalk_recursive_extraction", MAX_DISCOVERY_ENTRIES, event,
+                ))
 
             if extracted_flags:
                 total_flags = sum(len(v) for v in extracted_flags.values())

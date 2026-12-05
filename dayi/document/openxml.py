@@ -992,7 +992,9 @@ def _merge_nested(
     nested: DocumentAnalysis,
     parent_member: str,
     collector: _FindingCollector,
+    errors: list[str],
 ) -> None:
+    errors.extend(f"{parent_member}: {error}" for error in nested.errors)
     for finding in nested.findings:
         collector.add(
             finding.category,
@@ -1163,7 +1165,7 @@ def _extract_artifacts(
             break
         try:
             data = package.read(member, limit=MAX_EXTRACTED_ARTIFACT_BYTES)
-        except UnsafeOpenXML as exc:
+        except (UnsafeOpenXML, zipfile.BadZipFile) as exc:
             errors.append(str(exc))
             continue
         digest = hashlib.sha256(data).hexdigest()
@@ -1178,7 +1180,7 @@ def _extract_artifacts(
         budget.bytes_written += len(data)
         try:
             path, identity = package.extract(member, root)
-        except (OSError, UnsafeOpenXML) as exc:
+        except (OSError, UnsafeOpenXML, zipfile.BadZipFile) as exc:
             errors.append(f"artifact extraction failed: {member}: {exc}")
             continue
         kind = _magic_kind(data[:MAX_STATIC_STRINGS_BYTES])
@@ -1216,7 +1218,7 @@ def _extract_artifacts(
                     path, collector.pattern, workspace=workspace,
                     depth=depth + 1, budget=budget,
                 )
-                _merge_nested(nested, member, collector)
+                _merge_nested(nested, member, collector, errors)
                 _merge_nested_artifacts(nested, member, extracted)
             else:
                 _scan_generic_embedded_zip(path, member, collector)
@@ -1226,7 +1228,7 @@ def _extract_artifacts(
                     path, collector.pattern, workspace=workspace,
                     depth=depth + 1, budget=budget,
                 )
-                _merge_nested(nested, member, collector)
+                _merge_nested(nested, member, collector, errors)
                 _merge_nested_artifacts(nested, member, extracted)
             else:
                 collector.limits.add("recursion-depth")

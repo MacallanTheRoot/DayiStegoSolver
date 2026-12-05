@@ -321,7 +321,7 @@ def analyze_rtf_document(
                                     depth=depth + 1,
                                     budget=active_budget,
                                 )
-                                _merge_nested(nested, source, collector)
+                                _merge_nested(nested, source, collector, errors)
                                 _merge_nested_artifacts(
                                     nested, source, extracted
                                 )

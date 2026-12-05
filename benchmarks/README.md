@@ -144,7 +144,9 @@ scanner dependency plan.
   for a separate early-stop campaign. The runner preserves emitted lifecycle
   states and acquires all flag observations from validated JSON. V2 artifact
   provenance and its resource-limit observations are retained separately
-  from solver correctness and execution-health classification.
+  from solver correctness and execution-health classification. The unchanged
+  end-to-end process watchdog includes provenance time. Observation work can
+  affect completion near the deadline.
 - The subprocess gets a fresh environment with only the fixed system
   executable path, locale/timezone and private home/config/temp paths. CTFd,
   Discord and ambient proxy or loader settings are absent. The runner never

@@ -509,6 +509,38 @@ class RelationshipsAndEmbeddedTests(unittest.TestCase):
 
 
 class DocumentPluginIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nested_crc_error_keeps_completed_artifacts_and_marks_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            png = b"\x89PNG\r\n\x1a\n" + b"synthetic first image"
+            inner_path = _write_docx(root / "inner.docx", members={
+                "word/media/a.png": png,
+                "word/media/b.png": b"synthetic corrupted image",
+            })
+            inner = bytearray(inner_path.read_bytes())
+            marker = b"word/media/b.png"
+            central_name = inner.rindex(marker)
+            central_header = central_name - 46
+            assert inner[central_header:central_header + 4] == b"PK\x01\x02"
+            inner[central_header + 16] ^= 1
+            target = _write_docx(root / "outer.docx", members={"word/embeddings/inner.docx": bytes(inner)})
+            workspace = root / "workspace"
+            workspace.mkdir()
+            tracker = ProvenanceRecorder(workspace, target, hash_target(target, threading.Event()))
+            with patch(
+                "dayi.tools.document_stego_scanner._run_embedded_pipeline",
+                new=AsyncMock(return_value=({}, [], [])),
+            ):
+                result = await run_document_stego(
+                    target, workspace, PATTERN, provenance=tracker.for_plugin(PLUGIN_SPECS[0].plugin_id),
+                )
+            snapshot = tracker.snapshot()
+            assert snapshot.incomplete_plugins == (PLUGIN_SPECS[0].plugin_id,)
+            assert "word/embeddings/inner.docx" in result.stderr and "CRC" in result.stderr
+            assert {item.sha256 for item in snapshot.artifacts} == {
+                hashlib.sha256(inner).hexdigest(), hashlib.sha256(png).hexdigest(),
+            }
+
     async def test_nested_materialized_document_reports_the_immediate_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
