@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from typing import Any, Iterator, Sequence
+from typing import Any, Callable, Iterator, Sequence
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
@@ -39,6 +39,7 @@ SCAN_PATH = "/usr/local/bin:/usr/bin:/bin"
 # Dayı gives native tools 2 seconds to respond to SIGTERM before escalation.
 CANCEL_GRACE_SECONDS = 5.0
 REAP_GRACE_SECONDS = 1.5
+CANCEL_POLL_SECONDS = 0.1
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 SOURCE_IMPORT = (
     "import sys; from pathlib import Path; root = Path(sys.argv.pop(1)); "
@@ -326,7 +327,26 @@ def _stop_scan(process: subprocess.Popen[bytes]) -> str | None:
     return None
 
 
-def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> ProcessResult:
+@contextmanager
+def _capture_interrupts() -> Iterator[Callable[[], bool]]:
+    interrupted = False
+
+    def handle_interrupt(_signal: int, _frame: object) -> None:
+        nonlocal interrupted
+        interrupted = True
+
+    previous = signal.signal(signal.SIGINT, handle_interrupt)
+    try:
+        yield lambda: interrupted
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def execute_scan(
+    command: Sequence[str], directory: Path, watchdog: float, interrupted: Callable[[], bool] = lambda: False,
+) -> ProcessResult:
+    if interrupted():
+        return ProcessResult(None, None, interrupted=True)
     started = time.monotonic()
     try:
         process = subprocess.Popen(
@@ -337,31 +357,25 @@ def execute_scan(command: Sequence[str], directory: Path, watchdog: float) -> Pr
     except OSError:
         return ProcessResult(None, None, error="launch_failed")
 
-    interrupted = False
-    cleaning = False
-
-    def handle_interrupt(_signal: int, _frame: object) -> None:
-        nonlocal interrupted
-        if interrupted:
-            return
-        interrupted = True
-        if not cleaning:
-            raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGINT, handle_interrupt)
-    try:
+    deadline = started + watchdog
+    timed_out = False
+    while not interrupted():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            break
         try:
-            process.wait(timeout=max(0, watchdog - (time.monotonic() - started)))
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
-            cleaning = True
-            timed_out = isinstance(exc, subprocess.TimeoutExpired)
-            interrupted = interrupted or not timed_out
-            cleanup_error = _stop_scan(process)
-            return ProcessResult(process.returncode, time.monotonic() - started, timed_out, cleanup_error, interrupted)
-    finally:
-        signal.signal(signal.SIGINT, previous)
-    error = "cleanup_unconfirmed" if process.returncode is not None and process.returncode < 0 else None
-    return ProcessResult(process.returncode, time.monotonic() - started, error=error)
+            process.wait(timeout=min(CANCEL_POLL_SECONDS, remaining))
+        except subprocess.TimeoutExpired:
+            continue
+        break
+    if process.returncode is None:
+        error = _stop_scan(process)
+    elif process.returncode < 0 or (interrupted() and process.returncode not in (0, 130)):
+        error = "cleanup_unconfirmed"
+    else:
+        error = None
+    return ProcessResult(process.returncode, time.monotonic() - started, timed_out, error, interrupted())
 
 
 def read_report(
@@ -527,7 +541,7 @@ def _capability(
 
 def _attempt(
     fixture: Fixture, config: Config, scanner: Scanner, directory: Path, environment: dict[str, Any],
-    schema: Draft202012Validator,
+    schema: Draft202012Validator, interrupted: Callable[[], bool],
 ) -> dict[str, Any]:
     directory.mkdir(mode=0o700)
     workspace = directory / "workspace"
@@ -543,7 +557,7 @@ def _attempt(
     ]
     if config.full_scan:
         command.append("--full-scan")
-    process = execute_scan(command, directory, config.watchdog_seconds)
+    process = execute_scan(command, directory, config.watchdog_seconds, interrupted)
     observation = read_report(report_path, target, fixture, config.full_scan, schema)
     try:
         unchanged = _read_file(target, generate.MAX_FILE) == fixture.content
@@ -558,6 +572,7 @@ def _attempt(
 
 def measure(
     fixtures: Sequence[Fixture], config: Config, scanner: Scanner, output: Path, environment: dict[str, Any],
+    interrupted: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
     schema = Draft202012Validator(_strict_json(scanner.report_schema))
     rows = []
@@ -569,11 +584,15 @@ def measure(
         directory.mkdir(mode=0o700)
         attempts = []
         for number, fixture in enumerate(fixtures, 1):
+            if interrupted():
+                raise KeyboardInterrupt
             attempt_path = directory / f"fixture-{number:02d}"
-            row = _attempt(fixture, config, scanner, attempt_path, environment, schema)
-            if row["process"]["interrupted"]:
-                raise KeyboardInterrupt(row["process"]["error"])
-            if row["process"]["error"] in {"cleanup_deadline", "cleanup_unconfirmed"}:
+            row = _attempt(fixture, config, scanner, attempt_path, environment, schema, interrupted)
+            cleanup_error = row["process"]["error"]
+            cleanup_uncertain = cleanup_error in {"cleanup_deadline", "cleanup_unconfirmed"}
+            if interrupted() or row["process"]["interrupted"]:
+                raise KeyboardInterrupt(cleanup_error if cleanup_uncertain else None)
+            if cleanup_uncertain:
                 raise BenchmarkError("Scanner cleanup could not be confirmed; attempt evidence retained")
             row["evidence_directory"] = attempt_path.relative_to(output).as_posix()
             attempts.append(row)
@@ -686,6 +705,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tool-timeout", type=float, default=4.0)
     parser.add_argument("--watchdog", type=float, default=30.0)
     args = parser.parse_args(argv)
+    with _capture_interrupts() as interrupted:
+        return _run_benchmark(args, interrupted)
+
+
+def _run_benchmark(args: argparse.Namespace, interrupted: Callable[[], bool]) -> int:
     try:
         if sys.platform != "linux" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
             raise BenchmarkError("The benchmark needs Linux process-group and waitid support")
@@ -709,7 +733,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                        "watchdog_reap_grace_seconds": REAP_GRACE_SECONDS, "execution_path": SCAN_PATH},
         }
         _write_json(output / "run.json", metadata)
-        data = measure(corpus.fixtures, config, scanner, output, metadata["environment"])
+        data = measure(corpus.fixtures, config, scanner, output, metadata["environment"], interrupted)
+        if interrupted():
+            raise KeyboardInterrupt
         fixtures = [
             {"id": fixture.identity, "technique": fixture.technique, "classification": fixture.classification,
              "sha256": fixture.sha256, "size": len(fixture.content), "expected_flag": fixture.expected_flag}

@@ -158,9 +158,11 @@ scanner dependency plan.
   and allows up to 1.5 s to reap the launcher. If the CLI fails to exit
   successfully or with its cancellation status within the cooperative window,
   or the launcher cannot be reaped in time, the campaign aborts after saving
-  that attempt's evidence. An unexpected signal exit also aborts. Ctrl+C during
-  a scan records the interrupted attempt and any unconfirmed cleanup.
-  Additional Ctrl+C signals received during bounded cleanup let it finish.
+  that attempt's evidence. An unexpected signal exit also aborts. The runner
+  checks for Ctrl+C at intervals of at most 0.1 s while waiting for a scan.
+  It retains the attempt and reports any unconfirmed cleanup before exiting.
+  Repeated Ctrl+C during launch, cleanup or evidence publication lets these
+  operations finish.
   Console streams are discarded. Raw JSON is retained even when it fails
   evaluation.
 - A flag is scored once per fixture attempt. TP is the count in both the

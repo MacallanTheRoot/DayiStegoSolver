@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import time
 
@@ -332,7 +333,7 @@ def test_watchdog_force_kills_uncooperative_scanner(tmp_path: Path, monkeypatch:
 def test_unconfirmed_cleanup_stops_campaign_after_saving_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, watchdog: bool,
 ) -> None:
-    def failed_cleanup(command, directory, timeout):
+    def failed_cleanup(command, directory, timeout, interrupted):
         _report(directory / "report.json", [FLAG], status="cancelled")
         return run.ProcessResult(-9, 1.0, watchdog_timeout=watchdog, error="cleanup_unconfirmed")
 
@@ -357,10 +358,11 @@ def test_interrupt_records_cleanup_and_aborts_without_next_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cleanup_error: str | None,
 ) -> None:
     class InterruptedProcess:
-        returncode = 130
+        returncode = None
 
         def wait(self, *, timeout: float) -> int:
-            raise KeyboardInterrupt
+            signal.raise_signal(signal.SIGINT)
+            raise subprocess.TimeoutExpired("scanner", timeout)
 
     monkeypatch.setattr(run.subprocess, "Popen", lambda *_args, **_kwargs: InterruptedProcess())
     def cleanup(_proc):
@@ -369,12 +371,67 @@ def test_interrupt_records_cleanup_and_aborts_without_next_attempt(
 
     monkeypatch.setattr(run, "_stop_scan", cleanup)
     scanner = run.Scanner(sys.executable, tmp_path, __version__, REPORT_SCHEMA)
-    with pytest.raises(KeyboardInterrupt) as interruption:
-        run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}})
+    with run._capture_interrupts() as interrupted, pytest.raises(KeyboardInterrupt) as interruption:
+        run.measure((_fixture(FLAG), _fixture(None)), run.Config(), scanner, tmp_path, {"external_tools": {}},
+                    interrupted)
     assert interruption.value.args == (cleanup_error,)
     evidence, = tmp_path.glob("repeat-*/fixture-*/observation.json")
     process = json.loads(evidence.read_text())["process"]
     assert process["interrupted"] and process["error"] == cleanup_error
+
+
+@pytest.mark.parametrize("stage", ["launch", "publication"])
+def test_interrupt_keeps_late_process_evidence_and_cleanup_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stage: str,
+) -> None:
+    corpus = run.Corpus(tmp_path / "corpus", "hash", "1", (_fixture(FLAG), _fixture(None)))
+    monkeypatch.setattr(run, "load_corpus", lambda _root: corpus)
+    monkeypatch.setattr(run, "_git", lambda *_args: b"revision")
+    monkeypatch.setattr(run, "_pinned_scanner", lambda source, _revision: (
+        run.Scanner(sys.executable, source, __version__, REPORT_SCHEMA), "archive-hash",
+    ))
+    monkeypatch.setattr(run, "_environment", lambda _scanner: {"external_tools": {}})
+    events = []
+
+    class Process:
+        returncode = None
+
+        def wait(self, *, timeout: float) -> int:
+            self.returncode = -signal.SIGKILL
+            return self.returncode
+
+    def launch(*_args, **_kwargs):
+        events.append("launch")
+        if stage == "launch":
+            signal.raise_signal(signal.SIGINT)
+        return Process()
+
+    def stop(_process):
+        events.append("cleanup")
+        return "cleanup_unconfirmed"
+
+    write_json = run._write_json
+
+    def publish(path, value):
+        if path.name == "observation.json":
+            events.append("publication")
+            if stage == "publication":
+                signal.raise_signal(signal.SIGINT)
+                signal.raise_signal(signal.SIGINT)
+        write_json(path, value)
+
+    monkeypatch.setattr(run.subprocess, "Popen", launch)
+    monkeypatch.setattr(run, "_stop_scan", stop)
+    monkeypatch.setattr(run, "_write_json", publish)
+    previous = signal.getsignal(signal.SIGINT)
+    output = tmp_path / "output"
+    assert run.main(["--corpus", str(corpus.root), "--output", str(output)]) == 130
+    assert signal.getsignal(signal.SIGINT) is previous
+    assert "Scanner cleanup could not be confirmed." in capsys.readouterr().err
+    assert events == (["launch", "cleanup", "publication"] if stage == "launch" else ["launch", "publication"])
+    evidence, = output.glob("repeat-*/fixture-*/observation.json")
+    assert json.loads(evidence.read_text())["process"]["error"] == "cleanup_unconfirmed"
+    assert not (output / "results.json").exists()
 
 
 def test_actual_child_receives_only_allowlisted_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -418,7 +475,7 @@ def test_two_fixture_repetitions_and_no_answer_or_ambient_configuration(
     source = run.Scanner(sys.executable, tmp_path / "source", __version__, REPORT_SCHEMA)
     visits = []
 
-    def fake(command, directory, timeout):
+    def fake(command, directory, timeout, interrupted):
         assert FLAG not in str(command) and "manifest" not in str(command)
         assert "--flag" not in command and "--full-scan" in command
         assert "--wordlist" not in command and "sample.png" in command
@@ -451,7 +508,7 @@ def test_report_validation_uses_pinned_schema_after_worktree_changes(
     worktree_schema.write_bytes(REPORT_SCHEMA)
     monkeypatch.setattr(run, "CHECKOUT", checkout)
 
-    def fake(command, directory, timeout):
+    def fake(command, directory, timeout, interrupted):
         worktree_schema.write_text("false")
         _report(directory / "report.json", [FLAG])
         return run.ProcessResult(0, 0.1)
