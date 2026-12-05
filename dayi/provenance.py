@@ -213,24 +213,27 @@ class ProvenanceRecorder:
                 if not self._reserve(plugin, initial[2]):
                     return _FileObservation("budget_exhausted")
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                with os.fdopen(os.open(name, flags, dir_fd=directory), "rb", buffering=0) as source:
-                    # Re-walk the workspace before reading. The pinned parent
-                    # may have been detached while we opened the file.
-                    if (not self._unchanged(os.fstat(source.fileno()), initial)
+                source = os.open(name, flags, dir_fd=directory)
+                try:
+                    # Sample workspace membership before and after streaming.
+                    # The pinned descriptor retains the file between checks.
+                    if (not self._unchanged(os.fstat(source), initial)
                             or not self._same_path(relative, initial)):
                         return _FileObservation("changed")
                     digest_object = hashlib.sha256()
                     remaining = initial[2]
                     while remaining:
                         check_cancelled(event)
-                        chunk = source.read(min(remaining, HASH_CHUNK_BYTES))
+                        chunk = os.read(source, min(remaining, HASH_CHUNK_BYTES))
                         if not chunk:
                             return _FileObservation("changed")
                         digest_object.update(chunk)
                         remaining -= len(chunk)
                     check_cancelled(event)
-                    if source.read(1) or not self._unchanged(os.fstat(source.fileno()), initial):
+                    if os.read(source, 1) or not self._unchanged(os.fstat(source), initial):
                         return _FileObservation("changed")
+                finally:
+                    os.close(source)
                 if not self._same_path(relative, initial):
                     return _FileObservation("changed")
                 check_cancelled(event)
@@ -261,6 +264,10 @@ class ArtifactRecorder:
     def mark_incomplete(self) -> None:
         with self._recorder._lock:
             self._recorder._incomplete.add(self.plugin_id)
+
+    def mark_observation_limit(self) -> None:
+        with self._recorder._lock:
+            self._recorder._limit(self.plugin_id, "observation_count_budget", MAX_SCAN_FILES, "files")
 
     def empty_directory(self, path: Path) -> bool:
         state = self._recorder

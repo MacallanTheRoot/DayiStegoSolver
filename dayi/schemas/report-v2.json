@@ -70,7 +70,7 @@
     },
     "producer_id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_.-]*(?![\\s\\S])"
+      "description": "The producer's registry ID. Discovery applies its own identifier rules."
     },
     "workspace_path": {
       "type": "string",

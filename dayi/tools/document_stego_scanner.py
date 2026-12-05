@@ -287,6 +287,8 @@ async def run_document_stego(
             error=True,
         )
 
+    if provenance is not None and analysis.errors:
+        provenance.mark_incomplete()
     if provenance is not None and analysis.extracted_artifacts:
         def observe_artifacts(event: threading.Event) -> None:
             for artifact in analysis.extracted_artifacts:

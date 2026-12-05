@@ -97,7 +97,10 @@ def _create_scan_workspace(parent: Path | None) -> Path:
     """Create one unique runner-owned workspace under a custom or system parent."""
     try:
         if parent is None:
-            return Path(tempfile.mkdtemp(prefix="dayi_runner_"))
+            # Resolve the trusted temporary parent once so image discovery and
+            # provenance use the same spelling without resolving artifact links.
+            system_parent = Path(tempfile.gettempdir()).resolve()
+            return Path(tempfile.mkdtemp(prefix="dayi_runner_", dir=system_parent))
         resolved_parent = _prepare_workspace_parent(parent)
         return Path(tempfile.mkdtemp(prefix="dayi_runner_", dir=resolved_parent))
     except WorkspaceConfigurationError:

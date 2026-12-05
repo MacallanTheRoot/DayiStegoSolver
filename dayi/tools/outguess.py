@@ -277,6 +277,8 @@ async def run_outguess_bruteforce(
                     cmd, BF_TOOL_NAME, timeout_per_attempt
                 )
             if timed_out or rc != 0:
+                if timed_out and provenance is not None:
+                    provenance.mark_incomplete()
                 evidence = await asyncio.to_thread(
                     validate_extracted_payload,
                     out_path,
@@ -334,6 +336,8 @@ async def run_outguess_bruteforce(
                 cmd, BF_TOOL_NAME, timeout_per_attempt
             )
             if timed_out:
+                if provenance is not None:
+                    provenance.mark_incomplete()
                 return None, "known-invalid baseline timed out", True
             if rc != 0:
                 return None, "known-invalid baseline command failed", False

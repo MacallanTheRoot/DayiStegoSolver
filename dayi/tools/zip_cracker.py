@@ -14,12 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Iterator
 
-from dayi.cancellation import WorkCancelled
+from dayi.cancellation import run_cancellable_thread
 from dayi.forensics import FileIdentity, file_identity
 from dayi.persona import log_artifact
-from dayi.provenance import ArtifactRecorder
+from dayi.provenance import ArtifactRecorder, ParentObservation
 from dayi.reporter import ToolResult
-from dayi.scanner import AnalysisLimit, scan_directory
+from dayi.scanner import MAX_SCAN_FILES, AnalysisLimit, scan_directory
 from dayi.tools._base import iter_wordlist_lines, make_skipped_result
 from dayi.tools._plugin import PluginContext, PluginPhase, ToolPlugin
 
@@ -36,6 +36,7 @@ MAX_COMPRESSION_RATIO = 2_000
 _COPY_CHUNK_SIZE = 1024 * 1024
 MAX_WORKSPACE_ENTRIES = 16_384
 MAX_PASSWORD_DEDUP_ENTRIES = 100_000
+_MaterializedMember = tuple[Path, FileIdentity | None, Path, FileIdentity]
 
 
 class UnsafeArchiveError(ValueError):
@@ -269,6 +270,7 @@ def _crack_archives_sync(
     *,
     limits: list[AnalysisLimit] | None = None,
     provenance: ArtifactRecorder | None = None,
+    materialized: list[_MaterializedMember] | None = None,
 ) -> tuple[
     list[str],
     dict[str, list[str]],
@@ -276,6 +278,7 @@ def _crack_archives_sync(
     list[Path],
     list[str],
     int,
+    bool,
 ]:
     """Perform blocking ZIP work in the worker thread used by the async API."""
     all_flags: list[str] = []
@@ -284,12 +287,21 @@ def _crack_archives_sync(
     unencrypted: list[Path] = []
     errors: list[str] = []
     protected_count = 0
+    timed_out = False
 
     for archive_index, archive_path in enumerate(_find_zip_archives(workspace), start=1):
         if cancel_event.is_set() or time.monotonic() >= deadline:
+            timed_out = not cancel_event.is_set()
             break
+        extracting = False
         try:
             with zipfile.ZipFile(archive_path) as archive:
+                archive_identity = None
+                if materialized is not None and archive.fp is not None:
+                    try:
+                        archive_identity = file_identity(os.fstat(archive.fp.fileno()))
+                    except OSError:
+                        pass
                 members = _validated_members(archive)
                 encrypted_members = [
                     member
@@ -322,18 +334,15 @@ def _crack_archives_sync(
                 ) or "archive"
                 extraction_dir = output_root / f"{archive_index:03d}_{safe_stem}"
                 on_file = None
-                if provenance is not None and archive.fp is not None:
-                    parent = provenance.parent(
-                        archive_path, cancel_event,
-                        expected_identity=file_identity(os.fstat(archive.fp.fileno())),
-                    )
-
+                if provenance is not None and materialized is not None:
                     def observe_member(path: Path, identity: FileIdentity) -> None:
-                        provenance.record(
-                            path, "zip_member", parent, cancel_event=cancel_event, expected_identity=identity,
-                        )
+                        if len(materialized) >= MAX_SCAN_FILES:
+                            provenance.mark_observation_limit()
+                            return
+                        materialized.append((archive_path, archive_identity, path, identity))
 
                     on_file = observe_member
+                extracting = True
                 _extract_safely(
                     archive,
                     members,
@@ -343,6 +352,7 @@ def _crack_archives_sync(
                     deadline,
                     on_file,
                 )
+                extracting = False
                 if encrypted_members:
                     assert password is not None
                     cracked.append((archive_path, password))
@@ -359,14 +369,19 @@ def _crack_archives_sync(
                         if flag not in all_flags:
                             all_flags.append(flag)
 
-        except (ArchiveCrackingCancelled, WorkCancelled):
-            if provenance is not None:
-                provenance.mark_incomplete()
+        except ArchiveCrackingCancelled:
+            timed_out = not cancel_event.is_set()
             break
         except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
             errors.append(f"{archive_path}: unsupported or invalid ZIP: {exc}")
         except (UnsafeArchiveError, OSError, ValueError) as exc:
             errors.append(f"{archive_path}: {exc}")
+        finally:
+            if extracting and provenance is not None:
+                provenance.mark_incomplete()
+
+    if timed_out and provenance is not None:
+        provenance.mark_incomplete()
 
     return (
         all_flags,
@@ -375,7 +390,22 @@ def _crack_archives_sync(
         unencrypted,
         errors,
         protected_count,
+        timed_out,
     )
+
+
+def _record_members(
+    provenance: ArtifactRecorder, materialized: list[_MaterializedMember], event: threading.Event,
+) -> None:
+    parents: dict[tuple[Path, FileIdentity], ParentObservation | None] = {}
+    for archive, archive_identity, path, identity in materialized:
+        parent = None
+        if archive_identity is not None:
+            key = (archive, archive_identity)
+            if key not in parents:
+                parents[key] = provenance.parent(archive, event, expected_identity=archive_identity)
+            parent = parents[key]
+        provenance.record(path, "zip_member", parent, cancel_event=event, expected_identity=identity)
 
 
 async def run_zip_cracker(
@@ -404,10 +434,13 @@ async def run_zip_cracker(
     loop = asyncio.get_running_loop()
     # Filled by the single worker thread; read only after it has finished.
     limits: list[AnalysisLimit] = []
+    materialized: list[_MaterializedMember] | None = [] if provenance is not None else None
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="dayi-zip") as executor:
         worker = loop.run_in_executor(
             executor,
-            functools.partial(_crack_archives_sync, limits=limits, provenance=provenance),
+            functools.partial(
+                _crack_archives_sync, limits=limits, provenance=provenance, materialized=materialized,
+            ),
             workspace,
             output_root,
             mini_wordlist,
@@ -425,6 +458,7 @@ async def run_zip_cracker(
                 unencrypted,
                 errors,
                 protected_count,
+                timed_out,
             ) = await asyncio.wait_for(
                 asyncio.shield(worker), timeout=max(1.0, timeout) + 1.0
             )
@@ -454,6 +488,15 @@ async def run_zip_cracker(
             await worker
             raise
     elapsed = time.monotonic() - started
+
+    # Keep provenance streaming outside the solver's ZIP extraction deadline.
+    # The worker captured actual writer identities before closing the files.
+    if provenance is not None and materialized:
+        try:
+            await run_cancellable_thread(lambda event: _record_members(provenance, materialized, event))
+        except asyncio.CancelledError:
+            provenance.mark_incomplete()
+            raise
 
     stdout_lines: list[str] = []
     for archive_path in unencrypted:
@@ -496,10 +539,11 @@ async def run_zip_cracker(
         stderr="\n".join(errors),
         flags_found=flags,
         elapsed_seconds=elapsed,
-        skipped=protected_count == 0 and not unencrypted and not errors,
+        timed_out=timed_out,
+        skipped=protected_count == 0 and not unencrypted and not errors and not timed_out,
         skip_reason=(
             "no ZIP archives requiring fallback extraction found"
-            if protected_count == 0 and not unencrypted and not errors
+            if protected_count == 0 and not unencrypted and not errors and not timed_out
             else ""
         ),
         extracted_dir=str(output_root) if cracked or unencrypted else None,

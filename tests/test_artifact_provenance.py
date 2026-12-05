@@ -13,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from dayi import provenance as provenance_module
+from dayi import provenance as provenance_module, runner
 from dayi.cancellation import WorkCancelled
+from dayi.document import DocumentAnalysis, DocumentType
 from dayi.forensics import hash_target
 from dayi.provenance import ProvenanceRecorder
 from dayi.reporter import ToolResult, write_json_report
 from dayi.runner import DayiRunner
-from dayi.tools import binwalk, outguess, zip_cracker
+from dayi.tools import binwalk, document_stego_scanner, outguess, steghide, zip_cracker
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
 
 
@@ -155,6 +156,41 @@ def test_permission_denial_keeps_an_unavailable_observation(tmp_path: Path, monk
     assert item.sha256 is None and item.size_bytes is None
 
 
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs Linux descriptor inventory")
+def test_regular_file_replaced_by_directory_does_not_leak_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provenance = recorder(tmp_path)
+    output = provenance.workspace / "payload"
+    output.touch()
+    original = provenance._reserve
+
+    def swap(plugin, size):
+        output.unlink()
+        output.mkdir()
+        return original(plugin, size)
+
+    monkeypatch.setattr(provenance, "_reserve", swap)
+    before = os.listdir("/proc/self/fd")
+    provenance.for_plugin("producer").record(output, "test")
+    item, = provenance.snapshot().artifacts
+    assert item.sha256 is None
+    assert sorted(os.listdir("/proc/self/fd")) == sorted(before)
+
+
+def test_default_workspace_uses_canonical_temp_ancestor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    monkeypatch.setattr(runner.tempfile, "gettempdir", lambda: str(alias))
+    monkeypatch.setattr(runner.tempfile, "tempdir", str(alias))
+    workspace = runner._create_scan_workspace(None)
+    assert workspace.parent == real
+
+
 @pytest.mark.parametrize("change", ["grow", "replace"])
 def test_in_flight_change_invalidates_size_and_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
     provenance = recorder(tmp_path)
@@ -265,7 +301,7 @@ def test_actual_v2_report_for_removed_payload(tmp_path: Path, full_scan: bool) -
 
     runner = DayiRunner(
         target, re.compile(r"FLAG\{[^}]+\}"), full_scan=full_scan,
-        registry=PluginRegistry((ToolPlugin("synthetic", PluginPhase.CONCURRENT, 1, extract),)),
+        registry=PluginRegistry((ToolPlugin("Vendor.Extract", PluginPhase.CONCURRENT, 1, extract),)),
     )
     report = asyncio.run(runner.run_all())
     assert report.retained_workspace is None
@@ -277,7 +313,7 @@ def test_actual_v2_report_for_removed_payload(tmp_path: Path, full_scan: bool) -
     artifact, = payload["artifact_provenance"]["artifacts"]
     assert artifact == {
         "path": "output", "sha256": digest(b"derived"), "size_bytes": 7,
-        "plugin_id": "synthetic", "method": "synthetic", "status": "observed",
+        "plugin_id": "Vendor.Extract", "method": "synthetic", "status": "observed",
         "parent": {"kind": "input", "path": None, "sha256": digest(b"input")},
     }
     for invalid_path in ("../outside", "direct/../outside", "/absolute", "C:drive", "path\\separator"):
@@ -356,3 +392,127 @@ async def test_native_payload_replacement_after_tool_completion(tmp_path: Path, 
     assert result.flags_found == ["FLAG{observed_by_tool}"]
     item, = tracker.snapshot().artifacts
     assert item.status == "changed" and item.sha256 is None and item.size_bytes is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool,timeout_stage", [
+    ("steghide", "password"), ("outguess", "baseline"), ("outguess", "password"),
+    ("steghide", None), ("outguess", None),
+])
+async def test_passphrase_timeout_and_wrong_password_have_distinct_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, timeout_stage: str | None,
+) -> None:
+    tracker = recorder(tmp_path)
+    tracker.target.write_bytes(b"\xff\xd8\xff\xe0" + b"\0" * 16)
+    module = steghide if tool == "steghide" else outguess
+
+    async def native(command, *_args, **_kwargs):
+        baseline = tool == "outguess" and Path(command[-1]).name == "known_invalid_baseline.bin"
+        stage = "baseline" if baseline else "password"
+        if stage == timeout_stage:
+            return None, "", "", 0.0, True
+        if baseline:
+            Path(command[-1]).write_bytes(b"baseline bytes")
+            return 0, "", "", 0.0, False
+        return 1, "", "", 0.0, False
+
+    monkeypatch.setattr(module, "is_tool_available", lambda _command: True)
+    monkeypatch.setattr(module, "async_run_command", native)
+    run = steghide.run_steghide_bruteforce if tool == "steghide" else outguess.run_outguess_bruteforce
+    await run(tracker.target, re.compile("FLAG"), wordlist_data=["synthetic"], provenance=tracker.for_plugin(tool))
+    assert tracker.snapshot().incomplete_plugins == ((tool,) if timeout_stage else ())
+
+
+@pytest.mark.asyncio
+async def test_document_extraction_error_marks_provenance_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker = recorder(tmp_path)
+
+    async def partial(*_args):
+        return DocumentAnalysis("DOCX", (), (), ("synthetic unreadable member",), (), 2, 12)
+
+    monkeypatch.setattr(document_stego_scanner, "detect_document_type", lambda _path: DocumentType.DOCX)
+    monkeypatch.setattr(document_stego_scanner, "_await_analysis", partial)
+    await document_stego_scanner.run_document_stego(
+        tracker.target, tracker.workspace, re.compile("FLAG"), provenance=tracker.for_plugin("document"),
+    )
+    assert tracker.snapshot().incomplete_plugins == ("document",)
+
+
+@pytest.mark.asyncio
+async def test_zip_keeps_prior_member_on_partial_extraction_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker = recorder(tmp_path)
+    archive = tracker.workspace / "nested.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("first.txt", "ordinary")
+        package.writestr("blocked/second.txt", "ordinary")
+    original = zip_cracker._safe_member_path
+    count = 0
+
+    def fail_on_extraction(name):
+        nonlocal count
+        if name == "blocked/second.txt":
+            count += 1
+            if count > 1:
+                raise OSError("synthetic extraction write failure")
+        return original(name)
+
+    monkeypatch.setattr(zip_cracker, "_safe_member_path", fail_on_extraction)
+    result = await zip_cracker.run_zip_cracker(
+        tracker.workspace, re.compile("FLAG"), [], provenance=tracker.for_plugin("zip"),
+    )
+    assert result.return_code == 1
+    artifact, = tracker.snapshot().artifacts
+    assert artifact.path.endswith("/first.txt") and artifact.sha256 == digest(b"ordinary")
+    assert tracker.snapshot().incomplete_plugins == ("zip",)
+
+
+@pytest.mark.asyncio
+async def test_zip_flag_analysis_runs_before_provenance_hashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker = recorder(tmp_path)
+    with zipfile.ZipFile(tracker.workspace / "nested.zip", "w") as package:
+        package.writestr("first.txt", "FLAG{ordinary}")
+    original = tracker._hash
+    scanned = threading.Event()
+    scan_directory = zip_cracker.scan_directory
+
+    def scan(*args, **kwargs):
+        scanned.set()
+        return scan_directory(*args, **kwargs)
+
+    def hash_file(*args, **kwargs):
+        assert scanned.is_set()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(zip_cracker, "scan_directory", scan)
+    monkeypatch.setattr(tracker, "_hash", hash_file)
+    result = await zip_cracker.run_zip_cracker(
+        tracker.workspace, re.compile(r"FLAG\{[^}]+\}"), [], provenance=tracker.for_plugin("zip"),
+    )
+    assert result.flags_found == ["FLAG{ordinary}"]
+    artifact, = tracker.snapshot().artifacts
+    assert artifact.sha256 == digest(b"FLAG{ordinary}")
+
+
+@pytest.mark.asyncio
+async def test_zip_solver_deadline_is_visible_without_waiting_for_outer_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker = recorder(tmp_path)
+    with zipfile.ZipFile(tracker.workspace / "nested.zip", "w") as package:
+        package.writestr("first.txt", "ordinary")
+
+    def deadline_expired(*_args):
+        raise zip_cracker.ArchiveCrackingCancelled
+
+    monkeypatch.setattr(zip_cracker, "_extract_safely", deadline_expired)
+    result = await zip_cracker.run_zip_cracker(
+        tracker.workspace, re.compile("FLAG"), [], provenance=tracker.for_plugin("zip"),
+    )
+    assert result.timed_out and not result.skipped
+    assert tracker.snapshot().incomplete_plugins == ("zip",)

@@ -268,6 +268,8 @@ async def run_steghide_bruteforce(
             rc, _, _, _, timed_out = await async_run_command(
                 cmd, BF_TOOL_NAME, timeout_per_attempt, stdin_data=b"\n"
             )
+        if timed_out and provenance is not None:
+            provenance.mark_incomplete()
         identity = provenance.source_identity(out_path) if provenance is not None and rc == 0 else None
         if (
             not timed_out

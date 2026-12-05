@@ -602,12 +602,15 @@ pre-scan input digest. A known source with an unavailable digest has a null
 `parent.sha256`.
 
 The observation reads only declared outputs relative to the private workspace,
-rejects links and special files, and checks identity across bounded streaming
-reads. The existing 4,096-file and 128 MiB scan budgets bound provenance
+rejects links and special files, and checks workspace membership and file
+identity before and after streaming from a pinned descriptor. The existing
+4,096-file and 128 MiB scan budgets bound provenance
 separately, with up to one growth-detection byte per file. Budget events in
 `analysis_limits` use `source: "artifact_provenance"`. An incomplete list of
 observations can still describe files that were measured before cleanup.
-Blocking filesystem calls may delay cancellation. Artifact hashes describe
+ZIP streams for provenance are read after ZIP analysis finishes. A further
+interrupt during concurrent plugin cleanup or a blocking filesystem call can
+leave the scan's provenance incomplete. Artifact hashes describe
 observed bytes, and parent links describe observed derivations. This evidence
 cannot establish immutable custody. Text previews, decoded text and final flags
 retain their existing reporting semantics.
@@ -1323,13 +1326,16 @@ adları taramalar arasında değişebilir.
 biliniyor fakat özeti doğrulanamıyorsa `parent.sha256` değeri `null` olur.
 
 Kayıt, bildirilen çıktıları özel çalışma alanına göre açar, sembolik bağları,
-çok bağlantılı dosyaları ve özel dosyaları reddeder. Parçalı okumada dosya
-kimliği denetlenir. Kaynak zinciri gözlemleri 4.096 dosya ve 128 MiB tarama
+çok bağlantılı dosyaları ve özel dosyaları reddeder. Açık dosya tanıtıcısından
+okumadan önce ve sonra çalışma alanındaki yeri ve dosya kimliği denetlenir.
+Kaynak zinciri gözlemleri 4.096 dosya ve 128 MiB tarama
 sınırlarını ayrı bir bütçe olarak kullanır. Her okumada büyümeyi saptamak
 için dosya başına bir ek bayt okunabilir. Bu olaylar `analysis_limits` içinde
 `source: "artifact_provenance"` değerini taşır. Temizlikten önce ölçülen
-dosyaların kayıtları saklanır. Engellenen dosya sistemi çağrıları iptali
-geciktirebilir. Dosya özeti gözlenen baytları, ebeveyn ilişkisi ise gözlenen
+dosyaların kayıtları saklanır. ZIP kaynak zinciri akışları ZIP analizi
+tamamlandıktan sonra okunur. Eşzamanlı eklentiler temizlenirken bir kez daha
+kesme gelirse veya dosya sistemi çağrısı engellenirse kaynak zinciri eksik
+kalabilir. Dosya özeti gözlenen baytları, ebeveyn ilişkisi ise gözlenen
 çıkarma işlemini gösterir. Bu kayıt değişmez bir delil zinciri kanıtı
 oluşturmaz. Metin önizlemeleri, çözülen metin ve bulunan flag'ler mevcut
 raporlama anlamlarını korur.
