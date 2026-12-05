@@ -12,6 +12,7 @@ import zipfile
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn
 from unittest.mock import AsyncMock, patch
 
 from dayi.doctor import (
@@ -138,8 +139,9 @@ class _SlowOCR:
         return ""
 
 
-def _slow_document_worker(*_args):
+def _slow_document_worker(*_args) -> NoReturn:
     time.sleep(5.0)
+    raise AssertionError("run must time out before the worker returns")
 
 
 def _slow_text_worker(*_args):

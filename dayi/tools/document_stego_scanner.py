@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Callable
 
-from dayi.document import DocumentFinding, DocumentType, analyze_document, detect_document_type
+from dayi.cancellation import run_cancellable_thread
+from dayi.document import DocumentAnalysis, DocumentFinding, DocumentType, analyze_document, detect_document_type
 from dayi.document.limits import DEFAULT_FINDING_LIMIT, VERBOSE_FINDING_LIMIT
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import ArtifactFinding, scan_artifacts
 from dayi.tools._base import async_run_isolated
@@ -74,7 +77,7 @@ def _document_analysis_worker(
     pattern: str,
     pattern_flags: int,
     workspace: str,
-):
+) -> DocumentAnalysis:
     """Compile runtime state inside the spawned parser process."""
     return analyze_document(
         Path(target),
@@ -89,8 +92,8 @@ async def _await_analysis(
     workspace: Path,
     timeout: float,
     *,
-    worker: Callable[..., object] = _document_analysis_worker,
-):
+    worker: Callable[..., DocumentAnalysis] = _document_analysis_worker,
+) -> DocumentAnalysis:
     """Run CPU/XML work in a killable, spawn-compatible process."""
     return await async_run_isolated(
         worker,
@@ -132,11 +135,12 @@ def _merge_artifacts(
 
 
 async def _run_embedded_pipeline(
-    analysis,
+    analysis: DocumentAnalysis,
     flag_pattern: re.Pattern,
     workspace: Path,
     timeout: float,
     document_type: DocumentType,
+    provenance: ArtifactRecorder | None = None,
 ) -> tuple[dict[str, list[str]], list[ArtifactFinding], list[str]]:
     """Apply compatible existing local scanners without recursive runners."""
     from dayi.tools.binwalk import run_binwalk
@@ -182,6 +186,7 @@ async def _run_embedded_pipeline(
                     flag_pattern,
                     per_tool,
                     workspace=workspace / "document_binwalk" / artifact.sha256[:16],
+                    provenance=provenance,
                 ),
             ))
         results = await asyncio.gather(
@@ -222,6 +227,7 @@ async def run_document_stego(
     timeout: float = 60.0,
     verbose: bool = False,
     ole_result: ToolResult | None = None,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """Analyze a detected supported document without active content."""
     started = time.monotonic()
@@ -250,6 +256,8 @@ async def run_document_stego(
             target, flag_pattern, workspace, min(30.0, max(1.0, timeout))
         )
     except asyncio.TimeoutError:
+        if provenance is not None:
+            provenance.mark_incomplete()
         return ToolResult(
             tool_name=TOOL_NAME,
             command=command,
@@ -261,7 +269,13 @@ async def run_document_stego(
             timed_out=True,
             error=True,
         )
+    except asyncio.CancelledError:
+        if provenance is not None:
+            provenance.mark_incomplete()
+        raise
     except Exception:
+        if provenance is not None:
+            provenance.mark_incomplete()
         return ToolResult(
             tool_name=TOOL_NAME,
             command=command,
@@ -272,6 +286,28 @@ async def run_document_stego(
             elapsed_seconds=time.monotonic() - started,
             error=True,
         )
+
+    if provenance is not None and analysis.extracted_artifacts:
+        def observe_artifacts(event: threading.Event) -> None:
+            for artifact in analysis.extracted_artifacts:
+                if artifact.method is None:
+                    provenance.mark_incomplete()
+                    continue
+                parent = (
+                    provenance.parent(artifact.parent_path, event, expected_identity=artifact.parent_identity)
+                    if artifact.parent_path is not None and artifact.parent_identity is not None
+                    else None
+                )
+                provenance.record(
+                    artifact.path, artifact.method, parent, cancel_event=event,
+                    expected_identity=artifact.identity, require_identity=True,
+                    expected_sha256=artifact.sha256,
+                )
+        try:
+            await run_cancellable_thread(observe_artifacts)
+        except asyncio.CancelledError:
+            provenance.mark_incomplete()
+            raise
 
     findings = list(analysis.findings)
     extracted_flags: dict[str, list[str]] = {}
@@ -301,6 +337,7 @@ async def run_document_stego(
         workspace,
         max(1.0, min(20.0, timeout - (time.monotonic() - started))),
         document_type,
+        provenance,
     )
     for label, flags in media_flags.items():
         _merge_flags(extracted_flags, label, flags, seen_flags)
@@ -375,6 +412,7 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
         timeout=context.timeout,
         verbose=context.verbose,
         ole_result=context.result("ole_scanner"),
+        provenance=context.provenance,
     )
 
 

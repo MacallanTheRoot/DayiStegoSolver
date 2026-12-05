@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -19,6 +20,7 @@ from dayi.document.limits import (
     MAX_RTF_PICTURES,
     MAX_RTF_TEXT_CHARS,
 )
+from dayi.forensics import FileIdentity, file_identity
 from dayi.document.model import DocumentAnalysis, ExtractedDocumentArtifact, safe_document_value
 from dayi.document.detect import DocumentType, detect_document_type
 from dayi.document.openxml import (
@@ -203,7 +205,11 @@ def analyze_rtf_document(
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_RTF_BYTES:
             raise UnsafeRTF("RTF file size or type limit rejected")
-        data = path.read_bytes()
+        with path.open("rb") as source:
+            parent_identity: FileIdentity | None = file_identity(os.fstat(source.fileno()))
+            data = source.read()
+            if file_identity(os.fstat(source.fileno())) != parent_identity:
+                parent_identity = None
         if not data.lstrip().lower().startswith(b"{\\rtf"):
             raise UnsafeRTF("invalid RTF signature")
         white_indexes = _white_color_indexes(data)
@@ -287,12 +293,19 @@ def analyze_rtf_document(
                         try:
                             with destination.open("xb") as output:
                                 output.write(payload)
+                                output.flush()
+                                identity = file_identity(os.fstat(output.fileno()))
                         except BaseException:
                             destination.unlink(missing_ok=True)
                             raise
                         kind = _magic_kind(payload)
                         source = f"{'pict' if is_picture else 'object'}-{suffix}"
-                        extracted.append(ExtractedDocumentArtifact(source, destination, kind, len(payload), digest, depth))
+                        extracted.append(ExtractedDocumentArtifact(
+                            source, destination, kind, len(payload), digest, depth,
+                            parent_path=path, parent_identity=parent_identity,
+                            method="rtf_picture" if is_picture else "rtf_object",
+                            identity=identity,
+                        ))
                         _scan_embedded_content(payload, source, kind, collector, str(destination))
                         nested_type = detect_document_type(destination)
                         if nested_type not in {

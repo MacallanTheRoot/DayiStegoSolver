@@ -26,6 +26,7 @@ import threading
 from pathlib import Path
 
 from dayi.cancellation import check_cancelled, run_cancellable_thread
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, scan_directory
 from dayi.tools._base import async_run_command, is_tool_available, make_skipped_result
@@ -129,6 +130,8 @@ async def run_binwalk(
     flag_pattern: re.Pattern,
     timeout: float = 120.0,
     workspace: Path | None = None,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Run binwalk with extraction mode against the target file.
@@ -167,6 +170,11 @@ async def run_binwalk(
     tmpdir.mkdir(parents=True, exist_ok=True)
 
     try:
+        observe_outputs = False
+        if provenance is not None:
+            observe_outputs = await run_cancellable_thread(lambda _event: provenance.empty_directory(tmpdir))
+            if not observe_outputs:
+                provenance.mark_incomplete()
         # Copy target into tmpdir so binwalk writes all extractions relative to it
         target_copy = tmpdir / target.name
         await run_cancellable_thread(
@@ -221,6 +229,8 @@ async def run_binwalk(
                     lambda event: _validate_extraction_budget(extract_dir, event)
                 )
             except (OSError, ValueError) as exc:
+                if provenance is not None:
+                    provenance.mark_incomplete()
                 logger.warning(
                     f"[binwalk] Çıkarım güvenlik sınırını aştı yeğenim: {exc}"
                 )
@@ -248,6 +258,10 @@ async def run_binwalk(
                 )
 
             extracted_dir_str = str(extract_dir)
+            if provenance is not None and observe_outputs:
+                await run_cancellable_thread(lambda event: provenance.record_tree(
+                    tmpdir, target_copy, "binwalk_recursive_extraction", MAX_DISCOVERY_ENTRIES, event,
+                ))
             logger.debug(f"[binwalk] Çıkarım klasörü taranıyor: {extract_dir}")
 
             extracted_flags = await run_cancellable_thread(
@@ -264,6 +278,8 @@ async def run_binwalk(
                 )
             else:
                 logger.debug("[binwalk] Çıkarılan dosyalarda flag görünmedi yeğenim.")
+        elif provenance is not None:
+            provenance.mark_incomplete()
 
         all_flags = list(dict.fromkeys(
             flags_from_output + [f for hits in extracted_flags.values() for f in hits]
@@ -284,6 +300,10 @@ async def run_binwalk(
             analysis_limits=limits,
         )
 
+    except asyncio.CancelledError:
+        if provenance is not None:
+            provenance.mark_incomplete()
+        raise
     finally:
         if owns_workspace:
             await asyncio.to_thread(shutil.rmtree, tmpdir, True)
@@ -300,6 +320,7 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
         context.flag_pattern,
         context.timeout * 2,
         workspace=context.workspace / "binwalk",
+        provenance=context.provenance,
     )
 
 

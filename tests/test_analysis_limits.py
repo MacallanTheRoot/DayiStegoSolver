@@ -530,7 +530,7 @@ class ExtractionPluginWiringTests(unittest.IsolatedAsyncioTestCase):
         )])
 
     async def test_zip_cracker_timeout_keeps_recorded_events(self) -> None:
-        def worker(*_args, limits=None):
+        def worker(*_args, limits=None, provenance=None):
             limits.append(LIMIT_EVENT)
             raise zip_cracker.ArchiveCrackingCancelled()
 

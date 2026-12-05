@@ -14,7 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Iterator
 
+from dayi.cancellation import WorkCancelled
+from dayi.forensics import FileIdentity, file_identity
 from dayi.persona import log_artifact
+from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, scan_directory
 from dayi.tools._base import iter_wordlist_lines, make_skipped_result
@@ -208,6 +211,7 @@ def _extract_safely(
     password: str | None,
     cancel_event: threading.Event,
     deadline: float,
+    on_file: Callable[[Path, FileIdentity], None] | None = None,
 ) -> None:
     """Extract validated members manually, without ZipFile.extractall()."""
     output_dir.mkdir(parents=True, exist_ok=False)
@@ -248,6 +252,9 @@ def _extract_safely(
                         or total_written > MAX_TOTAL_SIZE
                     ):
                         raise UnsafeArchiveError("ZIP extraction exceeded its byte budget")
+                if on_file is not None:
+                    target.flush()
+                    on_file(destination, file_identity(os.fstat(target.fileno())))
 
 
 def _crack_archives_sync(
@@ -261,6 +268,7 @@ def _crack_archives_sync(
     deadline: float,
     *,
     limits: list[AnalysisLimit] | None = None,
+    provenance: ArtifactRecorder | None = None,
 ) -> tuple[
     list[str],
     dict[str, list[str]],
@@ -313,6 +321,19 @@ def _crack_archives_sync(
                     for char in archive_path.stem
                 ) or "archive"
                 extraction_dir = output_root / f"{archive_index:03d}_{safe_stem}"
+                on_file = None
+                if provenance is not None and archive.fp is not None:
+                    parent = provenance.parent(
+                        archive_path, cancel_event,
+                        expected_identity=file_identity(os.fstat(archive.fp.fileno())),
+                    )
+
+                    def observe_member(path: Path, identity: FileIdentity) -> None:
+                        provenance.record(
+                            path, "zip_member", parent, cancel_event=cancel_event, expected_identity=identity,
+                        )
+
+                    on_file = observe_member
                 _extract_safely(
                     archive,
                     members,
@@ -320,6 +341,7 @@ def _crack_archives_sync(
                     password,
                     cancel_event,
                     deadline,
+                    on_file,
                 )
                 if encrypted_members:
                     assert password is not None
@@ -337,7 +359,9 @@ def _crack_archives_sync(
                         if flag not in all_flags:
                             all_flags.append(flag)
 
-        except ArchiveCrackingCancelled:
+        except (ArchiveCrackingCancelled, WorkCancelled):
+            if provenance is not None:
+                provenance.mark_incomplete()
             break
         except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
             errors.append(f"{archive_path}: unsupported or invalid ZIP: {exc}")
@@ -362,6 +386,8 @@ async def run_zip_cracker(
     bf_limit: int = 1_000,
     artifact_callback: Callable[[str], None] | None = None,
     timeout: float = 60.0,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """Recover ZIPs in retained binwalk output and scan their contents."""
     if not workspace.exists() or not workspace.is_dir():
@@ -381,7 +407,7 @@ async def run_zip_cracker(
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="dayi-zip") as executor:
         worker = loop.run_in_executor(
             executor,
-            functools.partial(_crack_archives_sync, limits=limits),
+            functools.partial(_crack_archives_sync, limits=limits, provenance=provenance),
             workspace,
             output_root,
             mini_wordlist,
@@ -403,6 +429,8 @@ async def run_zip_cracker(
                 asyncio.shield(worker), timeout=max(1.0, timeout) + 1.0
             )
         except asyncio.TimeoutError:
+            if provenance is not None:
+                provenance.mark_incomplete()
             cancel_event.set()
             try:
                 await worker
@@ -420,6 +448,8 @@ async def run_zip_cracker(
                 analysis_limits=limits,
             )
         except asyncio.CancelledError:
+            if provenance is not None:
+                provenance.mark_incomplete()
             cancel_event.set()
             await worker
             raise
@@ -493,6 +523,7 @@ async def _plugin_run(context: PluginContext) -> ToolResult:
         bf_limit=context.bf_limit,
         artifact_callback=context.report_artifact,
         timeout=context.timeout,
+        provenance=context.provenance,
     )
 
 

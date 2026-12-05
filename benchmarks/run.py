@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
@@ -34,6 +34,7 @@ from dayi.scanner import get_builtin_flag_pattern
 CHECKOUT = Path(__file__).resolve().parents[1]
 MANIFEST_SCHEMA = Path(__file__).with_name("manifest.schema.json")
 REPORT_SCHEMA = Path("dayi/schemas/report-v1.json")
+REPORT_SCHEMA_V2 = Path("dayi/schemas/report-v2.json")
 TECHNIQUES = {technique.name: technique for technique in generate.TECHNIQUES}
 SCAN_PATH = "/usr/local/bin:/usr/bin:/bin"
 # Dayı gives native tools 2 seconds to respond to SIGTERM before escalation.
@@ -120,6 +121,7 @@ class Scanner:
     source: Path
     package_version: str
     report_schema: bytes
+    report_schema_v2: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -379,7 +381,7 @@ def execute_scan(
 
 
 def read_report(
-    path: Path, target: Path, fixture: Fixture, full_scan: bool, schema: Draft202012Validator,
+    path: Path, target: Path, fixture: Fixture, full_scan: bool, schemas: Mapping[int, Draft202012Validator],
 ) -> Observation:
     try:
         raw = _read_file(path, MAX_REPORT_BYTES)
@@ -394,9 +396,10 @@ def read_report(
         return Observation("invalid_json", report_sha256=digest)
     if not isinstance(report, dict):
         return Observation("invalid_structure", report_sha256=digest)
-    if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
+    version = report.get("schema_version")
+    if type(version) is not int or version not in schemas:
         return Observation("unsupported_schema", report_sha256=digest)
-    if not schema.is_valid(report):
+    if not schemas[version].is_valid(report):
         return Observation("invalid_structure", report_sha256=digest)
     meta = report["meta"]
     if report["full_scan"] is not full_scan or meta["flag_pattern_source"] != "builtin" or meta["wordlist"] is not None:
@@ -422,6 +425,9 @@ def evaluate(
     plugin_errors = sum(tool["error"] for tool in tools) if tools is not None else None
     plugin_timeouts = sum(tool["timed_out"] for tool in tools) if tools is not None else None
     limits = report["analysis_limits"] if report else None
+    solver_limits = [
+        item for item in limits if report["schema_version"] == 1 or item["source"] != "artifact_provenance"
+    ] if limits is not None and report is not None else None
     status = report["scan_status"] if report else None
     not_run = report["plugins_not_run"] if report else None
     allowed_skips = POLICY_SKIPS | EARLY_STOP_REASONS if status == "early_stopped" and not full_scan else POLICY_SKIPS
@@ -433,7 +439,7 @@ def evaluate(
         and process.error is None
         and (status == "completed" or (status == "early_stopped" and not full_scan))
         and lifecycle_consistent
-        and not plugin_errors and not plugin_timeouts and not limits and capability_unavailable is None
+        and not plugin_errors and not plugin_timeouts and not solver_limits and capability_unavailable is None
     )
     expected = {fixture.expected_flag} if fixture.expected_flag is not None else set()
     observed = set(report["all_flags_found"]) if valid and report is not None else set()
@@ -450,6 +456,7 @@ def evaluate(
             "plugins_not_run": not_run, "analysis_limits": limits,
             "target_integrity": report["meta"].get("target_integrity"),
             "tool_versions": report["meta"].get("tool_versions"),
+            **({"artifact_provenance": report["artifact_provenance"]} if "artifact_provenance" in report else {}),
         } if report is not None else None,
         "correctness": {
             "tp": tp, "fp": fp, "fn": fn, "tn": int(not expected and not observed and complete),
@@ -459,7 +466,8 @@ def evaluate(
         },
         "health": {
             "complete": complete, "process_failed": process_failed, "plugin_errors": plugin_errors,
-            "plugin_timeouts": plugin_timeouts, "has_recorded_limits": bool(limits) if limits is not None else None,
+            "plugin_timeouts": plugin_timeouts,
+            "has_recorded_limits": bool(solver_limits) if solver_limits is not None else None,
             "capability_unavailable": capability_unavailable,
         },
     }
@@ -541,7 +549,7 @@ def _capability(
 
 def _attempt(
     fixture: Fixture, config: Config, scanner: Scanner, directory: Path, environment: dict[str, Any],
-    schema: Draft202012Validator, interrupted: Callable[[], bool],
+    schemas: Mapping[int, Draft202012Validator], interrupted: Callable[[], bool],
 ) -> dict[str, Any]:
     directory.mkdir(mode=0o700)
     workspace = directory / "workspace"
@@ -558,7 +566,7 @@ def _attempt(
     if config.full_scan:
         command.append("--full-scan")
     process = execute_scan(command, directory, config.watchdog_seconds, interrupted)
-    observation = read_report(report_path, target, fixture, config.full_scan, schema)
+    observation = read_report(report_path, target, fixture, config.full_scan, schemas)
     try:
         unchanged = _read_file(target, generate.MAX_FILE) == fixture.content
     except (OSError, BenchmarkError):
@@ -574,7 +582,9 @@ def measure(
     fixtures: Sequence[Fixture], config: Config, scanner: Scanner, output: Path, environment: dict[str, Any],
     interrupted: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    schema = Draft202012Validator(_strict_json(scanner.report_schema))
+    schemas = {1: Draft202012Validator(_strict_json(scanner.report_schema))}
+    if scanner.report_schema_v2 is not None:
+        schemas[2] = Draft202012Validator(_strict_json(scanner.report_schema_v2))
     rows = []
     repetitions = []
     start = time.monotonic()
@@ -587,7 +597,7 @@ def measure(
             if interrupted():
                 raise KeyboardInterrupt
             attempt_path = directory / f"fixture-{number:02d}"
-            row = _attempt(fixture, config, scanner, attempt_path, environment, schema, interrupted)
+            row = _attempt(fixture, config, scanner, attempt_path, environment, schemas, interrupted)
             cleanup_error = row["process"]["error"]
             cleanup_uncertain = cleanup_error in {"cleanup_deadline", "cleanup_unconfirmed"}
             if interrupted() or row["process"]["interrupted"]:
@@ -644,13 +654,18 @@ def _pinned_scanner(source: Path, revision: str) -> tuple[Scanner, str]:
     report_schema = (source / REPORT_SCHEMA).read_bytes()
     if report_schema != (CHECKOUT / REPORT_SCHEMA).read_bytes():
         raise BenchmarkError("Worktree report schema differs from the pinned scanner")
+    report_schema_v2 = None
+    if (source / REPORT_SCHEMA_V2).is_file():
+        report_schema_v2 = (source / REPORT_SCHEMA_V2).read_bytes()
+        if report_schema_v2 != (CHECKOUT / REPORT_SCHEMA_V2).read_bytes():
+            raise BenchmarkError("Worktree report v2 schema differs from the pinned scanner")
     python = str(Path(sys.executable).absolute())
     package = subprocess.run(
         [python, "-I", "-B", "-c", SOURCE_IMPORT + "print(dayi.__version__)", str(source)],
         cwd=source, env=scanner_environment(source), check=True, timeout=10,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ).stdout.decode("ascii").strip()
-    return Scanner(python, source, package, report_schema), sha256(archive).hexdigest()
+    return Scanner(python, source, package, report_schema, report_schema_v2), sha256(archive).hexdigest()
 
 
 def _environment(scanner: Scanner) -> dict[str, Any]:
@@ -732,6 +747,8 @@ def _run_benchmark(args: argparse.Namespace, interrupted: Callable[[], bool]) ->
                        "watchdog_cleanup_grace_seconds": CANCEL_GRACE_SECONDS,
                        "watchdog_reap_grace_seconds": REAP_GRACE_SECONDS, "execution_path": SCAN_PATH},
         }
+        if scanner.report_schema_v2 is not None:
+            metadata["report_schema_v2_sha256"] = sha256(scanner.report_schema_v2).hexdigest()
         _write_json(output / "run.json", metadata)
         data = measure(corpus.fixtures, config, scanner, output, metadata["environment"], interrupted)
         if interrupted():

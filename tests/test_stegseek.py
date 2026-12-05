@@ -149,7 +149,7 @@ class StegseekEligibilityTests(unittest.IsolatedAsyncioTestCase):
             with patch(
                 "dayi.tools.stegseek.is_tool_available", return_value=True
             ), patch("dayi.tools.stegseek.async_run_command", command), patch(
-                "dayi.tools.stegseek.tempfile.TemporaryDirectory",
+                "dayi.tools.stegseek.temporary_extraction",
                 temporary_directory,
             ):
                 await run_stegseek(target, FLAG_PATTERN, None)

@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import posixpath
 import re
 import urllib.parse
 import zipfile
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+
+from dayi.forensics import FileIdentity, file_identity
 from typing import Callable, Iterable
 from xml.etree import ElementTree
 
@@ -217,7 +220,7 @@ class OpenXMLPackage:
     def xml(self, name: str) -> ElementTree.Element:
         return _parse_xml(self.read(name, limit=MAX_XML_MEMBER_BYTES), name)
 
-    def extract(self, name: str, root: Path) -> Path:
+    def extract(self, name: str, root: Path) -> tuple[Path, FileIdentity]:
         if self.archive is None:
             raise RuntimeError("OpenXML package is closed")
         info = self.by_name[name]
@@ -238,13 +241,15 @@ class OpenXMLPackage:
                     if written > MAX_EXTRACTED_ARTIFACT_BYTES or written > info.file_size:
                         raise UnsafeOpenXML("artifact extraction limit exceeded")
                     target.write(chunk)
+                target.flush()
+                identity = file_identity(os.fstat(target.fileno()))
         except BaseException:
             destination.unlink(missing_ok=True)
             raise
         if written != info.file_size:
             destination.unlink(missing_ok=True)
             raise UnsafeOpenXML("artifact size mismatch")
-        return destination
+        return destination, identity
 
 
 @dataclass
@@ -1017,14 +1022,7 @@ def _merge_nested_artifacts(
         if identity in existing:
             continue
         existing.add(identity)
-        extracted.append(ExtractedDocumentArtifact(
-            source_member=f"{parent_member}>{artifact.source_member}",
-            path=artifact.path,
-            kind=artifact.kind,
-            size=artifact.size,
-            sha256=artifact.sha256,
-            depth=artifact.depth,
-        ))
+        extracted.append(replace(artifact, source_member=f"{parent_member}>{artifact.source_member}"))
 
 
 def _scan_generic_embedded_zip(
@@ -1139,6 +1137,8 @@ def _extract_artifacts(
     if not candidates:
         return [], None
     root = _prepare_extraction_root(workspace, package.path, depth, package_index)
+    source = package.archive.fp if package.archive is not None else None
+    parent_identity = file_identity(os.fstat(source.fileno())) if source is not None else None
     extracted: list[ExtractedDocumentArtifact] = []
     media_count = 0
     object_count = 0
@@ -1177,13 +1177,20 @@ def _extract_artifacts(
         budget.object_count += 1
         budget.bytes_written += len(data)
         try:
-            path = package.extract(member, root)
+            path, identity = package.extract(member, root)
         except (OSError, UnsafeOpenXML) as exc:
             errors.append(f"artifact extraction failed: {member}: {exc}")
             continue
         kind = _magic_kind(data[:MAX_STATIC_STRINGS_BYTES])
         artifact = ExtractedDocumentArtifact(
             safe_document_value(member, 1024), path, kind, len(data), digest, depth,
+            parent_path=package.path,
+            parent_identity=(
+                parent_identity
+                if source is not None and file_identity(os.fstat(source.fileno())) == parent_identity else None
+            ),
+            method="document_package_member",
+            identity=identity,
         )
         extracted.append(artifact)
         _scan_embedded_content(data, member, kind, collector, str(path))

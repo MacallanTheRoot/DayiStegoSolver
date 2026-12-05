@@ -119,8 +119,8 @@ retry. This protects previous runs and trusts the caller's private directory
 and interpreter environment.
 
 The runner uses the checkout's committed `HEAD` Dayı files from a Git archive.
-It validates every report with the same archived schema bytes used for the
-recorded hash. It records the commit, archive and runner hashes, package
+It selects the archived v1 or v2 schema by `schema_version` and validates with
+the same schema bytes used for the recorded hash. It records the commit, archive and runner hashes, package
 and Python versions, manifest hash, execution configuration and local
 dependency inventory. Native installations also contribute the bounded
 `meta.tool_versions` observations that Dayı actually emits. Package metadata
@@ -142,7 +142,9 @@ scanner dependency plan.
   one brute-force thread, and the existing 1,000-guess cap. There is no supplied
   wordlist or fixture hint. Full scan is the default. Use `--mode default`
   for a separate early-stop campaign. The runner preserves emitted lifecycle
-  states and acquires all flag observations from the validated v1 JSON.
+  states and acquires all flag observations from validated JSON. V2 artifact
+  provenance and its resource-limit observations are retained separately
+  from solver correctness and execution-health classification.
 - The subprocess gets a fresh environment with only the fixed system
   executable path, locale/timezone and private home/config/temp paths. CTFd,
   Discord and ambient proxy or loader settings are absent. The runner never

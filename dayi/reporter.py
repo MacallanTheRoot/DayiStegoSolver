@@ -38,12 +38,13 @@ from dayi.ctfshit_resolver import resolve_writeup_exporter
 from dayi.document.model import DocumentFinding
 from dayi.forensics import TargetIntegrity, ToolVersion
 from dayi.image_analysis import OCRFinding, QRFinding
+from dayi.provenance import ProvenanceObservations
 from dayi.safe_output import open_regular_file, write_output_bytes, write_output_text
 from dayi.scanner import AnalysisLimit, ArtifactFinding
 
 logger = logging.getLogger("dayi")
 
-REPORT_SCHEMA_VERSION = 1
+REPORT_SCHEMA_VERSION = 2
 
 _DAYI_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,6 +112,8 @@ class ScanReport:
     target_integrity: TargetIntegrity | None = None
     tool_versions: dict[str, ToolVersion] = field(default_factory=dict)
     full_scan: bool | None = None
+    artifact_provenance: ProvenanceObservations | None = None
+    provenance_limits: tuple[tuple[str, AnalysisLimit], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +189,7 @@ def _analysis_limits(report: ScanReport) -> list[tuple[str, AnalysisLimit]]:
             tr.analysis_limits,
             key=lambda e: (e.source, e.reason, e.action, e.unit, e.limit),
         )
-    ]
+    ] + list(report.provenance_limits)
 
 
 def _format_analysis_limit(tool: str, item: AnalysisLimit) -> str:
@@ -895,7 +898,7 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         }
 
     payload: dict[str, Any] = {
-        "schema_version": REPORT_SCHEMA_VERSION,
+        "schema_version": REPORT_SCHEMA_VERSION if report.artifact_provenance is not None else 1,
         "full_scan": report.full_scan,
         "meta": {
             "tool":         f"Dayı Stego Solver v{__version__}",
@@ -935,6 +938,8 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         ],
         "tool_results":     [_tool_to_dict(tr) for tr in report.tool_results],
     }
+    if report.artifact_provenance is not None:
+        payload["artifact_provenance"] = asdict(report.artifact_provenance)
 
     try:
         serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)

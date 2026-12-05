@@ -545,17 +545,17 @@ reason. Both fields are `null` for reports that were not produced by a scan.
 
 ### Versioned JSON reports
 
-JSON scan reports emit top-level `schema_version: 1` and `full_scan`. The
+JSON reports from a scan emit top-level `schema_version: 2` and `full_scan`. The
 mode is a snapshot from scan start. It is `true` for full scan, `false` for
 default early-stop mode, and `null` when the mode was not recorded. Existing
 JSON fields keep their meanings. Older reports without `schema_version` are
 unversioned. Consumers can select a parser by version and report unsupported
-versions explicitly. Changes to the closed v1 shape or field semantics require
-a new version.
+versions explicitly. V1 reports keep their original contract, including reports
+constructed without provenance observations.
 
-The [Draft 2020-12 schema](dayi/schemas/report-v1.json) ships in both wheel and
-source distributions. In an installation, it is available at
-`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`.
+Both Draft 2020-12 schemas ship in the wheel and source distribution. Access
+them with `importlib.resources.files("dayi").joinpath("schemas", filename)`.
+See [report v1](dayi/schemas/report-v1.json) and [report v2](dayi/schemas/report-v2.json).
 Schema validation is a development and consumer operation.
 JSON serialization finishes before atomic publication starts. A serialization
 error leaves any existing report in place.
@@ -579,6 +579,38 @@ error leaves any existing report in place.
 - Nonfinite OCR confidence and QR geometry use their existing unavailable
   representations (`null` and `[]`, respectively). Required numeric fields
   such as tool elapsed time must be finite for JSON serialization.
+
+#### Extracted artifact provenance
+
+V2 adds `artifact_provenance.artifacts` and `artifact_provenance.incomplete_plugins`.
+Each record gives a workspace-relative POSIX `path`, the producing registry
+`plugin_id`, its `method`, the observation `status`, `size_bytes` and `sha256`.
+`observed` means the full file was read and its identity checks agreed.
+Unavailable, unsafe, changed, budget-exhausted and cancelled observations
+carry null size and digest. Entries are sorted by path, producer and method,
+with remaining fields breaking ties. Distinct materializations are retained
+even when their bytes match. Extraction stages may already reuse identical
+outputs. Temporary payload names can differ between scans.
+
+For a nested example, binwalk can materialize `binwalk/_sample.extracted/carved.zip`.
+The recursive native operation documents its producing plugin and method, with
+`parent: null` when the immediate source is unknown. A subsequent ZIP-member
+record points to that archive using `parent.kind: "artifact"`, the archive's
+workspace-relative path and its independently observed digest. A direct
+derivation uses `parent.kind: "input"`, a null parent path and the available
+pre-scan input digest. A known source with an unavailable digest has a null
+`parent.sha256`.
+
+The observation reads only declared outputs relative to the private workspace,
+rejects links and special files, and checks identity across bounded streaming
+reads. The existing 4,096-file and 128 MiB scan budgets bound provenance
+separately, with up to one growth-detection byte per file. Budget events in
+`analysis_limits` use `source: "artifact_provenance"`. An incomplete list of
+observations can still describe files that were measured before cleanup.
+Blocking filesystem calls may delay cancellation. Artifact hashes describe
+observed bytes, and parent links describe observed derivations. This evidence
+cannot establish immutable custody. Text previews, decoded text and final flags
+retain their existing reporting semantics.
 
 ### Large extracted files
 
@@ -1253,21 +1285,54 @@ taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
 
 ### Sürümlü JSON raporları
 
-JSON raporları üst seviyede `schema_version: 1` ve `full_scan` alanlarını
+Tarama sonucu oluşturulan JSON raporları üst seviyede `schema_version: 2` ve `full_scan` alanlarını
 içerir. `full_scan`, tarama başındaki modu kaydeder. Tam taramada `true`,
 varsayılan erken durdurma modunda `false`, mod kaydedilmemişse `null` olur.
 Mevcut alanların anlamı korunur. `schema_version` alanı olmayan eski raporlar
-sürümsüzdür. v1 şemasının yapısı veya alan anlamları değişirse yeni sürüm
-gerekir.
+sürümsüzdür. Çıkarım kaydı olmadan elle oluşturulan raporlar dahil olmak üzere
+v1 raporları özgün sözleşmesine uygun kalır.
 
-[Draft 2020-12 şeması](dayi/schemas/report-v1.json), wheel ve kaynak
-dağıtımlarına dahildir. Kurulu pakette
-`importlib.resources.files("dayi").joinpath("schemas", "report-v1.json")`
+Draft 2020-12 [v1](dayi/schemas/report-v1.json) ve [v2](dayi/schemas/report-v2.json)
+şemaları wheel ve kaynak dağıtımlarına dahildir. Kurulu pakette
+`importlib.resources.files("dayi").joinpath("schemas", dosya_adı)`
 ile erişilebilir. Şema doğrulaması geliştirme ve raporu okuma aşamalarında
 yapılır. JSON serileştirme atomik dosya değişiminden önce tamamlanır.
 Serileştirme hatasında varsa önceki rapor yerinde kalır. Sonlu olmayan OCR
 güveni `null`, QR geometrisi ise `[]` olarak kaydedilir. Diğer zorunlu sayısal
 alanlar sonlu olmalıdır.
+
+#### Çıkarılan dosyaların kaynak zinciri
+
+V2, `artifact_provenance.artifacts` ile `artifact_provenance.incomplete_plugins`
+alanlarını ekler. Her kayıt çalışma alanına göre POSIX `path` değerini, kaydı
+üreten eklentinin `plugin_id` değerini, işlemin `method` ve `status` değerlerini,
+`size_bytes` ve `sha256` değerlerini içerir. `observed`, dosyanın tamamının
+okunduğunu ve kimlik denetimlerinin tutarlı kaldığını belirtir. Dosya
+okunamamışsa, güvenli bulunmamışsa, değişmişse, bütçe aşılmışsa veya okuma
+iptal edilmişse özet ve boyut `null` olur. Kayıtlar yol, eklenti ve yöntem
+önceliğiyle sıralanır. Ayrı çıkarımların baytları aynı olsa bile ayrı kayıt
+tutulur. Bir analiz adımı aynı çıktıyı yeniden kullanabilir ve geçici dosya
+adları taramalar arasında değişebilir.
+
+Örneğin binwalk, `binwalk/_sample.extracted/carved.zip` dosyasını çıkarabilir.
+Özyinelemeli yerel işlemde her dosyanın doğrudan kaynağı bilinmediğinde
+`parent: null` olur. Ardından çıkarılan ZIP üyesinin `parent.kind` değeri
+`"artifact"` olur ve kayıt ZIP dosyasının göreli yolu ile gözlenen SHA-256
+özetini içerir. Doğrudan girdi için `parent.kind: "input"`, ebeveyn yolu
+`null` ve tarama öncesi gözlenen girdi özeti kullanılır. Doğrudan kaynak
+biliniyor fakat özeti doğrulanamıyorsa `parent.sha256` değeri `null` olur.
+
+Kayıt, bildirilen çıktıları özel çalışma alanına göre açar, sembolik bağları,
+çok bağlantılı dosyaları ve özel dosyaları reddeder. Parçalı okumada dosya
+kimliği denetlenir. Kaynak zinciri gözlemleri 4.096 dosya ve 128 MiB tarama
+sınırlarını ayrı bir bütçe olarak kullanır. Her okumada büyümeyi saptamak
+için dosya başına bir ek bayt okunabilir. Bu olaylar `analysis_limits` içinde
+`source: "artifact_provenance"` değerini taşır. Temizlikten önce ölçülen
+dosyaların kayıtları saklanır. Engellenen dosya sistemi çağrıları iptali
+geciktirebilir. Dosya özeti gözlenen baytları, ebeveyn ilişkisi ise gözlenen
+çıkarma işlemini gösterir. Bu kayıt değişmez bir delil zinciri kanıtı
+oluşturmaz. Metin önizlemeleri, çözülen metin ve bulunan flag'ler mevcut
+raporlama anlamlarını korur.
 
 ### Büyük çıkarılmış dosyalar
 

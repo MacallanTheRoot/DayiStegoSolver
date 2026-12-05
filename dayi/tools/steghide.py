@@ -18,7 +18,6 @@ MINI-WORDLIST SUPPORT: run_steghide_bruteforce() accepts an optional
 import asyncio
 import logging
 import re
-import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -44,6 +43,7 @@ from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
 from dayi.tools._plugin import (
     PluginContext, PluginPhase, ToolPlugin, extraction_evidence_success,
 )
+from dayi.provenance import ArtifactRecorder, temporary_extraction
 
 logger = logging.getLogger("dayi")
 
@@ -63,6 +63,8 @@ async def run_steghide(
     target: Path,
     flag_pattern: re.Pattern,
     timeout: float = 30.0,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Run steghide info and attempt extraction with an empty passphrase.
@@ -123,13 +125,24 @@ async def run_steghide(
     if not timed_out:
         logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
         # Attempt actual extraction with empty passphrase
-        with tempfile.TemporaryDirectory(prefix="dayi_steghide_") as tmpdir:
-            out_path = Path(tmpdir) / "steghide_extracted.bin"
+        with temporary_extraction("dayi_steghide_", provenance) as tmpdir:
+            out_path = tmpdir / "steghide_extracted.bin"
             extract_cmd = [
                 BINARY, "extract", "-sf", str(target),
                 "-p", "", "-xf", str(out_path), "-f",
             ]
-            await async_run_command(extract_cmd, TOOL_NAME, timeout, stdin_data=b"\n")
+            extract_rc, _, _, _, extract_timed_out = await async_run_command(
+                extract_cmd, TOOL_NAME, timeout, stdin_data=b"\n",
+            )
+            if provenance is not None:
+                if extract_rc == 0 and not extract_timed_out:
+                    identity = provenance.source_identity(out_path)
+                    await provenance.record_file(
+                        out_path, "steghide_extract", provenance.parent(target),
+                        expected_identity=identity, require_identity=True,
+                    )
+                elif extract_timed_out:
+                    provenance.mark_incomplete()
             if out_path.exists():
                 hits = await asyncio.to_thread(
                     scan_file, out_path, flag_pattern, limits=limits, stream=True
@@ -165,6 +178,8 @@ async def run_steghide_bruteforce(
     max_concurrent: int = 8,
     bf_limit: int = 1000,
     progress_callback: Callable[[int, int | None], None] | None = None,
+    *,
+    provenance: ArtifactRecorder | None = None,
 ) -> ToolResult:
     """
     Brute-force steghide extraction using a wordlist source.
@@ -253,12 +268,18 @@ async def run_steghide_bruteforce(
             rc, _, _, _, timed_out = await async_run_command(
                 cmd, BF_TOOL_NAME, timeout_per_attempt, stdin_data=b"\n"
             )
+        identity = provenance.source_identity(out_path) if provenance is not None and rc == 0 else None
         if (
             not timed_out
             and rc == 0
             and out_path.is_file()
             and out_path.stat().st_size > 0
         ):
+            if provenance is not None:
+                await provenance.record_file(
+                    out_path, "steghide_extract", provenance.parent(target),
+                    expected_identity=identity, require_identity=True,
+                )
             attempt_limits: list[AnalysisLimit] = []
             hits = await asyncio.to_thread(
                 scan_file, out_path, flag_pattern, limits=attempt_limits
@@ -269,8 +290,7 @@ async def run_steghide_bruteforce(
             return True, hits, password
         return False, [], password
 
-    with tempfile.TemporaryDirectory(prefix="dayi_steghide_bf_") as tmpdir_str:
-        tmpdir = Path(tmpdir_str)
+    with temporary_extraction("dayi_steghide_bf_", provenance) as tmpdir:
         batch_size = max_concurrent * 4
         batch: list[str] = []
 
@@ -345,7 +365,9 @@ async def run_steghide_bruteforce(
 
 
 async def _plugin_run_empty(context: PluginContext) -> ToolResult:
-    return await run_steghide(context.target, context.flag_pattern, context.timeout)
+    return await run_steghide(
+        context.target, context.flag_pattern, context.timeout, provenance=context.provenance,
+    )
 
 
 async def _plugin_run_mini(context: PluginContext) -> ToolResult:
@@ -356,6 +378,7 @@ async def _plugin_run_mini(context: PluginContext) -> ToolResult:
         timeout_per_attempt=5.0,
         max_concurrent=context.bf_threads,
         progress_callback=context.report_progress,
+        provenance=context.provenance,
     )
 
 
@@ -368,6 +391,7 @@ async def _plugin_run_main(context: PluginContext) -> ToolResult:
         max_concurrent=context.bf_threads,
         bf_limit=context.bf_limit,
         progress_callback=context.report_progress,
+        provenance=context.provenance,
     )
 
 

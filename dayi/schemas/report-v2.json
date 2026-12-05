@@ -1,0 +1,459 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dayı JSON scan report v2",
+  "description": "Observations from a scan. A completed pipeline does not attest to exhaustive analysis or a solved challenge.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "full_scan", "meta", "all_flags_found", "flag_attribution",
+    "artifacts_found", "retained_workspace", "scan_status", "plugins_not_run",
+    "analysis_limits", "tool_results", "artifact_provenance"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 2},
+    "full_scan": {
+      "type": ["boolean", "null"],
+      "description": "Runner mode at scan start. True continues after finding a flag, false uses default early stopping, null means the mode was not recorded."
+    },
+    "meta": {"$ref": "#/$defs/meta"},
+    "all_flags_found": {
+      "$ref": "#/$defs/strings",
+      "description": "Flags recorded by the scan. Compare with an independent expected answer to assess success."
+    },
+    "flag_attribution": {
+      "$ref": "#/$defs/string_lists_by_label",
+      "description": "Flag keys map to ordered source labels. Labels can be tool names or specific mechanism and decoder descriptions, not necessarily plugin IDs."
+    },
+    "artifacts_found": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+    "retained_workspace": {"$ref": "#/$defs/nullable_string"},
+    "scan_status": {
+      "enum": ["completed", "early_stopped", "cancelled", "failed", null],
+      "description": "Lifecycle outcome. Null means untracked. Early-stopped, cancelled and failed scans may contain partial results."
+    },
+    "plugins_not_run": {
+      "type": ["array", "null"],
+      "items": {"$ref": "#/$defs/plugin_not_run"},
+      "description": "Registry-order plugins without recorded tool results, including started plugins whose result was not recorded. Null means untracked."
+    },
+    "analysis_limits": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/analysis_limit"},
+      "description": "Recorded analysis limits. An empty array means no events were recorded."
+    },
+    "tool_results": {"type": "array", "items": {"$ref": "#/$defs/tool_result"}},
+    "artifact_provenance": {"$ref": "#/$defs/artifact_provenance"}
+  },
+  "$defs": {
+    "artifact_provenance": {
+      "description": "Declared materialized extraction observations. An empty collection does not attest to exhaustive extraction.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifacts",
+        "incomplete_plugins"
+      ],
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact_observation"
+          }
+        },
+        "incomplete_plugins": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/producer_id"
+          }
+        }
+      }
+    },
+    "producer_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]*(?![\\s\\S])"
+    },
+    "workspace_path": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\\\u0000]+(?:/[^/\\\\\\u0000]+)*(?![\\s\\S])"
+    },
+    "artifact_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "artifact_parent": {
+      "description": "Immediate extraction input. A null digest records an unavailable input-integrity observation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "input",
+            "artifact"
+          ]
+        },
+        "path": {},
+        "sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/artifact_sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "input"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "path": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/workspace_path"
+          }
+        }
+      }
+    },
+    "artifact_observation": {
+      "description": "A producer-declared output, with a bounded integrity observation taken before workspace cleanup.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "size_bytes",
+        "plugin_id",
+        "method",
+        "status",
+        "parent"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/workspace_path"
+        },
+        "plugin_id": {
+          "$ref": "#/$defs/producer_id"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "observed",
+            "unavailable",
+            "unsafe",
+            "changed",
+            "budget_exhausted",
+            "cancelled"
+          ]
+        },
+        "sha256": {},
+        "size_bytes": {},
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/artifact_parent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "observed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sha256": {
+            "$ref": "#/$defs/artifact_sha256"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "sha256": {
+            "type": "null"
+          },
+          "size_bytes": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "nullable_string": {"type": ["string", "null"]},
+    "string_lists_by_label": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/strings"}
+    },
+    "finding_confidence": {"enum": ["confirmed", "high", "medium", "low"]},
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool", "target_file", "flag_pattern", "flag_pattern_source",
+        "wordlist", "started_at", "finished_at"
+      ],
+      "properties": {
+        "tool": {"type": "string"},
+        "target_file": {"type": "string"},
+        "flag_pattern": {"type": "string"},
+        "flag_pattern_source": {"type": "string"},
+        "wordlist": {"$ref": "#/$defs/nullable_string"},
+        "started_at": {"type": "string"},
+        "finished_at": {"type": "string"},
+        "target_integrity": {"$ref": "#/$defs/target_integrity"},
+        "tool_versions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"$ref": "#/$defs/tool_version"},
+          "description": "Optional bounded observations of the local tool installation, keyed by tool name."
+        }
+      }
+    },
+    "target_integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "scope", "sha256", "size_bytes"],
+      "properties": {
+        "status": {"enum": ["metadata_unchanged", "changed", "unverified", "not_regular", "read_error", "cancelled"]},
+        "scope": {"const": "pre_scan_path_observation"},
+        "sha256": {"type": ["string", "null"]},
+        "size_bytes": {"type": ["integer", "null"]}
+      },
+      "if": {"properties": {"status": {"const": "metadata_unchanged"}}},
+      "then": {
+        "properties": {
+          "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+          "size_bytes": {"type": "integer", "minimum": 0}
+        }
+      },
+      "else": {"properties": {"sha256": {"type": "null"}, "size_bytes": {"type": "null"}}},
+      "description": "Pre-scan streamed bytes and matching metadata checkpoints. Analyzer reads may occur independently."
+    },
+    "tool_version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "version"],
+      "properties": {
+        "status": {
+          "enum": [
+            "available", "missing", "not_probed", "untrusted_location", "unavailable",
+            "budget_exhausted", "failed", "output_limit", "timeout"
+          ]
+        },
+        "version": {"type": ["string", "null"]}
+      },
+      "if": {"properties": {"status": {"const": "available"}}},
+      "then": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[0-9]+(?:\\.[0-9]+)+(?:[A-Za-z]+[0-9]+)?(?:[-+._~][A-Za-z0-9]+)*(?![\\s\\S])"
+          }
+        }
+      },
+      "else": {"properties": {"version": {"type": "null"}}}
+    },
+    "plugin_not_run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin_id", "reason"],
+      "properties": {
+        "plugin_id": {"type": "string"},
+        "reason": {
+          "enum": [
+            "wordlist_missing", "mini_wordlist_missing", "redundant_after_success",
+            "not_started_early_stop", "not_started_user_cancel", "not_started_runner_failure",
+            "cancelled_early_stop", "cancelled_user_cancel", "interrupted_runner_failure",
+            "result_discarded"
+          ]
+        }
+      }
+    },
+    "analysis_limit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "source", "reason", "action", "limit", "unit", "observed", "count"],
+      "properties": {
+        "tool": {"type": "string"},
+        "source": {"type": "string"},
+        "reason": {"type": "string"},
+        "action": {"enum": ["skipped", "partial", "stopped"]},
+        "limit": {"type": "integer", "minimum": 0},
+        "unit": {"type": "string"},
+        "observed": {"type": ["integer", "null"], "minimum": 0},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "tool_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool", "command", "return_code", "elapsed_seconds", "timed_out", "skipped", "error",
+        "skip_reason", "extraction_succeeded", "flags_found", "extracted_dir", "extracted_flags",
+        "stream_flags", "artifacts_found", "document_findings", "ocr_findings", "qr_findings",
+        "stdout", "stderr"
+      ],
+      "properties": {
+        "tool": {"type": "string", "description": "Tool-result name, which can differ from the registry plugin ID."},
+        "command": {"$ref": "#/$defs/strings"},
+        "return_code": {"type": ["integer", "null"]},
+        "elapsed_seconds": {"type": "number", "minimum": 0},
+        "timed_out": {"type": "boolean"},
+        "skipped": {"type": "boolean"},
+        "error": {"type": "boolean"},
+        "skip_reason": {"type": "string", "description": "Free-text reason, empty if not recorded."},
+        "extraction_succeeded": {"type": "boolean"},
+        "flags_found": {"$ref": "#/$defs/strings"},
+        "extracted_dir": {"$ref": "#/$defs/nullable_string"},
+        "extracted_flags": {"$ref": "#/$defs/string_lists_by_label"},
+        "stream_flags": {"$ref": "#/$defs/string_lists_by_label"},
+        "artifacts_found": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+        "document_findings": {"type": "array", "items": {"$ref": "#/$defs/document_finding"}},
+        "ocr_findings": {"type": "array", "items": {"$ref": "#/$defs/ocr_finding"}},
+        "qr_findings": {"type": "array", "items": {"$ref": "#/$defs/qr_finding"}},
+        "stdout": {"type": "string"},
+        "stderr": {"type": "string"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "preview", "source", "decoded_preview"],
+      "properties": {
+        "type": {"type": "string"},
+        "preview": {"type": "string"},
+        "source": {"type": "string"},
+        "decoded_preview": {"$ref": "#/$defs/nullable_string"}
+      }
+    },
+    "document_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category", "mechanism", "source_member", "value", "confidence", "evidence",
+        "decoder_chain", "flags_found", "related_artifact", "preview"
+      ],
+      "properties": {
+        "category": {"type": "string"},
+        "mechanism": {"type": "string"},
+        "source_member": {"type": "string"},
+        "value": {"type": "string"},
+        "confidence": {"$ref": "#/$defs/finding_confidence"},
+        "evidence": {"$ref": "#/$defs/strings"},
+        "decoder_chain": {"$ref": "#/$defs/strings"},
+        "flags_found": {"$ref": "#/$defs/strings"},
+        "related_artifact": {"$ref": "#/$defs/nullable_string"},
+        "preview": {"type": "string"}
+      }
+    },
+    "ocr_variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rotation", "scale", "channel", "threshold", "inversion", "psm", "language"],
+      "properties": {
+        "name": {"type": "string"},
+        "rotation": {"type": "integer"},
+        "scale": {"type": "integer"},
+        "channel": {"type": "string"},
+        "threshold": {"type": ["integer", "null"]},
+        "inversion": {"type": "boolean"},
+        "psm": {"type": "integer"},
+        "language": {"type": "string"}
+      }
+    },
+    "ocr_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text", "confidence", "mean_word_confidence", "source", "variant", "bounding_boxes",
+        "flags_found", "decoder_chain", "flag_decoder_chains", "repeated_count", "evidence"
+      ],
+      "properties": {
+        "text": {"type": "string"},
+        "confidence": {"$ref": "#/$defs/finding_confidence"},
+        "mean_word_confidence": {
+          "type": ["number", "null"],
+          "description": "Mean OCR confidence when available and finite."
+        },
+        "source": {"type": "string"},
+        "variant": {"$ref": "#/$defs/ocr_variant"},
+        "bounding_boxes": {
+          "type": "array",
+          "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "integer"}}
+        },
+        "flags_found": {"$ref": "#/$defs/strings"},
+        "decoder_chain": {"$ref": "#/$defs/strings"},
+        "flag_decoder_chains": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["flag", "decoder_chain"],
+            "properties": {
+              "flag": {"type": "string"},
+              "decoder_chain": {"$ref": "#/$defs/strings"}
+            }
+          }
+        },
+        "repeated_count": {"type": "integer", "minimum": 1},
+        "evidence": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "qr_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payload_type", "payload_text", "payload_bytes_preview", "backend", "variant", "source",
+        "polygon", "flags_found", "decoder_chain", "recursive_artifact", "confidence"
+      ],
+      "properties": {
+        "payload_type": {"type": "string"},
+        "payload_text": {"$ref": "#/$defs/nullable_string"},
+        "payload_bytes_preview": {"$ref": "#/$defs/nullable_string"},
+        "backend": {"type": "string"},
+        "variant": {"type": "string"},
+        "source": {"type": "string"},
+        "polygon": {
+          "type": "array",
+          "description": "QR geometry. An empty array indicates unavailable geometry, including nonfinite coordinates.",
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+        },
+        "flags_found": {"$ref": "#/$defs/strings"},
+        "decoder_chain": {"$ref": "#/$defs/strings"},
+        "recursive_artifact": {"$ref": "#/$defs/nullable_string"},
+        "confidence": {"$ref": "#/$defs/finding_confidence"}
+      }
+    }
+  }
+}
