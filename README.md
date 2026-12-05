@@ -608,8 +608,8 @@ identity before and after streaming from a pinned descriptor. The existing
 separately, with up to one growth-detection byte per file. Budget events in
 `analysis_limits` use `source: "artifact_provenance"`. An incomplete list of
 observations can still describe files that were measured before cleanup.
-ZIP and document artifacts are hashed after their analyzers finish, including
-binwalk outputs produced during embedded document analysis. Cancellation
+ZIP, document and QR artifacts are hashed after their analyzers finish,
+including binwalk outputs produced during embedded document analysis. Cancellation
 before those observations leaves the producer's provenance incomplete. A
 further interrupt during concurrent plugin cleanup or a blocking filesystem
 call can also leave the scan's provenance incomplete. Artifact hashes describe
@@ -1334,7 +1334,7 @@ Kaynak zinciri gözlemleri 4.096 dosya ve 128 MiB tarama
 sınırlarını ayrı bir bütçe olarak kullanır. Her okumada büyümeyi saptamak
 için dosya başına bir ek bayt okunabilir. Bu olaylar `analysis_limits` içinde
 `source: "artifact_provenance"` değerini taşır. Temizlikten önce ölçülen
-dosyaların kayıtları saklanır. ZIP ve belge çıktılarının özetleri analizleri
+dosyaların kayıtları saklanır. ZIP, belge ve QR çıktılarının özetleri analizleri
 tamamlandıktan sonra hesaplanır. Belge içi analizde binwalk tarafından üretilen
 çıktılar da bu kapsamdadır. Bu gözlemlerden önce iptal gelirse eklentinin
 kaynak zinciri eksik kalır. Eşzamanlı eklentiler temizlenirken bir kez daha

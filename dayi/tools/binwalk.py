@@ -149,8 +149,8 @@ async def run_binwalk(
         flag_pattern: Compiled regex pattern to search for flags.
         timeout:      Subprocess timeout in seconds.
         workspace:    Optional caller-owned extraction directory.
-        deferred_observations: Optional callbacks for a caller that retains the
-            workspace and records provenance after its analyzers finish.
+        deferred_observations: Optional callbacks for a caller that retains an
+            invocation-specific workspace and records provenance after analysis.
 
     Returns:
         Populated ToolResult with extracted_dir (path before cleanup) and

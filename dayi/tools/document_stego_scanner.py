@@ -156,6 +156,7 @@ async def _run_embedded_pipeline(
     seen_flags: set[str] = set()
     deadline = time.monotonic() + max(1.0, timeout)
     binwalk_count = 0
+    binwalk_workspaces: set[str] = set()
     family = {
         DocumentType.XLSX: "xlsx", DocumentType.XLSM: "xlsx",
         DocumentType.PPTX: "pptx", DocumentType.PPTM: "pptx",
@@ -180,13 +181,17 @@ async def _run_embedded_pipeline(
             ])
         if artifact.kind in {"ZIP", "PDF", "OLE"} and binwalk_count < MAX_BINWALK_OBJECTS:
             binwalk_count += 1
+            binwalk_workspace = artifact.sha256[:16]
+            if binwalk_workspace in binwalk_workspaces:
+                binwalk_workspace = f"{binwalk_workspace}-{binwalk_count}"
+            binwalk_workspaces.add(binwalk_workspace)
             operations.append((
                 "binwalk",
                 run_binwalk(
                     artifact.path,
                     flag_pattern,
                     per_tool,
-                    workspace=workspace / "document_binwalk" / artifact.sha256[:16],
+                    workspace=workspace / "document_binwalk" / binwalk_workspace,
                     provenance=provenance,
                     deferred_observations=deferred_observations,
                 ),

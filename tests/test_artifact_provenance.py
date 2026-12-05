@@ -1,6 +1,7 @@
 """Exercise materialized provenance with harmless local files."""
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import zipfile
 from importlib import import_module
 from importlib.resources import files
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,10 +20,11 @@ from dayi.cancellation import WorkCancelled
 from dayi.document import DocumentAnalysis, DocumentType
 from dayi.document.model import ExtractedDocumentArtifact
 from dayi.forensics import file_identity, hash_target
+from dayi.image_analysis import ImageSource
 from dayi.provenance import ProvenanceRecorder
 from dayi.reporter import ToolResult, write_json_report
 from dayi.runner import DayiRunner
-from dayi.tools import binwalk, document_stego_scanner, outguess, steghide, zip_cracker
+from dayi.tools import binwalk, document_stego_scanner, outguess, qr_scanner, steghide, zip_cracker
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
 
 
@@ -390,16 +393,18 @@ async def test_binwalk_discovery_limit_marks_provenance_incomplete(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["complete", "changed", "cancelled"])
+@pytest.mark.parametrize("outcome", ["complete", "changed", "cancelled", "same_digest"])
 async def test_document_analyzes_embedded_files_before_provenance_hashing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str,
 ) -> None:
     from dayi.tools import exiftool, strings
 
     tracker = recorder(tmp_path)
-    first, second = (tracker.workspace / name for name in ("first.zip", "second.bin"))
+    same_digest = outcome == "same_digest"
+    first = tracker.workspace / "first.zip"
+    second = tracker.workspace / ("second.zip" if same_digest else "second.bin")
     first.write_bytes(b"synthetic archive")
-    second.write_bytes(b"synthetic second member")
+    second.write_bytes(first.read_bytes() if same_digest else b"synthetic second member")
     hashes = {path: digest(path.read_bytes()) for path in (first, second)}
     members = tuple(
         ExtractedDocumentArtifact(
@@ -408,7 +413,7 @@ async def test_document_analyzes_embedded_files_before_provenance_hashing(
             parent_path=tracker.target, parent_identity=file_identity(tracker.target.stat()),
             identity=file_identity(path.stat()),
         )
-        for path, kind in ((first, "ZIP"), (second, "BIN"))
+        for path, kind in ((first, "ZIP"), (second, "ZIP" if same_digest else "BIN"))
     )
     analyzers_done = threading.Event()
     child_bytes = b"FLAG{embedded_binwalk}"
@@ -419,7 +424,7 @@ async def test_document_analyzes_embedded_files_before_provenance_hashing(
 
     async def native(command, *_args, **_kwargs):
         workspace = Path(command[command.index("-C") + 1])
-        output = workspace / "_first.zip.extracted"
+        output = workspace / f"_{Path(command[-1]).name}.extracted"
         output.mkdir()
         (output / "native-child").write_bytes(child_bytes)
         return 0, "", "", 0.0, False
@@ -460,19 +465,71 @@ async def test_document_analyzes_embedded_files_before_provenance_hashing(
     result = await task
     observed_flags = {flag for flags in result.extracted_flags.values() for flag in flags}
     assert observed_flags == {"FLAG{embedded_binwalk}", "FLAG{later_analyzer}"}
-    recorded = {Path(item.path).name: item for item in tracker.snapshot().artifacts}
+    observations = tracker.snapshot().artifacts
+    native_observations = [item for item in observations if item.method == "binwalk_recursive_extraction"]
+    assert len(native_observations) == (2 if same_digest else 1)
+    assert len({Path(item.path).parent.parent for item in native_observations}) == len(native_observations)
+    assert all(Path(item.path).name == "native-child" for item in native_observations)
+    recorded = {Path(item.path).name: item for item in observations}
     assert recorded["first.zip"].sha256 == hashes[first]
     first_parent = recorded["first.zip"].parent
     assert first_parent is not None and first_parent.sha256 == digest(tracker.target.read_bytes())
     assert recorded["native-child"].sha256 == digest(child_bytes)
     assert recorded["native-child"].parent is None
     if outcome == "changed":
-        assert recorded["second.bin"].status == "changed"
-        assert recorded["second.bin"].sha256 is None
+        assert recorded[second.name].status == "changed"
+        assert recorded[second.name].sha256 is None
     else:
-        assert recorded["second.bin"].sha256 == hashes[second]
+        assert recorded[second.name].sha256 == hashes[second]
     # Recursive binwalk cannot establish the immediate parent of its child.
     assert tracker.snapshot().incomplete_plugins == ("document",)
+
+
+@pytest.mark.asyncio
+async def test_qr_provenance_does_not_spend_the_recursive_analysis_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dayi.tools import exiftool, lsb, zsteg
+
+    tracker = recorder(tmp_path)
+    source_bytes = tracker.target.read_bytes()
+    nested = b"\x89PNG\r\n\x1a\nsynthetic image"
+    payload = b"data:image/png;base64," + base64.b64encode(nested)
+    source = ImageSource(tracker.target, "target", "PNG", len(source_bytes), digest(source_bytes))
+    clock = SimpleNamespace(seconds=0.0)
+    original_hash = tracker._hash
+
+    def spend_time(*args, **kwargs):
+        clock.seconds += 2.0
+        return original_hash(*args, **kwargs)
+
+    async def inspect(_path):
+        pass
+
+    async def decode(path, *_args, **_kwargs):
+        output = payload if path == tracker.target else b"FLAG{recursive_qr}"
+        return [("original", qr_scanner._DecodedSymbol(output))]
+
+    async def follow_up(*_args):
+        return ToolResult("test", [], 0, "", "", ["FLAG{follow_up}"], 0.0)
+
+    monkeypatch.setattr(qr_scanner, "time", SimpleNamespace(monotonic=lambda: clock.seconds))
+    monkeypatch.setattr(qr_scanner, "discover_images", lambda *_args, **_kwargs: (source,))
+    monkeypatch.setattr(qr_scanner, "_inspect_dimensions", inspect)
+    monkeypatch.setattr(qr_scanner, "_decode_native_isolated", decode)
+    monkeypatch.setattr(exiftool, "run_exiftool", follow_up)
+    monkeypatch.setattr(lsb, "run_lsb", follow_up)
+    monkeypatch.setattr(zsteg, "run_zsteg", follow_up)
+    monkeypatch.setattr(tracker, "_hash", spend_time)
+    result = await qr_scanner.run_qr_scanner(
+        tracker.target, tracker.workspace, re.compile(r"FLAG\{[^}]+\}"), timeout=1.0,
+        backend=qr_scanner.QRBackend("opencv", None), provenance=tracker.for_plugin("qr_scanner"),
+    )
+    assert result.flags_found == ["FLAG{recursive_qr}", "FLAG{follow_up}"]
+    assert result.elapsed_seconds >= 2.0 and not result.timed_out
+    artifact, = tracker.snapshot().artifacts
+    assert artifact.sha256 == digest(nested) and artifact.size_bytes == len(nested)
+    assert artifact.parent is not None and artifact.parent.sha256 == digest(source_bytes)
 
 
 @pytest.mark.asyncio

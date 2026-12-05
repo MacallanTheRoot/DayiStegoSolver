@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 import zlib
 from dataclasses import dataclass
@@ -680,6 +681,7 @@ async def run_qr_scanner(
     recursive_bytes = 0
     recursive_count = 0
     recursive_paths: list[Path] = []
+    pending_provenance: list[tuple[Path, FileIdentity | None, Path, FileIdentity, str]] = []
     timed_out = False
 
     while queue and time.monotonic() < deadline:
@@ -763,15 +765,7 @@ async def run_qr_scanner(
                     if materialized is not None:
                         persisted, identity = materialized
                         if provenance is not None and identity is not None:
-                            def observe_image(event):
-                                parent = provenance.parent(
-                                    path, event, expected_identity=source_identity,
-                                ) if source_identity is not None else None
-                                provenance.record(
-                                    persisted, "qr_decoded_image", parent, cancel_event=event,
-                                    expected_identity=identity, expected_sha256=digest,
-                                )
-                            await run_cancellable_thread(observe_image)
+                            pending_provenance.append((path, source_identity, persisted, identity, digest))
                         seen_images.add(digest)
                         recursive_count += 1
                         recursive_bytes += len(image_data)
@@ -835,6 +829,26 @@ async def run_qr_scanner(
                 artifacts.extend(result.artifacts_found)
 
     stderr = "QR plugin time budget exhausted" if timed_out or time.monotonic() >= deadline else ""
+    if provenance is not None and pending_provenance:
+        # Preserve the declared QR solver deadline. The existing recursion cap
+        # bounds this list, which is read in production order while files remain.
+        def observe_images(event: threading.Event) -> None:
+            for source_path, source_identity, produced_path, identity, digest in pending_provenance:
+                parent = (
+                    provenance.parent(source_path, event, expected_identity=source_identity)
+                    if source_identity is not None else None
+                )
+                provenance.record(
+                    produced_path, "qr_decoded_image", parent, cancel_event=event,
+                    expected_identity=identity, expected_sha256=digest,
+                )
+
+        try:
+            await run_cancellable_thread(observe_images)
+        except asyncio.CancelledError:
+            provenance.mark_incomplete()
+            raise
+
     lines = [
         f"QR backend: {selected.name}",
         "QR payloads are passive; URLs and command-like content are never opened or executed.",
