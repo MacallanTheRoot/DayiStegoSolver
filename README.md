@@ -465,7 +465,7 @@ still queued or in flight after that is dropped, and the log says how many.
 
 ### Early stop and full scan
 
-By default the scan stops after the first confirmed flag: still-running
+By default the scan stops after a plugin reports the first flag. Still-running
 concurrent plugins are cancelled and later archive, mini-wordlist and
 main-wordlist phases are not started. This keeps the common single-flag case
 fast.
@@ -513,7 +513,7 @@ not run.
 | Value | Meaning |
 |---|---|
 | `completed` | The pipeline reached its normal end. It does not mean every tool succeeded; a flag may or may not have been found. |
-| `early_stopped` | A confirmed flag stopped the scan and at least one plugin that would otherwise have been evaluated did not run or had its result discarded. |
+| `early_stopped` | A reported flag stopped the scan and at least one plugin that would otherwise have been evaluated did not run or had its result discarded. |
 | `cancelled` | The scan task was cancelled, normally by the user pressing Ctrl+C. Results may be partial; `plugins_not_run` shows what did not run. |
 | `failed` | The runner stopped on a fatal error. Results may be partial. |
 
@@ -534,7 +534,7 @@ the tool name in `tool_results`. Reasons:
 | `wordlist_missing` | The plugin requires `--wordlist` and none was given. |
 | `mini_wordlist_missing` | The metadata-derived mini-wordlist was empty. |
 | `redundant_after_success` | A declared prerequisite phase or plugin already succeeded. |
-| `not_started_early_stop` / `cancelled_early_stop` | Not started, or started and cancelled, after a confirmed flag. |
+| `not_started_early_stop` / `cancelled_early_stop` | Not started, or started and cancelled, after a flag was reported. |
 | `not_started_user_cancel` / `cancelled_user_cancel` | Not started, or started and cancelled, because the user cancelled the scan. |
 | `not_started_runner_failure` / `interrupted_runner_failure` | Not started, or started and not finished, because of a fatal runner error. |
 | `result_discarded` | The plugin finished, but the scan was already stopping and its result was not recorded. |
@@ -545,17 +545,19 @@ reason. Both fields are `null` for reports that were not produced by a scan.
 
 ### Versioned JSON reports
 
-JSON reports from a scan emit top-level `schema_version: 2` and `full_scan`. The
+JSON reports from a scan emit top-level `schema_version: 3` and `full_scan`. The
 mode is a snapshot from scan start. It is `true` for full scan, `false` for
 default early-stop mode, and `null` when the mode was not recorded. Existing
 JSON fields keep their meanings. Older reports without `schema_version` are
 unversioned. Consumers can select a parser by version and report unsupported
-versions explicitly. V1 reports keep their original contract, including reports
-constructed without provenance observations.
+versions explicitly. V1 and v2 keep their original contracts. Reports
+constructed without confidence observations still serialize as v1 or v2,
+depending on whether they carry artifact provenance.
 
-Both Draft 2020-12 schemas ship in the wheel and source distribution. Access
+All three Draft 2020-12 schemas ship in the wheel and source distribution. Access
 them with `importlib.resources.files("dayi").joinpath("schemas", filename)`.
-See [report v1](dayi/schemas/report-v1.json) and [report v2](dayi/schemas/report-v2.json).
+See [report v1](dayi/schemas/report-v1.json), [report v2](dayi/schemas/report-v2.json)
+and [report v3](dayi/schemas/report-v3.json).
 Schema validation is a development and consumer operation.
 JSON serialization finishes before atomic publication starts. A serialization
 error leaves any existing report in place.
@@ -579,6 +581,37 @@ error leaves any existing report in place.
 - Nonfinite OCR confidence and QR geometry use their existing unavailable
   representations (`null` and `[]`, respectively). Required numeric fields
   such as tool elapsed time must be finite for JSON serialization.
+
+#### Evidence confidence
+
+The scan summary uses three reporting classes. `confirmed` means a plugin
+reported a pattern match or a finding at that evidence level. It does not
+verify a challenge answer. `likely` indicates supporting evidence or an
+OCR-repaired match. `possible` marks weak evidence or a passive artifact hint.
+
+| Source | Raw value or observation | Normalized class |
+|---|---|---|
+| Direct tool pattern match | No producer score | `confirmed` |
+| Document, OCR and QR findings | `confirmed`, `high` / `medium`, `low` | `confirmed`, `likely`, `possible`, respectively |
+| OCR repair | Per-flag chain includes `ocr-repair` | At most `likely`, even if the raw value is `confirmed` |
+| OutGuess extraction evidence | `high` / `medium`, `low` / `none` | `likely`, `possible`, respectively |
+| Passive artifact preview | No producer score | `possible` |
+
+V3 adds `flag_confidence` with each flag's strongest class and distinct
+evidence records. The records retain the tool, source, raw confidence
+(null when unscored), and OCR decoder chain when recorded. A verbatim match
+can coexist with a repaired observation for the same flag. Finding entries
+keep their original `confidence` alongside `normalized_confidence`. The
+OCR word-confidence mean remains a separate engine measurement. The optional
+`extraction_confidence` contains the OutGuess validation score when recorded
+for the empty-passphrase attempt or the selected brute-force result.
+
+For example, a verbatim `FLAG{direct}` from strings is `confirmed`,
+`FLAG{repaired}` from OCR text `FLAG[repaired]` is `likely`, and a
+base64 preview awaiting inspection is `possible`. These classes do not change
+which flags are recorded, which ones trigger default early stop or which are
+sent to configured integrations. A repaired OCR match can still be queued for
+CTFd submission under the current policy. Artifact previews remain passive.
 
 #### Extracted artifact provenance
 
@@ -1212,7 +1245,7 @@ sırada veya yolda olanlar bırakılır ve log kaç tane olduğunu söyler.
 
 ### Erken durma ve tam tarama
 
-Varsayılan olarak tarama ilk doğrulanmış flag'den sonra durur: hâlâ çalışan
+Varsayılan olarak tarama ilk flag bildirildikten sonra durur. Hâlâ çalışan
 concurrent eklentiler iptal edilir; sonraki arşiv, mini-wordlist ve ana
 wordlist fazları başlatılmaz. Böylece tek flag'li yaygın durum hızlı kalır.
 
@@ -1257,7 +1290,7 @@ yeni üst seviye alan bulunur; TXT ve Markdown raporları aynı bilgiyi
 | Değer | Anlamı |
 |---|---|
 | `completed` | Analiz hattı normal sonuna ulaştı. Her aracın başarılı olduğu anlamına gelmez; flag bulunmuş da olabilir, bulunmamış da. |
-| `early_stopped` | Doğrulanmış bir flag taramayı durdurdu ve aksi halde değerlendirilecek en az bir eklenti çalışmadı ya da sonucu kaydedilmedi. |
+| `early_stopped` | Bildirilen bir flag taramayı durdurdu ve aksi halde değerlendirilecek en az bir eklenti çalışmadı ya da sonucu kaydedilmedi. |
 | `cancelled` | Tarama görevi iptal edildi; genellikle kullanıcı Ctrl+C'ye basmıştır. Sonuçlar kısmi olabilir; `plugins_not_run` neyin çalışmadığını gösterir. |
 | `failed` | Çalıştırıcı ölümcül bir hatayla durdu. Sonuçlar kısmi olabilir. |
 
@@ -1279,7 +1312,7 @@ Nedenler:
 | `wordlist_missing` | Eklenti `--wordlist` ister ve verilmedi. |
 | `mini_wordlist_missing` | Metadata'dan türetilen mini-wordlist boş kaldı. |
 | `redundant_after_success` | Tanımlı ön koşul faz veya eklenti zaten başarılı oldu. |
-| `not_started_early_stop` / `cancelled_early_stop` | Doğrulanmış flag sonrası başlatılmadı ya da başladı ve iptal edildi. |
+| `not_started_early_stop` / `cancelled_early_stop` | Flag bildirildikten sonra başlatılmadı ya da başladı ve iptal edildi. |
 | `not_started_user_cancel` / `cancelled_user_cancel` | Kullanıcı taramayı durdurduğu için başlatılmadı ya da başladı ve iptal edildi. |
 | `not_started_runner_failure` / `interrupted_runner_failure` | Ölümcül çalıştırıcı hatası yüzünden başlatılmadı ya da başladı ve bitmedi. |
 | `result_discarded` | Eklenti bitti, fakat tarama zaten duruyordu ve sonucu kaydedilmedi. |
@@ -1290,14 +1323,15 @@ taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
 
 ### Sürümlü JSON raporları
 
-Tarama sonucu oluşturulan JSON raporları üst seviyede `schema_version: 2` ve `full_scan` alanlarını
+Tarama sonucu oluşturulan JSON raporları üst seviyede `schema_version: 3` ve `full_scan` alanlarını
 içerir. `full_scan`, tarama başındaki modu kaydeder. Tam taramada `true`,
 varsayılan erken durdurma modunda `false`, mod kaydedilmemişse `null` olur.
 Mevcut alanların anlamı korunur. `schema_version` alanı olmayan eski raporlar
-sürümsüzdür. Çıkarım kaydı olmadan elle oluşturulan raporlar dahil olmak üzere
-v1 raporları özgün sözleşmesine uygun kalır.
+sürümsüzdür. V1 ve v2 sözleşmeleri korunur. Güven gözlemi olmadan elle
+oluşturulan raporlar çıkarım kaydının varlığına göre v1 veya v2 olarak yazılır.
 
-Draft 2020-12 [v1](dayi/schemas/report-v1.json) ve [v2](dayi/schemas/report-v2.json)
+Draft 2020-12 [v1](dayi/schemas/report-v1.json), [v2](dayi/schemas/report-v2.json)
+ve [v3](dayi/schemas/report-v3.json)
 şemaları wheel ve kaynak dağıtımlarına dahildir. Kurulu pakette
 `importlib.resources.files("dayi").joinpath("schemas", dosya_adı)`
 ile erişilebilir. Şema doğrulaması geliştirme ve raporu okuma aşamalarında
@@ -1305,6 +1339,25 @@ yapılır. JSON serileştirme atomik dosya değişiminden önce tamamlanır.
 Serileştirme hatasında varsa önceki rapor yerinde kalır. Sonlu olmayan OCR
 güveni `null`, QR geometrisi ise `[]` olarak kaydedilir. Diğer zorunlu sayısal
 alanlar sonlu olmalıdır.
+
+#### Kanıtın güven düzeyi
+
+Tarama özeti `confirmed`, `likely` ve `possible` sınıflarını kullanır.
+`confirmed`, aracın desen eşleşmesi veya bu düzeyde bir bulgu bildirdiğini
+belirtir. Yarışma yanıtının doğrulanması ayrı bir adımdır. Belge, OCR ve QR
+bulgularındaki ham `confirmed` değeri aynı kalır, `high` ve `medium`
+`likely`, `low` ise `possible` olur. OCR zincirinde `ocr-repair` varsa
+eşleşme en fazla `likely` olur. OutGuess çıkarma kanıtındaki `high` ve
+`medium` değerleri `likely`, `low` ve `none` değerleri `possible` olur.
+Pasif önizlemeler ham puan olmadan `possible` olarak gösterilir.
+
+`flag_confidence` her eşleşme için en güçlü sınıfı, ayrı kanıtların kaynağını,
+ham güvenini ve mevcut OCR zincirini saklar. Aynı flag için doğrudan eşleşme
+ile OCR düzeltmesi bir arada kalabilir. Bulgu kayıtlarında ham `confidence`
+ve `normalized_confidence` birlikte bulunur. OCR kelime güveni ayrı bir
+ölçümdür. Bu sınıflar flag listesini, erken durdurmayı veya bildirim
+politikasını değiştirmez. Mevcut politikada düzeltilmiş OCR eşleşmesi de
+yapılandırılan CTFd kuyruğuna girebilir. Önizlemeler pasif kalır.
 
 #### Çıkarılan dosyaların kaynak zinciri
 

@@ -31,7 +31,7 @@ from dayi.image_analysis import (
     sanitize_image_text,
 )
 from dayi.persona import log_artifact
-from dayi.reporter import ToolResult
+from dayi.reporter import ToolResult, collect_ocr_evidence
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_LENGTH,
@@ -1088,6 +1088,7 @@ async def run_ocr_scanner(
         extracted_flags=extracted_flags,
         artifacts_found=artifacts,
         ocr_findings=findings[:25 if verbose else 10],
+        ocr_flag_evidence=collect_ocr_evidence(TOOL_NAME, all_raw),
     )
 
 

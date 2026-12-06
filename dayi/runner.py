@@ -20,7 +20,7 @@ from dayi.doctor import ScanVersionCache, scan_tool_versions
 from dayi.forensics import TargetIntegrity, TargetObservation, ToolVersion, hash_target
 from dayi.persona import PlainTerminalUI, TerminalUI, create_terminal_ui
 from dayi.provenance import ProvenanceObservations, ProvenanceRecorder
-from dayi.reporter import PluginNotRun, ScanReport, ToolResult
+from dayi.reporter import PluginNotRun, ScanReport, ToolResult, collect_flag_confidence
 from dayi.scanner import (
     MAX_ARTIFACT_FINDINGS,
     AnalysisLimit,
@@ -30,6 +30,7 @@ from dayi.scanner import (
     record_analysis_limit,
     scan_artifacts,
 )
+from dayi.text_stego import escape_unsafe_text
 from dayi.tools._base import sanitize_token
 from dayi.tools._plugin import (
     PluginContext,
@@ -828,7 +829,7 @@ class DayiRunner:
             "cancelled": "user_cancel",
             "failed": "runner_failure",
         }.get(self._termination, "early_stop")
-        # Without full scan, after a confirmed flag the runner only cleans up,
+        # Without full scan, after a plugin reports a flag the runner only cleans up,
         # so plugins it never reached were curtailed by the early stop even if
         # a later cancellation ends the scan. Started concurrent siblings are
         # marked explicitly.
@@ -866,7 +867,7 @@ class DayiRunner:
         return status, not_run
 
     def _should_stop_early(self) -> bool:
-        """Return whether a confirmed flag ends the pipeline (not in full scan)."""
+        """Apply the existing stop policy to reported flags in default mode."""
         return self._flag_found and not self._active_full_scan
 
     async def _execute_sequential_plugin(
@@ -1029,7 +1030,7 @@ class DayiRunner:
         if plugin is not None:
             self._result_plugins[id(result)] = plugin
         self._plugin_states[plugin_id] = "recorded"
-        self._flag_found |= self._result_has_confirmed_flag(result)
+        self._flag_found |= self._result_has_reported_flag(result)
         return result
 
     @staticmethod
@@ -1062,7 +1063,7 @@ class DayiRunner:
         )
 
     @staticmethod
-    def _result_has_confirmed_flag(result: ToolResult) -> bool:
+    def _result_has_reported_flag(result: ToolResult) -> bool:
         return bool(result.flags_found) or any(result.extracted_flags.values())
 
     def _flag_sources(self, result: ToolResult, flag: str) -> list[str]:
@@ -1100,7 +1101,7 @@ class DayiRunner:
         self._results_by_plugin[plugin.plugin_id] = result
         self._result_plugins[id(result)] = plugin
         self._plugin_states[plugin.plugin_id] = "recorded"
-        self._flag_found |= self._result_has_confirmed_flag(result)
+        self._flag_found |= self._result_has_reported_flag(result)
         try:
             succeeded = bool(plugin.success_evaluator(result))
         except Exception as exc:
@@ -1202,7 +1203,7 @@ class DayiRunner:
                     "show_artifact",
                     f"[!] Yeğenim bak burada bir {label} buldum, "
                     "buraları bir eşele; sonraki aşama bu olabilir! "
-                    f"[{finding.source}] → {finding.preview!r}{decoded}",
+                    f"[{finding.source}] [possible] → {finding.preview!r}{decoded}",
                 )
         for stream_event_source, keys in refused.items():
             if keys - existing:
@@ -1235,6 +1236,7 @@ class DayiRunner:
                     seen_artifacts.add(key)
                     all_artifacts.append(finding)
 
+        confidence = collect_flag_confidence(self._partial_results, all_flags)
         if all_flags:
             for flag in all_flags:
                 sources: list[str] = []
@@ -1242,11 +1244,26 @@ class DayiRunner:
                     for source in self._flag_sources(result, flag):
                         if source not in sources:
                             sources.append(source)
-                self._ui_call(
-                    "show_flag",
-                    flag,
-                    ", ".join(dict.fromkeys(sources)) or None,
-                )
+                if callable(getattr(self.ui, "show_classified_flag", None)):
+                    classification = confidence[flag]
+                    if classification.normalized_confidence != "confirmed":
+                        observation = next(
+                            (item for item in classification.evidence if item.kind == "ocr"
+                             and item.normalized_confidence == classification.normalized_confidence),
+                            None,
+                        )
+                        if observation is not None:
+                            source = escape_unsafe_text(
+                                ">".join((observation.source, *observation.decoder_chain)),
+                            )
+                            if source not in sources:
+                                sources.append(source)
+                    self._ui_call(
+                        "show_classified_flag", flag, ", ".join(sources) or None,
+                        classification.normalized_confidence,
+                    )
+                else:
+                    self._ui_call("show_flag", flag, ", ".join(sources) or None)
         else:
             self._ui_call("show_no_flags")
 
@@ -1280,4 +1297,5 @@ class DayiRunner:
             full_scan=self._active_full_scan if scan_status is not None else None,
             artifact_provenance=provenance_observations if scan_status is not None else None,
             provenance_limits=provenance.limits() if provenance is not None else (),
+            flag_confidence=confidence if scan_status is not None else None,
         )

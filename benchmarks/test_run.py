@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 from benchmarks import generate, run
 from dayi import __version__
 from dayi.provenance import ProvenanceObservations
-from dayi.reporter import ScanReport, ToolResult, write_json_report
+from dayi.reporter import FlagConfidence, FlagEvidence, ScanReport, ToolResult, write_json_report
 from dayi.scanner import AnalysisLimit
 
 
@@ -144,15 +144,20 @@ def _observe(tmp_path: Path, flags: list[str], *, status: str | None = "complete
     return run.read_report(path, tmp_path / "sample.png", _fixture(FLAG), full, REPORT_VALIDATORS)
 
 
-def test_v1_and_v2_evidence_use_their_own_contracts_without_affecting_scoring(tmp_path: Path) -> None:
+def test_report_versions_use_their_own_contracts_without_affecting_scoring(tmp_path: Path) -> None:
     path = tmp_path / "report.json"
     report = ScanReport(
-        "sample.png", "builtin", None, "start", "finish", [], [],
+        "sample.png", "builtin", None, "start", "finish", [FLAG], [],
         flag_pattern_source="builtin", scan_status="completed", plugins_not_run=[], full_scan=True,
     )
     schema_v2 = (run.CHECKOUT / run.REPORT_SCHEMA_V2).read_bytes()
-    schemas = {**REPORT_VALIDATORS, 2: Draft202012Validator(json.loads(schema_v2))}
-    fixture = _fixture(None)
+    schema_v3 = (run.CHECKOUT / run.REPORT_SCHEMA_V3).read_bytes()
+    schemas = {
+        **REPORT_VALIDATORS,
+        2: Draft202012Validator(json.loads(schema_v2)),
+        3: Draft202012Validator(json.loads(schema_v3)),
+    }
+    fixture = _fixture(FLAG)
     process = run.ProcessResult(0, 0.1)
     write_json_report(report, path)
     legacy = run.read_report(path, tmp_path / "sample.png", fixture, True, schemas)
@@ -172,6 +177,18 @@ def test_v1_and_v2_evidence_use_their_own_contracts_without_affecting_scoring(tm
     assert result["health"] == legacy_result["health"]
     assert result["report"]["artifact_provenance"]["incomplete_plugins"] == ["binwalk"]
     assert run.read_report(path, tmp_path / "sample.png", fixture, True, REPORT_VALIDATORS).status == "unsupported_schema"
+
+    report.flag_confidence = {FLAG: FlagConfidence("likely", (
+        FlagEvidence("ocr_scanner", "ocr:target:original", "ocr", "confirmed", "likely", ("ocr-repair",)),
+    ))}
+    write_json_report(report, path)
+    classified = run.read_report(path, tmp_path / "sample.png", fixture, True, schemas)
+    assert classified.status == "valid"
+    result = run.evaluate(fixture, classified, process, True)
+    assert result["correctness"] == legacy_result["correctness"]
+    assert result["correctness"]["tp"] == 1
+    assert result["health"] == legacy_result["health"]
+    assert result["report"]["flag_confidence"][FLAG]["normalized_confidence"] == "likely"
 
 
 @pytest.mark.parametrize(("expected", "observed", "counts", "exact"), [

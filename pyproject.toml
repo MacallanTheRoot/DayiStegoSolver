@@ -61,7 +61,7 @@ where   = ["."]
 include = ["dayi*"]
 
 [tool.setuptools.package-data]
-dayi = ["schemas/report-v1.json", "schemas/report-v2.json"]
+dayi = ["schemas/report-v1.json", "schemas/report-v2.json", "schemas/report-v3.json"]
 
 [tool.coverage.run]
 branch = true

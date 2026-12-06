@@ -121,6 +121,7 @@ async def run_outguess(
         ))
         extracted_flags: dict[str, list[str]] = {}
         extraction_succeeded = False
+        extraction_confidence = None
         if timed_out and provenance is not None:
             provenance.mark_incomplete()
 
@@ -131,6 +132,7 @@ async def run_outguess(
                 flag_pattern,
             )
             extraction_succeeded = evidence.verified
+            extraction_confidence = evidence.confidence
             if evidence.verified:
                 if provenance is not None:
                     await provenance.record_file(
@@ -171,6 +173,7 @@ async def run_outguess(
             stream_flags=stream_flags,
             analysis_limits=limits,
             extraction_succeeded=extraction_succeeded,
+            extraction_confidence=extraction_confidence,
         )
 
 
@@ -254,6 +257,7 @@ async def run_outguess_bruteforce(
     logger.info(TOOL_INTROS[BF_TOOL_NAME])
 
     found_password: str | None = None
+    extraction_confidence = None
     found_flags: list[str] = []
     total_tested = 0
     unverified_outputs = 0
@@ -385,6 +389,7 @@ async def run_outguess_bruteforce(
             for evidence, pw in results:
                 if evidence.verified and found_password is None:
                     found_password = pw
+                    extraction_confidence = evidence.confidence
                     found_flags.extend(evidence.flags_found)
                     logger.log(
                         25,
@@ -412,6 +417,7 @@ async def run_outguess_bruteforce(
             for evidence, pw in results:
                 if evidence.verified and found_password is None:
                     found_password = pw
+                    extraction_confidence = evidence.confidence
                     found_flags.extend(evidence.flags_found)
                     logger.log(
                         25,
@@ -451,6 +457,7 @@ async def run_outguess_bruteforce(
         elapsed_seconds=elapsed,
         timed_out=baseline_timed_out,
         extraction_succeeded=found_password is not None,
+        extraction_confidence=extraction_confidence,
     )
 
 

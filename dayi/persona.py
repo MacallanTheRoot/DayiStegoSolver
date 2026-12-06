@@ -269,6 +269,10 @@ class PlainTerminalUI(TerminalUI):
         suffix = f" ← {source}" if source else ""
         log_found(self.logger, f"    🚩 {flag}{suffix}")
 
+    def show_classified_flag(self, flag: str, source: str | None, confidence: str) -> None:
+        label = f"{source} [{confidence}]" if source else f"[{confidence}]"
+        self.show_flag(flag, label)
+
     def show_warning(self, message: str) -> None:
         self.logger.warning(message)
 
@@ -493,6 +497,10 @@ class RichTerminalUI(TerminalUI):
                 self._components.Text(source or "Dayı taraması", style="cyan"),
             )
             self._console.print(table)
+
+    def show_classified_flag(self, flag: str, source: str | None, confidence: str) -> None:
+        label = f"{source} [{confidence}]" if source else f"[{confidence}]"
+        self.show_flag(flag, label)
 
     def show_warning(self, message: str) -> None:
         with self._lock:

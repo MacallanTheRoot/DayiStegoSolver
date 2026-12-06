@@ -32,9 +32,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def validate_v2(payload: dict) -> None:
+def validate_v3(payload: dict) -> None:
     validator = import_module("jsonschema").Draft202012Validator
-    schema = json.loads(files("dayi").joinpath("schemas", "report-v2.json").read_text())
+    schema = json.loads(files("dayi").joinpath("schemas", "report-v3.json").read_text())
     validator.check_schema(schema)
     validator(schema).validate(payload)
 
@@ -285,11 +285,11 @@ async def test_recorded_files_survive_a_cancelled_runner(tmp_path: Path) -> None
     assert payload["tool_results"] == []
     item, = payload["artifact_provenance"]["artifacts"]
     assert item["sha256"] == digest(b"retained metadata")
-    validate_v2(payload)
+    validate_v3(payload)
 
 
 @pytest.mark.parametrize("full_scan", [False, True])
-def test_actual_v2_report_for_removed_payload(tmp_path: Path, full_scan: bool) -> None:
+def test_actual_v3_report_for_removed_payload(tmp_path: Path, full_scan: bool) -> None:
     target = tmp_path / "target.txt"
     target.write_bytes(b"input")
 
@@ -312,8 +312,8 @@ def test_actual_v2_report_for_removed_payload(tmp_path: Path, full_scan: bool) -
     output = tmp_path / "report.json"
     write_json_report(report, output)
     payload = json.loads(output.read_text())
-    validate_v2(payload)
-    assert payload["schema_version"] == 2 and payload["full_scan"] is full_scan
+    validate_v3(payload)
+    assert payload["schema_version"] == 3 and payload["full_scan"] is full_scan
     artifact, = payload["artifact_provenance"]["artifacts"]
     assert artifact == {
         "path": "output", "sha256": digest(b"derived"), "size_bytes": 7,
@@ -323,7 +323,7 @@ def test_actual_v2_report_for_removed_payload(tmp_path: Path, full_scan: bool) -
     for invalid_path in ("../outside", "direct/../outside", "/absolute", "C:drive", "path\\separator"):
         artifact["path"] = invalid_path
         with pytest.raises(import_module("jsonschema").ValidationError):
-            validate_v2(payload)
+            validate_v3(payload)
 
 
 def test_binwalk_and_zip_report_the_immediate_parent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

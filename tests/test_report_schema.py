@@ -17,6 +17,7 @@ from dayi.document.model import DocumentFinding
 from dayi.forensics import ToolVersion
 from dayi.image_analysis import OCRFinding, OCRVariant, QRFinding
 from dayi.persona import TerminalUI
+from dayi.provenance import ProvenanceObservations
 from dayi.reporter import ScanReport, ToolResult, write_json_report
 from dayi.runner import DayiRunner
 from dayi.safe_output import UnsafeOutputPathError, write_output_text
@@ -44,8 +45,8 @@ def validator() -> Draft202012Validator:
 
 
 @pytest.fixture(scope="module")
-def v2_validator() -> Draft202012Validator:
-    return _schema_validator(2)
+def v3_validator() -> Draft202012Validator:
+    return _schema_validator(3)
 
 
 def _serialize(report: ScanReport, path: Path) -> dict[str, Any]:
@@ -105,9 +106,24 @@ def test_untracked_report_and_packaged_schema(tmp_path: Path, validator: Draft20
     assert hashlib.sha256(original).hexdigest() == "dbcc1d4911be848beb390a8a4c3cc41edc476984e4b91de6cfdf8be62b90bc12"
 
 
+def test_legacy_provenance_report_retains_v2_contract(tmp_path: Path) -> None:
+    report = _manual()
+    report.artifact_provenance = ProvenanceObservations()
+    report.all_artifacts = [ArtifactFinding("base64", "YQ==", "synthetic", "a")]
+    data = _serialize(report, tmp_path / "legacy-v2.json")
+    assert data["schema_version"] == 2
+    assert "flag_confidence" not in data
+    assert data["artifacts_found"] == [
+        {"type": "base64", "preview": "YQ==", "source": "synthetic", "decoded_preview": "a"},
+    ]
+    _schema_validator(2).validate(data)
+    original = files("dayi").joinpath("schemas", "report-v2.json").read_bytes()
+    assert hashlib.sha256(original).hexdigest() == "f0f2c75ab81557e576f7edb12ccfddc6fd0183cbb0b8ba09575c3d983d1f1772"
+
+
 @pytest.mark.parametrize("full_scan", [False, True])
 def test_mode_snapshot_and_early_stop(
-    tmp_path: Path, v2_validator: Draft202012Validator, full_scan: bool,
+    tmp_path: Path, v3_validator: Draft202012Validator, full_scan: bool,
 ) -> None:
     target = tmp_path / "input"
     contents = FLAG.encode()
@@ -127,7 +143,7 @@ def test_mode_snapshot_and_early_stop(
         full_scan=full_scan,
     )
     data = _serialize(asyncio.run(runner.run_all()), tmp_path / "scan.json")
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     assert data["full_scan"] is full_scan
     assert data["meta"]["target_integrity"] == {
         "scope": "pre_scan_path_observation", "status": "metadata_unchanged",
@@ -147,7 +163,7 @@ def test_mode_snapshot_and_early_stop(
 
 
 def test_completed_no_flag_with_unrun_skipped_error_and_timeout(
-    tmp_path: Path, v2_validator: Draft202012Validator,
+    tmp_path: Path, v3_validator: Draft202012Validator,
 ) -> None:
     target = tmp_path / "input"
     target.write_bytes(b"plain synthetic note")
@@ -171,7 +187,7 @@ def test_completed_no_flag_with_unrun_skipped_error_and_timeout(
         ),
     )
     data = _serialize(asyncio.run(runner.run_all()), tmp_path / "outcomes.json")
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     assert data["scan_status"] == "completed"
     assert data["all_flags_found"] == []
     assert data["flag_attribution"] == {}
@@ -190,7 +206,7 @@ def test_completed_no_flag_with_unrun_skipped_error_and_timeout(
 
 
 @pytest.mark.asyncio
-async def test_actual_partial_scan_after_cancellation(tmp_path: Path, v2_validator: Draft202012Validator) -> None:
+async def test_actual_partial_scan_after_cancellation(tmp_path: Path, v3_validator: Draft202012Validator) -> None:
     target = tmp_path / "input"
     target.write_bytes(FLAG.encode())
     started = asyncio.Event()
@@ -214,7 +230,7 @@ async def test_actual_partial_scan_after_cancellation(tmp_path: Path, v2_validat
     report = runner._last_report
     assert report is not None
     data = _serialize(report, tmp_path / "cancelled.json")
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     assert data["scan_status"] == "cancelled"
     assert data["full_scan"] is True
     assert data["all_flags_found"] == [FLAG]
@@ -223,7 +239,7 @@ async def test_actual_partial_scan_after_cancellation(tmp_path: Path, v2_validat
 
 
 def test_fatal_runner_failure_serializes_existing_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, v2_validator: Draft202012Validator,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, v3_validator: Draft202012Validator,
 ) -> None:
     target = tmp_path / "input"
     target.touch()
@@ -238,14 +254,14 @@ def test_fatal_runner_failure_serializes_existing_state(
     report = runner._last_report
     assert report is not None
     data = _serialize(report, tmp_path / "failed.json")
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     assert data["full_scan"] is False
     assert data["scan_status"] == "failed"
     assert data["plugins_not_run"] == [{"plugin_id": "unreached", "reason": "not_started_runner_failure"}]
 
 
 @pytest.mark.parametrize("mutation", ["changed", "read_error"])
-def test_unavailable_input_integrity(tmp_path: Path, v2_validator: Draft202012Validator, mutation: str) -> None:
+def test_unavailable_input_integrity(tmp_path: Path, v3_validator: Draft202012Validator, mutation: str) -> None:
     target = tmp_path / "input"
     if mutation == "changed":
         target.write_bytes(b"original")
@@ -257,7 +273,7 @@ def test_unavailable_input_integrity(tmp_path: Path, v2_validator: Draft202012Va
 
     runner = _runner(target, ToolPlugin("synthetic", PluginPhase.CONCURRENT, 10, run))
     data = _serialize(asyncio.run(runner.run_all()), tmp_path / "unavailable.json")
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     assert data["meta"]["target_integrity"] == {
         "scope": "pre_scan_path_observation", "status": mutation,
         "sha256": None, "size_bytes": None,
@@ -289,6 +305,7 @@ def nested_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         qr_findings=[
             QRFinding("text", SECOND, None, "synthetic", "plain", "image", polygon=((0.0, 1.0),)),
         ],
+        extraction_confidence="medium",
     )
     report = asyncio.run(_runner(target, _plugin("ocr", result), full_scan=True).run_all())
     path = tmp_path / "nested.json"
@@ -298,9 +315,9 @@ def nested_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
 
 
 def test_nested_findings_attribution_escaping_and_versions(
-    nested_report: dict[str, Any], v2_validator: Draft202012Validator,
+    nested_report: dict[str, Any], v3_validator: Draft202012Validator,
 ) -> None:
-    v2_validator.validate(nested_report)
+    v3_validator.validate(nested_report)
     assert nested_report["flag_attribution"] == {FLAG: ["ocr:image:plain>base64"]}
     assert nested_report["meta"]["tool_versions"] == {
         "pypdf": {"status": "not_probed", "version": None},
@@ -311,10 +328,22 @@ def test_nested_findings_attribution_escaping_and_versions(
     assert result["stdout"] == '"quoted"\x00\nDayı'
     assert result["elapsed_seconds"] == 0.012
     assert result["ocr_findings"][0]["flag_decoder_chains"] == [{"flag": FLAG, "decoder_chain": ["base64"]}]
+    assert result["ocr_findings"][0]["normalized_confidence"] == "confirmed"
+    assert result["document_findings"][0]["normalized_confidence"] == "likely"
+    assert result["qr_findings"][0]["normalized_confidence"] == "likely"
+    assert result["extraction_confidence"] == {"raw_confidence": "medium", "normalized_confidence": "likely"}
+
+
+def test_schema_rejects_invalid_confidence(
+    nested_report: dict[str, Any], v3_validator: Draft202012Validator,
+) -> None:
+    assert not _schema_validator(2).is_valid(nested_report)
+    nested_report["flag_confidence"][FLAG]["normalized_confidence"] = "high"
+    assert not v3_validator.is_valid(nested_report)
 
 
 def test_nonfinite_image_observations_use_json_missing_values(
-    tmp_path: Path, v2_validator: Draft202012Validator,
+    tmp_path: Path, v3_validator: Draft202012Validator,
 ) -> None:
     target = tmp_path / "input"
     target.write_bytes(b"synthetic")
@@ -338,7 +367,7 @@ def test_nonfinite_image_observations_use_json_missing_values(
         pytest.fail(f"Unexpected JSON numeric constant {value}")
 
     data = json.loads(path.read_text(encoding="utf-8"), parse_constant=reject_non_json)
-    v2_validator.validate(data)
+    v3_validator.validate(data)
     tool = data["tool_results"][0]
     assert tool["ocr_findings"][0]["mean_word_confidence"] is None
     assert tool["qr_findings"][0]["polygon"] == []
@@ -453,22 +482,22 @@ def test_replacing_hardlinked_json_report_preserves_other_link(
     (("meta", "tool_versions", "pypdf", "version"), "1.2.0"),
 ])
 def test_schema_rejects_invalid_values(
-    nested_report: dict[str, Any], v2_validator: Draft202012Validator,
+    nested_report: dict[str, Any], v3_validator: Draft202012Validator,
     path: tuple[str | int, ...], invalid: object,
 ) -> None:
-    v2_validator.validate(nested_report)
+    v3_validator.validate(nested_report)
     container: Any = nested_report
     for key in path[:-1]:
         container = container[key]
     container[path[-1]] = invalid
-    assert not v2_validator.is_valid(nested_report)
+    assert not v3_validator.is_valid(nested_report)
 
 
 def test_schema_requires_mode_and_rejects_unknown_keys(
-    nested_report: dict[str, Any], v2_validator: Draft202012Validator,
+    nested_report: dict[str, Any], v3_validator: Draft202012Validator,
 ) -> None:
     mode = nested_report.pop("full_scan")
-    assert not v2_validator.is_valid(nested_report)
+    assert not v3_validator.is_valid(nested_report)
     nested_report["full_scan"] = mode
     nested_report["tool_results"][0]["guessed_state"] = "complete"
-    assert not v2_validator.is_valid(nested_report)
+    assert not v3_validator.is_valid(nested_report)
