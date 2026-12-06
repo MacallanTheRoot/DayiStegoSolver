@@ -74,14 +74,6 @@ def _write_ctfshit_checkout(
     return root
 
 
-def _write_dayi_checkout(root: Path) -> Path:
-    _write_pyproject(root, "dayi-stego-solver")
-    package = root / "dayi"
-    package.mkdir(parents=True, exist_ok=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    return root
-
-
 def _module_pair(root: Path, *, callable_exporter: bool = True):
     package = types.ModuleType("src")
     package.__file__ = str(root / "src" / "__init__.py")
@@ -137,6 +129,9 @@ def _installed_patches(
         patch(
             "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
             return_value={"src": owners or ["csl-ctfshitcli"]},
+        ),
+        patch(
+            "dayi.ctfshit_resolver._installed_origin_matches", return_value=True
         ),
         patch("dayi.ctfshit_resolver.importlib.import_module", side_effect=load),
     )
@@ -371,26 +366,23 @@ class InstalledDistributionTests(unittest.TestCase):
                 exporter,
                 owners=["unrelated", "csl-ctfshitcli"],
             )
-            with patches[0], patches[1], patches[2]:
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+            with patches[0], patches[1], patches[2], patches[3]:
+                result = resolve_writeup_exporter()
 
         self.assertTrue(result.available)
         self.assertEqual(result.source_kind, "installed")
         self.assertEqual(result.status_code, "ok")
 
-    def test_distribution_absent_proceeds_to_automatic_discovery(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            _write_ctfshit_checkout(base / "ctfshitcli")
-            with patch(
-                "dayi.ctfshit_resolver.importlib_metadata.distribution",
-                side_effect=importlib.metadata.PackageNotFoundError,
-            ):
-                result = resolve_writeup_exporter(project_root=dayi_root)
+    def test_distribution_absent_is_unavailable(self) -> None:
+        with patch(
+            "dayi.ctfshit_resolver.importlib_metadata.distribution",
+            side_effect=importlib.metadata.PackageNotFoundError,
+        ):
+            result = resolve_writeup_exporter()
 
-        self.assertEqual(result.source_kind, "sibling")
-        self.assertTrue(result.available)
+        self.assertFalse(result.available)
+        self.assertEqual(result.source_kind, "unavailable")
+        self.assertEqual(result.status_code, "not-found")
 
     def test_unrelated_loaded_src_package_is_rejected_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir, _preserve_src_modules():
@@ -410,7 +402,7 @@ class InstalledDistributionTests(unittest.TestCase):
             ), patch(
                 "dayi.ctfshit_resolver.importlib.import_module", importer
             ):
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+                result = resolve_writeup_exporter()
 
             self.assertIs(sys.modules["src"], unrelated)
         self.assertEqual(result.status_code, "distribution-mismatch")
@@ -427,7 +419,7 @@ class InstalledDistributionTests(unittest.TestCase):
                 "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
                 return_value={"src": ["other-project"]},
             ):
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+                result = resolve_writeup_exporter()
 
         self.assertEqual(result.status_code, "distribution-mismatch")
 
@@ -437,8 +429,8 @@ class InstalledDistributionTests(unittest.TestCase):
             distribution = FakeDistribution(root)
             package, exporter = _module_pair(root, callable_exporter=False)
             patches = _installed_patches(distribution, package, exporter)
-            with patches[0], patches[1], patches[2]:
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+            with patches[0], patches[1], patches[2], patches[3]:
+                result = resolve_writeup_exporter()
 
         self.assertEqual(result.status_code, "exporter-missing")
 
@@ -453,10 +445,12 @@ class InstalledDistributionTests(unittest.TestCase):
                 "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
                 return_value={"src": ["csl-ctfshitcli"]},
             ), patch(
+                "dayi.ctfshit_resolver._installed_origin_matches", return_value=True
+            ), patch(
                 "dayi.ctfshit_resolver.importlib.import_module",
                 side_effect=RuntimeError("broken import"),
             ):
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+                result = resolve_writeup_exporter()
 
             self.assertNotIn("src", sys.modules)
 
@@ -474,8 +468,8 @@ class InstalledDistributionTests(unittest.TestCase):
             package.__file__ = None
             package.__path__ = [str(Path(tmpdir) / "site-packages" / "src")]
             patches = _installed_patches(distribution, package, exporter)
-            with patches[0], patches[1], patches[2]:
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+            with patches[0], patches[1], patches[2], patches[3]:
+                result = resolve_writeup_exporter()
 
         self.assertTrue(result.available)
         self.assertEqual(result.resolved_root, root.resolve())
@@ -491,119 +485,80 @@ class InstalledDistributionTests(unittest.TestCase):
                 "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
                 return_value={"src": ["csl-ctfshitcli"]},
             ):
-                result = resolve_writeup_exporter(project_root=Path("missing"))
+                result = resolve_writeup_exporter()
 
         self.assertEqual(result.status_code, "exporter-missing")
 
+    def test_unverified_module_origin_is_rejected_before_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir, _preserve_src_modules():
+            root = _write_ctfshit_checkout(Path(tmpdir) / "installed")
+            importer = Mock(side_effect=AssertionError("must not import"))
+            with patch(
+                "dayi.ctfshit_resolver.importlib_metadata.distribution",
+                return_value=FakeDistribution(root),
+            ), patch(
+                "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
+                return_value={"src": ["csl-ctfshitcli"]},
+            ), patch(
+                "dayi.ctfshit_resolver._installed_origin_matches", return_value=False
+            ), patch("dayi.ctfshit_resolver.importlib.import_module", importer):
+                result = resolve_writeup_exporter()
 
-class AutomaticDiscoveryTests(unittest.TestCase):
-    def _resolve_without_install(self, project_root: Path):
+        self.assertEqual(result.status_code, "distribution-mismatch")
+        self.assertFalse(result.available)
+        importer.assert_not_called()
+
+
+class InspectionTests(unittest.TestCase):
+    def test_installed_exporter_is_inspected_without_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir, _preserve_src_modules():
+            root = _write_ctfshit_checkout(Path(tmpdir) / "installed")
+            importer = Mock(side_effect=AssertionError("must not import"))
+            with patch(
+                "dayi.ctfshit_resolver.importlib_metadata.distribution",
+                return_value=FakeDistribution(root),
+            ), patch(
+                "dayi.ctfshit_resolver.importlib_metadata.packages_distributions",
+                return_value={"src": ["csl-ctfshitcli"]},
+            ), patch(
+                "dayi.ctfshit_resolver._installed_origin_matches", return_value=True
+            ), patch("dayi.ctfshit_resolver.importlib.import_module", importer):
+                result = ctfshit_resolver.inspect_writeup_exporter()
+
+            self.assertNotIn("src", sys.modules)
+        importer.assert_not_called()
+        self.assertTrue(result.available)
+        self.assertIsNone(result.exporter)
+        self.assertEqual((result.source_kind, result.status_code), ("installed", "ok"))
+        self.assertEqual(result.safe_detail, "installed csl-ctfshitcli exporter (not imported)")
+
+    def test_explicit_checkout_is_inspected_without_executing_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            marker = Path(tmpdir) / "executed"
+            root = _write_ctfshit_checkout(
+                Path(tmpdir) / "candidate",
+                exporter=f"from pathlib import Path\nPath({str(marker)!r}).touch()\n",
+            )
+            result = ctfshit_resolver.inspect_writeup_exporter(root)
+
+            self.assertFalse(marker.exists())
+        self.assertTrue(result.available)
+        self.assertEqual(result.source_kind, "explicit-path")
+        self.assertEqual(
+            result.safe_detail, "validated explicit ctfshitcli checkout (not imported)"
+        )
+
+    def test_absent_installation_is_not_found(self) -> None:
         with patch(
             "dayi.ctfshit_resolver.importlib_metadata.distribution",
             side_effect=importlib.metadata.PackageNotFoundError,
         ):
-            return resolve_writeup_exporter(project_root=project_root)
+            result = ctfshit_resolver.inspect_writeup_exporter()
 
-    def test_exact_sibling_ctfshitcli_resolves(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            checkout = _write_ctfshit_checkout(base / "ctfshitcli")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.source_kind, "sibling")
-        self.assertEqual(result.resolved_root, checkout.resolve())
-
-    def test_legacy_sibling_resolves_after_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            checkout = _write_ctfshit_checkout(base / "ctfshit")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.source_kind, "sibling")
-        self.assertEqual(result.resolved_root, checkout.resolve())
-
-    def test_child_ctfshitcli_resolves(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            dayi_root = _write_dayi_checkout(Path(tmpdir) / "DayiStegoSolver")
-            checkout = _write_ctfshit_checkout(dayi_root / "ctfshitcli")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.source_kind, "child")
-        self.assertEqual(result.resolved_root, checkout.resolve())
-
-    def test_sibling_precedes_child(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            sibling = _write_ctfshit_checkout(base / "ctfshitcli")
-            _write_ctfshit_checkout(dayi_root / "ctfshitcli")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.resolved_root, sibling.resolve())
-
-    def test_ctfshitcli_name_precedes_legacy_name(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            preferred = _write_ctfshit_checkout(base / "ctfshitcli")
-            _write_ctfshit_checkout(base / "ctfshit")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.resolved_root, preferred.resolve())
-
-    def test_no_recursive_lookup_occurs(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            dayi_root = _write_dayi_checkout(Path(tmpdir) / "DayiStegoSolver")
-            _write_ctfshit_checkout(dayi_root / "nested" / "ctfshitcli")
-            result = self._resolve_without_install(dayi_root)
-
-        self.assertEqual(result.source_kind, "unavailable")
-        self.assertEqual(result.status_code, "not-found")
-
-    def test_invalid_dayi_root_disables_automatic_lookup(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            invalid_root = base / "not-dayi"
-            invalid_root.mkdir()
-            _write_ctfshit_checkout(base / "ctfshitcli")
-            result = self._resolve_without_install(invalid_root)
-
-        self.assertEqual(result.source_kind, "unavailable")
-
-    def test_invalid_automatic_candidate_does_not_execute_code(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            candidate = _write_ctfshit_checkout(
-                base / "ctfshitcli",
-                name="unrelated-project",
-            )
-            marker = candidate / "executed"
-            (candidate / "src" / "writeup_exporter.py").write_text(
-                f"from pathlib import Path\nPath({str(marker)!r}).touch()\n",
-                encoding="utf-8",
-            )
-            result = self._resolve_without_install(dayi_root)
-
-            self.assertFalse(marker.exists())
-
-        self.assertEqual(result.source_kind, "unavailable")
-
-    def test_valid_installed_source_precedes_local_candidates(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir, _preserve_src_modules():
-            base = Path(tmpdir)
-            dayi_root = _write_dayi_checkout(base / "DayiStegoSolver")
-            _write_ctfshit_checkout(base / "ctfshitcli")
-            installed_root = _write_ctfshit_checkout(base / "installed")
-            distribution = FakeDistribution(installed_root)
-            package, exporter = _module_pair(installed_root)
-            patches = _installed_patches(distribution, package, exporter)
-            with patches[0], patches[1], patches[2]:
-                result = resolve_writeup_exporter(project_root=dayi_root)
-
-        self.assertEqual(result.source_kind, "installed")
+        self.assertEqual(
+            (result.available, result.source_kind, result.status_code),
+            (False, "unavailable", "not-found"),
+        )
 
 
 class ResultContractAndBoundaryTests(unittest.TestCase):
@@ -615,9 +570,7 @@ class ResultContractAndBoundaryTests(unittest.TestCase):
                 "dayi.ctfshit_resolver.importlib_metadata.distribution",
                 side_effect=importlib.metadata.PackageNotFoundError,
             ):
-                unavailable = resolve_writeup_exporter(
-                    project_root=Path(tmpdir) / "invalid-dayi"
-                )
+                unavailable = resolve_writeup_exporter()
 
         self.assertEqual(
             (explicit.available, explicit.source_kind, explicit.status_code),

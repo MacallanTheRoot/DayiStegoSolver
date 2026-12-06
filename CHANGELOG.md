@@ -71,6 +71,28 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Security
 
+- **Breaking:** the optional ctfshit writeup exporter is no longer found
+  automatically next to a Dayı source checkout. Previously a `ctfshitcli` or
+  `ctfshit` directory beside or inside the checkout, for example one extracted
+  from an archive, was imported, and `dayi doctor` ran its top-level code while
+  checking availability. The exporter is now loaded only from
+  `--ctfshit-path`, `DAYI_CTFSHIT_PATH` or an installed `csl-ctfshitcli`
+  distribution, and the installed package and module files must be located
+  inside that distribution before any of its code runs. `dayi doctor` checks
+  files and metadata only and never imports the exporter, so an exporter that
+  fails while importing is reported only when a writeup is generated (which
+  then uses the built-in Markdown); doctor no longer reports `sibling` or
+  `child` sources. `python -m dayi` removes the current directory from the
+  import path before optional modules such as Pillow or OpenCV are imported,
+  unless Dayı itself was loaded from that directory. On Python 3.11 and newer,
+  isolated worker processes start with `PYTHONSAFEPATH=1`; on Python 3.10 they
+  can still import a module planted in the current directory whose name
+  matches one they load at start-up. Modules that Python imports before Dayı
+  code runs under `python -m dayi`, including the `dayi` package itself, are
+  not covered; use the installed `dayi` command or, on Python 3.11 and newer,
+  `python -P -m dayi`.
+  Installed packages and the exporter run as trusted code and are not
+  sandboxed.
 - **Breaking:** report (`--output`, default `dayi_rapor`), writeup
   (`--writeup`) and `--log-file` outputs no longer follow symbolic links.
   Previously a link planted in the working directory, for example by an
