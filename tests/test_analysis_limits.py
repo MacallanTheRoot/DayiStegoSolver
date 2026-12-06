@@ -115,7 +115,11 @@ class AnalysisLimitModelTests(unittest.TestCase):
     def test_tool_result_constructor_is_backward_compatible(self) -> None:
         positional = ToolResult("t", [], 0, "", "", [], 0.0)
         self.assertEqual(positional.analysis_limits, [])
-        self.assertEqual([item.name for item in fields(ToolResult)][-1], "analysis_limits")
+        positional_fields = [item.name for item in fields(ToolResult) if not item.kw_only]
+        self.assertEqual(positional_fields[-1], "analysis_limits")
+        self.assertEqual(ToolResult.__match_args__, tuple(positional_fields))
+        self.assertIsNone(positional.extraction_confidence)
+        self.assertEqual(positional.ocr_flag_evidence, {})
         report = ScanReport("t", "p", None, "s", "f", [], [positional])
         self.assertIsNone(report.scan_status)
 

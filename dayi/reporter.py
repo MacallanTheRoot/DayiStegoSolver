@@ -104,8 +104,8 @@ class ToolResult:
     ocr_findings: list[OCRFinding] = field(default_factory=list)
     qr_findings: list[QRFinding] = field(default_factory=list)
     analysis_limits: list[AnalysisLimit] = field(default_factory=list)
-    extraction_confidence: ExtractionConfidence | None = None
-    ocr_flag_evidence: dict[str, list[FlagEvidence]] = field(default_factory=dict)
+    extraction_confidence: ExtractionConfidence | None = field(default=None, kw_only=True)
+    ocr_flag_evidence: dict[str, list[FlagEvidence]] = field(default_factory=dict, kw_only=True)
 
 
 @dataclass(frozen=True)
