@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 import zlib
 from pathlib import Path
@@ -572,10 +573,6 @@ class CurrentDirectoryEntryTests(unittest.TestCase):
         self.assertEqual(self._drop(["/work"], safe_path=True), ["/work"])
 
 
-@unittest.skipUnless(
-    sys.version_info >= (3, 11),
-    "Python 3.10 has no safe-path mode for spawned worker interpreters (documented residual)",
-)
 class SpawnedWorkerTests(_Sandbox):
     """A spawn worker starts as ``python -c ...`` in the current directory."""
 
@@ -660,6 +657,68 @@ class SpawnEnvironmentTests(unittest.TestCase):
         if getattr(sys.flags, "safe_path", False):
             expected = None
         self.assertEqual(observed, [expected])
+
+
+class SpawnLauncherTests(unittest.TestCase):
+    """Python 3.10: the worker's ``-c`` program drops ``''`` before any import."""
+
+    def test_multiprocessing_program_drops_current_directory_first(self) -> None:
+        from dayi._spawn import _without_current_directory
+
+        program = "from multiprocessing.spawn import spawn_main; spawn_main(pipe_handle=5)"
+        args = ["/py", "-B", "-c", program, "--multiprocessing-fork"]
+
+        rewritten = _without_current_directory(args)
+
+        self.assertEqual(rewritten[:3], ["/py", "-B", "-c"])
+        self.assertEqual(rewritten[4:], ["--multiprocessing-fork"])
+        self.assertTrue(rewritten[3].endswith(program))
+        self.assertEqual(args[3], program)  # the caller's list is not modified
+        namespace: dict[str, object] = {}
+        prelude = rewritten[3][: -len(program)]
+        for path, expected in (
+            (["", "/lib"], ["/lib"]),
+            (["/lib", ""], ["/lib", ""]),
+            ([], []),
+        ):
+            with self.subTest(path=path):
+                fake_sys = types.SimpleNamespace(path=list(path))
+                with patch.dict(sys.modules, {"sys": fake_sys}):
+                    exec(prelude, namespace)  # noqa: S102 - our own constant prelude
+                self.assertEqual(fake_sys.path, expected)
+
+    def test_other_commands_are_left_unchanged(self) -> None:
+        from dayi._spawn import _without_current_directory
+
+        for args in (
+            ["/py", "-c", "print(1)"],
+            ["/usr/bin/tesseract", "in.png", "out"],
+            ["/py", "-c"],
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(_without_current_directory(args), args)
+
+    def test_launcher_is_restored_after_worker_start(self) -> None:
+        import multiprocessing.util as mp_util
+
+        from dayi._spawn import start_spawn_process
+
+        original = mp_util.spawnv_passfds
+        seen: list[object] = []
+
+        class _Process:
+            def start(self) -> None:
+                seen.append(mp_util.spawnv_passfds)
+                raise RuntimeError("start failed")
+
+        with self.assertRaises(RuntimeError):
+            start_spawn_process(_Process())  # type: ignore[arg-type]
+
+        self.assertIs(mp_util.spawnv_passfds, original)
+        if sys.version_info < (3, 11) and not getattr(sys.flags, "safe_path", False):
+            self.assertIsNot(seen[0], original)
+        else:
+            self.assertIs(seen[0], original)
 
 
 if __name__ == "__main__":

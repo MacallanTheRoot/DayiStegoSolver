@@ -257,13 +257,13 @@ code runs, so a `dayi/` directory or start-up module planted in the current
 directory is outside this protection; `python -P -m dayi` (Python 3.11+)
 avoids it. Isolated worker processes start a new interpreter in the current
 directory. On Python 3.11 and newer they start with `PYTHONSAFEPATH=1` and do
-not search the current directory; Python 3.10 has no such mode, so its workers
-can still import a planted module whose name matches one they load at start-up
-(for example `multiprocessing`). The setting is in Dayı's environment only
+not search the current directory. The setting is in Dayı's environment only
 while a worker starts, so another program Dayı launches at that moment can
-inherit it too, and each worker passes it on to the programs it starts. Plugins are loaded only from the installed
-`dayi.tools` package. Installed Python packages and the optional writeup
-exporter run as trusted code; Dayı does not sandbox them.
+inherit it too, and each worker passes it on to the programs it starts. Python
+3.10 has no such setting; there the worker's start-up program removes the
+current-directory entry before it imports `multiprocessing`. Plugins are loaded
+only from the installed `dayi.tools` package. Installed Python packages and the
+optional writeup exporter run as trusted code; Dayı does not sandbox them.
 
 ### Custom flag patterns (`--flag`)
 
@@ -1055,12 +1055,11 @@ aktarır; bu yüzden bulunduğun klasöre bırakılmış bir `dayi/` klasörü v
 başlangıç modülü bu korumanın dışındadır. `python -P -m dayi` (Python 3.11+)
 bunu önler. İzole worker süreçleri bulunduğun klasörde yeni bir yorumlayıcı
 başlatır. Python 3.11 ve sonrasında bu süreçler `PYTHONSAFEPATH=1` ile başlar ve
-bulunduğun klasörde modül aramaz; Python 3.10'da böyle bir mod yoktur, bu yüzden
-oradaki worker'lar başlangıçta yükledikleri bir modülle aynı adı taşıyan,
-klasöre bırakılmış bir modülü (örneğin `multiprocessing`) hâlâ içe aktarabilir.
-Bu ayar Dayı'nın ortamında yalnızca worker başlarken bulunur; Dayı'nın o anda
-başlattığı başka bir program da onu devralabilir ve her worker onu kendi
-başlattığı programlara aktarır.
+bulunduğun klasörde modül aramaz. Bu ayar Dayı'nın ortamında yalnızca worker
+başlarken bulunur; Dayı'nın o anda başlattığı başka bir program da onu
+devralabilir ve her worker onu kendi başlattığı programlara aktarır. Python
+3.10'da böyle bir ayar yoktur; orada worker'ın başlangıç programı
+`multiprocessing`'i içe aktarmadan önce bulunduğun klasör girdisini kaldırır.
 Eklentiler yalnızca kurulu `dayi.tools` paketinden yüklenir. Kurulu Python
 paketleri ve isteğe bağlı writeup exporter'ı güvenilen kod olarak çalışır; Dayı
 onları sandbox içinde çalıştırmaz.

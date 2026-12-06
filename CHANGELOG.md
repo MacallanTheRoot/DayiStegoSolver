@@ -85,9 +85,9 @@ All notable changes to Dayı Stego Solver are documented here.
   `child` sources. `python -m dayi` removes the current directory from the
   import path before optional modules such as Pillow or OpenCV are imported,
   unless Dayı itself was loaded from that directory. On Python 3.11 and newer,
-  isolated worker processes start with `PYTHONSAFEPATH=1`; on Python 3.10 they
-  can still import a module planted in the current directory whose name
-  matches one they load at start-up. Modules that Python imports before Dayı
+  isolated worker processes start with `PYTHONSAFEPATH=1`; on Python 3.10 the
+  worker's start-up program removes the current-directory entry before it
+  imports `multiprocessing`. Modules that Python imports before Dayı
   code runs under `python -m dayi`, including the `dayi` package itself, are
   not covered; use the installed `dayi` command or, on Python 3.11 and newer,
   `python -P -m dayi`.
