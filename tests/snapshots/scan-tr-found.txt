@@ -1,0 +1,35 @@
+[96m
+    ____  ___   __  ______
+   / __ \/ _ | \/ / /  _/
+  / / / / /| | \  / / /
+ / /_/ / ___ | / / / /
+/_____/_/ _|_|/_/___/
+
+  Dayı Stego Solver v4.5.2  —  "Hallederiz Yeğenim" Edition
+  ════════════════════════════════════════════════════════
+  Dev by MacallanTheRoot · https://github.com/MacallanTheRoot
+[0m
+[96m[*] Hazırım yeğenim! Dosyayı teslim et, gerisini Dayı halleder...
+[0m
+[96m[*] Hedef dosya   : <sample-dir>/sample.txt[0m
+[96m[*] Flag deseni   : built-in common CTF patterns[0m
+[96m[*] Desen kaynağı : builtin[0m
+[96m[*] Wordlist      : Belirtilmedi[0m
+[96m[*] Timeout       : 60.0s per tool[0m
+[96m[*] BF Threads    : 8[0m
+[96m[*] BF Limit      : 1000[0m
+[96m[*] Workspace üstü: Sistem geçici dizini[0m
+[96m[0m
+[96m[*] Tarama başlıyor... Sabret yeğenim, Dayı çalışıyor.
+[0m
+[96m[runner] Ortalık karışacak yeğenim! 1 eklenti aynı anda çalışıyor, sıkı dur...[0m
+[96m[runner] CONCURRENT turu tamamlandı yeğenim.[0m
+[92m[1m
+╔══════════════════════════════════════════════════════════════╗
+║  🎯  FLAG BULUNDU! İşte bu yeğenim, tam gaz devam!  🎯      ║
+╚══════════════════════════════════════════════════════════════╝
+[0m
+[92m[1m    🚩 CTF{sample} ← fixture [confirmed][0m
+[96m[reporter] TXT rapor yazıldı → <sample-dir>/report.txt[0m
+[96m
+[✓] Rapor hazır yeğenim! → <sample-dir>/report.txt[0m

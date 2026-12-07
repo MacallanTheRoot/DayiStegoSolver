@@ -12,3 +12,4 @@ include scripts/check.sh
 include scripts/run_private_regression.py
 include scripts/validate_distribution.py
 recursive-include tests *.py
+recursive-include tests/snapshots scan-tr-*.txt

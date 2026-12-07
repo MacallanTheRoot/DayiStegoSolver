@@ -1,0 +1,14 @@
+[96m
+    ____  ___   __  ______
+   / __ \/ _ | \/ / /  _/
+  / / / / /| | \  / / /
+ / /_/ / ___ | / / / /
+/_____/_/ _|_|/_/___/
+
+  Dayı Stego Solver v4.5.2  —  "Hallederiz Yeğenim" Edition
+  ════════════════════════════════════════════════════════
+  Dev by MacallanTheRoot · https://github.com/MacallanTheRoot
+[0m
+[96m[*] Hazırım yeğenim! Dosyayı teslim et, gerisini Dayı halleder...
+[0m
+[91m[✗] Yeğenim '<sample-dir>/sample.txt' diye bir dosya yok ortada. Doğru yolu ver bana![0m

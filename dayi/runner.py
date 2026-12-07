@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from dayi.cancellation import run_cancellable_thread
 from dayi.doctor import ScanVersionCache, scan_tool_versions
 from dayi.forensics import TargetIntegrity, TargetObservation, ToolVersion, hash_target
+from dayi.messages import message
 from dayi.persona import PlainTerminalUI, TerminalUI, create_terminal_ui
 from dayi.provenance import ProvenanceObservations, ProvenanceRecorder
 from dayi.reporter import PluginNotRun, ScanReport, ToolResult, collect_flag_confidence
@@ -124,17 +125,6 @@ _MINI_WL_MAX_TOKENS = 300
 _DEFAULT_MINI_WL_SOURCE_TOOLS: frozenset[str] = frozenset(
     {"exiftool", "exiv2", "strings", "binwalk"}
 )
-
-_ARTIFACT_LABELS: dict[str, str] = {
-    "url": "URL",
-    "ipv4": "IPv4 adresi",
-    "ipv6": "IPv6 adresi",
-    "domain": "alan adı",
-    "base64": "Base64 metni",
-    "credential": "kimlik bilgisi ipucu",
-    "coordinates_decimal": "ondalık koordinat",
-    "coordinates_dms": "DMS koordinatı",
-}
 
 _STEGSEEK_SELF_URL = "https://github.com/RickdeJager/StegSeek"
 
@@ -366,12 +356,8 @@ class DayiRunner:
                         and PluginPhase.MINI_BRUTE_FORCE
                         in plugin.skip_if_phase_succeeded
                     )
-                    logger.info(
-                        "[runner] 🏆 Mini-wordlist şifreyi buldu! "
-                        "Registry'de mini başarıdan sonra gereksiz ilan edilen "
-                        f"eklentiler çalıştırılmayacak: {', '.join(redundant_plugins) or 'yok'}. "
-                        "Bağımsız ana faz eklentilerini yine değerlendiriyorum yeğenim."
-                    )
+                    plugins = ", ".join(redundant_plugins) or message("runner.mini.no_redundant_plugins")
+                    logger.info(message("runner.mini.succeeded_skip_redundant", plugins=plugins))
             if not self._should_stop_early():
                 await self._run_main_wordlist_phase()
             self._termination = "completed"
@@ -382,9 +368,7 @@ class DayiRunner:
             self._stop_notifications()
             self._ui_call(
                 "show_warning",
-                "\n[!] Yeğenim acelen var galiba, durdurduk! "
-                "Ama o ana kadar bulduklarımı rapora yazıyorum... "
-                "Boşa gitmez hiçbir şey!",
+                message("runner.cancelled"),
             )
         except BaseException as exc:
             fatal_error = exc
@@ -393,9 +377,7 @@ class DayiRunner:
             )
             if isinstance(exc, KeyboardInterrupt):
                 self._stop_notifications()
-            logger.error(
-                f"[runner] Analiz yaşam döngüsü tökezledi yeğenim: {exc}"
-            )
+            logger.error(message("runner.lifecycle_error", error=exc))
         finally:
             if observation is not None:
                 current_target = self.target.absolute()
@@ -413,10 +395,7 @@ class DayiRunner:
                         self._termination = "cancelled"
                         raise
                     except Exception as exc:
-                        logger.warning(
-                            "[runner] Yeğenim bildirim kuyruğu kapanırken "
-                            f"tökezledi; raporu yine kurtarıyorum. ({exc})"
-                        )
+                        logger.warning(message("runner.notification_drain_error", error=exc))
             finally:
                 if isinstance(self.pattern, BoundedFlagPattern):
                     self.pattern.close()
@@ -425,10 +404,7 @@ class DayiRunner:
                     workspace_path
                 ):
                     self._retained_workspace = workspace_path
-                    logger.warning(
-                        "[+] Yeğenim, içinden işe yarar dosyalar çıktı; "
-                        f"emanetleri burada sakladım: {workspace_path}"
-                    )
+                    logger.warning(message("runner.workspace_retained", workspace_path=workspace_path))
                 elif workspace_path is not None:
                     shutil.rmtree(workspace_path, ignore_errors=True)
                     logger.debug(
@@ -561,7 +537,7 @@ class DayiRunner:
         if not plugins:
             self._ui_call(
                 "show_warning",
-                "[runner] Çalışacak concurrent eklenti bulunamadı yeğenim."
+                message("runner.no_concurrent_plugins")
             )
             return
 
@@ -616,7 +592,7 @@ class DayiRunner:
                         raise
                     except BaseException as exc:
                         logger.error(
-                            f"[runner] '{plugin.plugin_id}' eklentisi çöktü: {exc}"
+                            message("runner.concurrent_plugin_crashed", plugin_id=plugin.plugin_id, error=exc)
                         )
                         result = self._error_result(plugin.plugin_id, exc)
                     self._record_result(plugin, result)
@@ -659,10 +635,7 @@ class DayiRunner:
                 logger.debug(f"[runner] {plugin.plugin_id} atlandı: {reason}")
                 self._mark_skipped(plugin)
                 self._ui_call("plugin_finished", plugin.plugin_id, "skipped")
-            logger.info(
-                f"[runner] {phase.name} fazında çalışacak eklenti kalmadı; "
-                "kayıtlı atlama kurallarını uyguladım yeğenim."
-            )
+            logger.info(message("runner.phase_empty_after_skips", phase=phase.name))
             return phase in self._successful_phases
         self._ui_call(
             "phase_started",
@@ -702,20 +675,12 @@ class DayiRunner:
         if mini_wordlist is not None:
             self._mini_wordlist = list(mini_wordlist)
         if not self._mini_wordlist:
-            logger.info(
-                "[runner] Metadata çıktısından aday token bulunamadı, "
-                "mini-wordlist turu atlanıyor."
-            )
+            logger.info(message("runner.mini.no_tokens"))
             for plugin in self.registry.for_phase(PluginPhase.MINI_BRUTE_FORCE):
                 self._plugin_states[plugin.plugin_id] = "mini_wordlist_missing"
             return False
 
-        logger.info(
-            f"[runner] Yeğenim, dosyanın sağından solundan "
-            f"{len(self._mini_wordlist)} kelime topladım (temizlenmiş). "
-            "Bence şifre bunlardan biri, ana wordlist'e girmeden önce "
-            "şunları bir deneyeyim..."
-        )
+        logger.info(message("runner.mini.tokens_collected", count=len(self._mini_wordlist)))
         logger.debug(
             f"[runner] Mini-wordlist sample: "
             f"{self._mini_wordlist[:10]}"
@@ -727,14 +692,10 @@ class DayiRunner:
         if succeeded:
             logger.log(
                 25,
-                "[runner] 🎯 Mini-wordlist işe yaradı! "
-                "Dedim ya yeğenim, şifre dosyanın içindeydi!",
+                message("runner.mini.succeeded"),
             )
         else:
-            logger.info(
-                "[runner] Mini-wordlist turunda şifre bulunamadı. "
-                "Asıl wordlist'e geçiyorum, sabret yeğenim..."
-            )
+            logger.info(message("runner.mini.not_found"))
         return succeeded
 
     async def _run_main_wordlist_phase(self) -> None:
@@ -784,8 +745,11 @@ class DayiRunner:
         if successful_dependency is not None:
             if log:
                 logger.info(
-                    f"[runner] '{successful_dependency}' başarılı oldu; "
-                    f"'{plugin.plugin_id}' turunu atlıyorum yeğenim."
+                    message(
+                        "runner.plugin_skipped_after_dependency",
+                        successful_dependency=successful_dependency,
+                        plugin_id=plugin.plugin_id,
+                    )
                 )
             return (
                 "redundant_after_success",
@@ -944,10 +908,7 @@ class DayiRunner:
             method = getattr(self.ui, method_name)
             method(*args)
         except Exception as exc:
-            logger.warning(
-                "[!] Yeğenim terminal süsü tökezledi; düz ekrana dönüyorum. "
-                f"({exc})"
-            )
+            logger.warning(message("runner.ui_failed", error=exc))
             failed_ui = self.ui
             self.ui = PlainTerminalUI(logger)
             if method_name != "close":
@@ -975,14 +936,10 @@ class DayiRunner:
         except asyncio.CancelledError:
             raise
         except _TIMEOUT_EXCEPTIONS as exc:
-            logger.warning(
-                f"[runner] '{plugin_id}' eklentisinin süre bütçesi doldu: {exc}"
-            )
+            logger.warning(message("runner.plugin_timeout", plugin_id=plugin_id, error=exc))
             return self._timeout_result(plugin_id, exc)
         except Exception as exc:
-            logger.error(
-                f"[runner] '{plugin_id}' eklentisinde beklenmedik hata: {exc}"
-            )
+            logger.error(message("runner.plugin_failed", plugin_id=plugin_id, error=exc))
             return self._error_result(plugin_id, exc)
 
         self._attach_artifacts(result)
@@ -1002,9 +959,7 @@ class DayiRunner:
         try:
             stop()
         except Exception:
-            logger.warning(
-                "[runner] Bildirim kuyruğu durdurulamadı; tarama yine kapanıyor."
-            )
+            logger.warning(message("runner.notification_cancel_failed"))
 
     def _notify_safely(self, flag: str, tool_name: str) -> None:
         """Keep ordinary optional-notification setup failures out of scans."""
@@ -1013,9 +968,7 @@ class DayiRunner:
         try:
             self.integration.notify(flag, tool_name)
         except Exception:
-            logger.warning(
-                "[runner] Bildirim görevi başlatılamadı; tarama devam ediyor."
-            )
+            logger.warning(message("runner.notification_start_failed"))
 
     async def _run_and_track(
         self,
@@ -1091,8 +1044,7 @@ class DayiRunner:
                 # Warn once; the tool name is used for the rest of this scan.
                 self._broken_source_formatters.add(plugin.plugin_id)
                 logger.warning(
-                    f"[runner] '{plugin.plugin_id}' kaynak etiketi bozuk çıktı "
-                    f"yeğenim, araç adını yazıyorum. ({exc})"
+                    message("runner.invalid_source_label", plugin_id=plugin.plugin_id, error=exc)
                 )
         return tool_name_sources(result, flag)
 
@@ -1106,8 +1058,7 @@ class DayiRunner:
             succeeded = bool(plugin.success_evaluator(result))
         except Exception as exc:
             logger.warning(
-                f"[runner] '{plugin.plugin_id}' başarı denetimi bozuk çıktı "
-                f"yeğenim, başarısız sayıyorum. ({exc})"
+                message("runner.success_evaluator_failed", plugin_id=plugin.plugin_id, error=exc)
             )
             succeeded = False
         if succeeded:
@@ -1191,19 +1142,20 @@ class DayiRunner:
                     continue
                 self._announced_artifacts.add(key)
 
-                label = _ARTIFACT_LABELS.get(
-                    finding.artifact_type, finding.artifact_type
+                label = message(
+                    f"runner.artifact.label.{finding.artifact_type}", fallback=finding.artifact_type,
                 )
                 decoded = (
-                    f" | çözülen önizleme: {finding.decoded_preview!r}"
+                    message("runner.artifact_decoded", preview=finding.decoded_preview)
                     if finding.decoded_preview is not None
                     else ""
                 )
                 self._ui_call(
                     "show_artifact",
-                    f"[!] Yeğenim bak burada bir {label} buldum, "
-                    "buraları bir eşele; sonraki aşama bu olabilir! "
-                    f"[{finding.source}] [possible] → {finding.preview!r}{decoded}",
+                    message(
+                        "runner.artifact_found", label=label, source=finding.source,
+                        preview=finding.preview, decoded=decoded,
+                    ),
                 )
         for stream_event_source, keys in refused.items():
             if keys - existing:
