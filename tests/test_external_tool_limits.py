@@ -329,10 +329,13 @@ print(rc, out.strip(), err.strip())
 class LimitedCommandTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "POSIX resource limits")
     def test_disabled_constant_runs_resolved_tool_without_limits(self) -> None:
+        tool = shutil.which("strings")
+        if tool is None:
+            self.skipTest("strings is not installed")
         with patch.object(_base, "EXTERNAL_TOOL_LIMITS_ENABLED", False):
             self.assertEqual(
                 _base._limited_command(["strings", "-n", "4", "x"], None),
-                [os.path.abspath(shutil.which("strings")), "-n", "4", "x"],
+                [os.path.abspath(tool), "-n", "4", "x"],
             )
 
     @unittest.skipUnless(os.name == "posix", "POSIX resource limits")
