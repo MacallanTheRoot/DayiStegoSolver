@@ -6,7 +6,8 @@ import importlib
 import os
 import struct
 import threading
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -102,6 +103,9 @@ class OCRFinding:
     repeated_count: int = 1
     evidence: tuple[str, ...] = ()
     flag_decoder_chains: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    variant_flag_decoder_chains: tuple[tuple[str, tuple[str, ...]], ...] | None = field(
+        default=None, kw_only=True,
+    )
 
     def decoder_chain_for(self, flag: str) -> tuple[str, ...]:
         """Return the precise chain for one flag, with legacy fallback."""
@@ -109,6 +113,12 @@ class OCRFinding:
             if mapped_flag == flag:
                 return chain
         return self.decoder_chain if flag in self.flags_found else ()
+
+    def iter_flag_decoder_chains(self) -> Iterator[tuple[str, tuple[str, ...]]]:
+        """Read chains once per finding, retaining the first mapping for a flag."""
+        chains = dict(reversed(self.flag_decoder_chains))
+        for flag in self.flags_found:
+            yield flag, chains.get(flag, self.decoder_chain)
 
     def to_dict(self) -> dict[str, object]:
         return {

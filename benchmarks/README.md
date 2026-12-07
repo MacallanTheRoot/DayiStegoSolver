@@ -116,7 +116,8 @@ creates a mode-0700 directory and retains the raw `report.json` and evaluated
 `results.json`. The latter is written last and marks the end of measurement.
 An interruption preserves evidence already written. Use a new directory on
 retry. This protects previous runs and trusts the caller's private directory
-and interpreter environment.
+and interpreter environment. A schema mismatch detected during setup can
+leave the archived scanner in that directory before a run record is written.
 
 The runner uses the checkout's committed `HEAD` Dayı files from a Git archive.
 It selects the archived v1, v2 or v3 schema by `schema_version` and validates with

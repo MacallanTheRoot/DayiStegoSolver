@@ -69,7 +69,7 @@
         "tool": {"type": "string"},
         "source": {"type": "string"},
         "kind": {"enum": ["pattern_match", "ocr"]},
-        "raw_confidence": {"enum": ["confirmed", "high", "medium", "low", null]},
+        "raw_confidence": {"type": ["string", "null"]},
         "normalized_confidence": {"$ref": "#/$defs/normalized_confidence"},
         "decoder_chain": {"$ref": "#/$defs/strings"}
       }
@@ -458,20 +458,25 @@
         },
         "flags_found": {"$ref": "#/$defs/strings"},
         "decoder_chain": {"$ref": "#/$defs/strings"},
-        "flag_decoder_chains": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["flag", "decoder_chain"],
-            "properties": {
-              "flag": {"type": "string"},
-              "decoder_chain": {"$ref": "#/$defs/strings"}
-            }
-          }
+        "flag_decoder_chains": {"$ref": "#/$defs/ocr_flag_decoder_chains"},
+        "variant_flag_decoder_chains": {
+          "$ref": "#/$defs/ocr_flag_decoder_chains",
+          "description": "Decoder evidence from the displayed variant alone, before combining flags from equivalent OCR text."
         },
         "repeated_count": {"type": "integer", "minimum": 1},
         "evidence": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "ocr_flag_decoder_chains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["flag", "decoder_chain"],
+        "properties": {
+          "flag": {"type": "string"},
+          "decoder_chain": {"$ref": "#/$defs/strings"}
+        }
       }
     },
     "qr_finding": {

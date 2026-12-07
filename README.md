@@ -631,8 +631,10 @@ V3 adds `flag_confidence` with each flag's strongest class and distinct
 evidence records. The records retain the tool, source, raw confidence
 (null when unscored), and OCR decoder chain when recorded. A verbatim match
 can coexist with a repaired observation for the same flag. Finding entries
-keep their original `confidence` alongside `normalized_confidence`. The
-OCR word-confidence mean remains a separate engine measurement. The optional
+keep their original `confidence` alongside `normalized_confidence`. OCR
+findings can include `variant_flag_decoder_chains` to explain the displayed
+variant's class when combined OCR text also has other evidence. The
+word-confidence mean remains a separate engine measurement. The optional
 `extraction_confidence` contains the OutGuess validation score when recorded
 for the empty-passphrase attempt or the selected brute-force result.
 
@@ -1415,7 +1417,9 @@ Pasif önizlemeler ham puan olmadan `possible` olarak gösterilir.
 ham güvenini ve mevcut OCR zincirini saklar. Aynı flag için doğrudan eşleşme
 ile OCR düzeltmesi bir arada kalabilir. Bulgu kayıtlarında ham `confidence`
 ve `normalized_confidence` birlikte bulunur. OCR kelime güveni ayrı bir
-ölçümdür. Bu sınıflar flag listesini, erken durdurmayı veya bildirim
+ölçümdür. Birleştirilen OCR bulgularında `variant_flag_decoder_chains`
+gösterilen varyantın güven düzeyini açıklar. Bu sınıflar flag listesini,
+erken durdurmayı veya bildirim
 politikasını değiştirmez. Mevcut politikada düzeltilmiş OCR eşleşmesi de
 yapılandırılan CTFd kuyruğuna girebilir. Önizlemeler pasif kalır.
 

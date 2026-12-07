@@ -343,8 +343,7 @@ def collect_ocr_evidence(tool: str, findings: list[OCRFinding]) -> dict[str, lis
     evidence: dict[str, dict[FlagEvidence, None]] = {}
     for finding in findings:
         source = _ocr_flag_source(finding)
-        for flag in finding.flags_found:
-            chain = finding.decoder_chain_for(flag)
+        for flag, chain in finding.iter_flag_decoder_chains():
             item = FlagEvidence(
                 tool, source, "ocr", finding.confidence,
                 normalize_confidence("ocr", finding.confidence, chain), chain,
@@ -359,7 +358,13 @@ def collect_flag_confidence(
     """Deduplicate identical evidence and keep the strongest class per flag."""
     seen: dict[str, dict[FlagEvidence, None]] = {flag: {} for flag in flags}
     for result in results:
-        ocr = result.ocr_flag_evidence or collect_ocr_evidence(result.tool_name, result.ocr_findings)
+        ocr = {flag: items for flag, items in result.ocr_flag_evidence.items() if items}
+        legacy_ocr_sources: set[tuple[str, str]] = set()
+        for finding in result.ocr_findings:
+            legacy_ocr_sources.update((flag, finding.source) for flag in finding.flags_found)
+        if any(flag not in ocr for flag, _ in legacy_ocr_sources):
+            for flag, items in collect_ocr_evidence(result.tool_name, result.ocr_findings).items():
+                ocr.setdefault(flag, items)
         reported = set(result.flags_found)
         for hits in result.extracted_flags.values():
             reported.update(hits)
@@ -372,7 +377,11 @@ def collect_flag_confidence(
                 for flag in hits:
                     if flag in reported and flag in seen:
                         attributed.add(flag)
-                        if flag not in ocr or is_stream:
+                        ocr_source = (
+                            source.startswith(("ocr:", "document:ocr:"))
+                            or (flag, source) in legacy_ocr_sources
+                        )
+                        if is_stream or flag not in ocr or not ocr_source:
                             item = FlagEvidence(result.tool_name, source, "pattern_match", None, "confirmed")
                             seen[flag][item] = None
         for flag in result.flags_found:
@@ -389,9 +398,11 @@ def collect_flag_confidence(
 
 
 def _ocr_finding_confidence(finding: OCRFinding) -> Confidence:
+    observations = finding.variant_flag_decoder_chains
+    if observations is None:
+        observations = tuple(finding.iter_flag_decoder_chains())
     return _strongest_confidence(
-        (normalize_confidence("ocr", finding.confidence, finding.decoder_chain_for(flag))
-         for flag in finding.flags_found),
+        (normalize_confidence("ocr", finding.confidence, chain) for _, chain in observations),
         default=normalize_confidence("ocr", finding.confidence, finding.decoder_chain),
     )
 
@@ -984,6 +995,11 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
             result["mean_word_confidence"] = None
         if classified:
             result["normalized_confidence"] = _ocr_finding_confidence(finding)
+            if finding.variant_flag_decoder_chains is not None:
+                result["variant_flag_decoder_chains"] = [
+                    {"flag": flag, "decoder_chain": chain}
+                    for flag, chain in finding.variant_flag_decoder_chains
+                ]
         return result
 
     def _qr_to_dict(finding: QRFinding) -> dict[str, object]:

@@ -915,8 +915,8 @@ def _deduplicate(findings: list[OCRFinding]) -> list[OCRFinding]:
         flags = tuple(dict.fromkeys(flag for item in group for flag in item.flags_found))
         chains: dict[str, tuple[str, ...]] = {}
         for item in group:
-            for flag in item.flags_found:
-                chains.setdefault(flag, item.decoder_chain_for(flag))
+            for flag, chain in item.iter_flag_decoder_chains():
+                chains.setdefault(flag, chain)
         confidence = _confidence(strongest.text, flags, strongest.mean_word_confidence, len(group))
         candidate = replace(
             strongest,
@@ -924,6 +924,7 @@ def _deduplicate(findings: list[OCRFinding]) -> list[OCRFinding]:
             flag_decoder_chains=tuple(
                 (flag, chains.get(flag, ())) for flag in flags
             ),
+            variant_flag_decoder_chains=tuple(strongest.iter_flag_decoder_chains()),
             confidence=confidence,
             repeated_count=len(group),
             evidence=tuple(dict.fromkeys((*strongest.evidence, *(

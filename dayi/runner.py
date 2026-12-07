@@ -1253,13 +1253,15 @@ class DayiRunner:
                             None,
                         )
                         if observation is not None:
-                            source = escape_unsafe_text(
-                                ">".join((observation.source, *observation.decoder_chain)),
-                            )
+                            source = ">".join((observation.source, *observation.decoder_chain))
                             if source not in sources:
                                 sources.append(source)
+                    display_sources = [
+                        escape_unsafe_text(source.replace("\n", r"\n").replace("\t", r"\t"))
+                        for source in sources
+                    ]
                     self._ui_call(
-                        "show_classified_flag", flag, ", ".join(sources) or None,
+                        "show_classified_flag", flag, ", ".join(display_sources) or None,
                         classification.normalized_confidence,
                     )
                 else:

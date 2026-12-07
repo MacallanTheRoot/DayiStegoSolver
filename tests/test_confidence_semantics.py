@@ -16,7 +16,10 @@ from jsonschema import Draft202012Validator
 from dayi.image_analysis import ImageSource, OCRFinding, OCRVariant
 from dayi.integrations import DeliveryResult, IntegrationManager
 from dayi.persona import PlainTerminalUI
-from dayi.reporter import ToolResult, write_json_report
+from dayi.reporter import (
+    FlagConfidence, FlagEvidence, ScanReport, ToolResult, collect_flag_confidence,
+    collect_ocr_evidence, write_json_report,
+)
 from dayi.runner import DayiRunner
 from dayi.tools import ocr_scanner
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
@@ -26,6 +29,101 @@ PATTERN = re.compile(r"FLAG\{[a-z_]+\}")
 DIRECT = "FLAG{direct}"
 REPAIRED = "FLAG{repaired}"
 ENCODED_HINT = "FLAG{artifact_only}"
+
+
+def _repair_finding(source: str = "target") -> OCRFinding:
+    return OCRFinding(
+        "FLAG{repaired }", "FLAG{repaired }", "confirmed", 92.0, source,
+        OCRVariant("repair"), flags_found=(REPAIRED,),
+        flag_decoder_chains=((REPAIRED, ("ocr-repair",)),),
+    )
+
+
+def test_displayed_ocr_variant_has_its_own_confidence(tmp_path: Path) -> None:
+    exact = OCRFinding(
+        REPAIRED, REPAIRED, "confirmed", 75.0, "target", OCRVariant("exact"),
+        flags_found=(REPAIRED,), flag_decoder_chains=((REPAIRED, ()),),
+    )
+    raw = [exact, _repair_finding()]
+    displayed = ocr_scanner._deduplicate(raw)
+    finding, = displayed
+    assert finding.variant.name == "repair"
+    assert finding.decoder_chain_for(REPAIRED) == ()  # Legacy group-level chain.
+    result = ToolResult(
+        "ocr_scanner", [], 0, "", "", [REPAIRED], 0.0,
+        ocr_findings=displayed, ocr_flag_evidence=collect_ocr_evidence("ocr_scanner", raw),
+    )
+    report = ScanReport("image", "FLAG", None, "start", "finish", [REPAIRED], [result])
+    report.flag_confidence = collect_flag_confidence([result], report.all_flags)
+    path = tmp_path / "report.json"
+    write_json_report(report, path)
+    data = json.loads(path.read_bytes())
+    schema = json.loads(files("dayi").joinpath("schemas", "report-v3.json").read_bytes())
+    Draft202012Validator(schema).validate(data)
+    serialized = data["tool_results"][0]["ocr_findings"][0]
+    assert serialized["normalized_confidence"] == "likely"
+    assert serialized["variant_flag_decoder_chains"] == [
+        {"flag": REPAIRED, "decoder_chain": ["ocr-repair"]},
+    ]
+    aggregate = data["flag_confidence"][REPAIRED]
+    assert aggregate["normalized_confidence"] == "confirmed"
+    assert {item["source"] for item in aggregate["evidence"]} == {"ocr:target:exact", "ocr:target:repair"}
+
+
+@pytest.mark.parametrize("independent_extraction", [False, True])
+def test_partial_ocr_metadata_preserves_mixed_evidence(independent_extraction: bool) -> None:
+    sources = {"ocr:target:repair>ocr-repair": [REPAIRED]}
+    if independent_extraction:
+        sources["extracted.txt"] = [REPAIRED]
+    result = ToolResult(
+        "mixed", [], 0, "", "", [DIRECT, REPAIRED], 0.0,
+        extracted_flags=sources, ocr_findings=[_repair_finding()],
+        ocr_flag_evidence={DIRECT: [FlagEvidence("mixed", "image", "ocr", "confirmed", "confirmed")]},
+    )
+    report = collect_flag_confidence([result], [DIRECT, REPAIRED])
+    evidence = report[REPAIRED].evidence
+    assert [item.decoder_chain for item in evidence if item.kind == "ocr"] == [("ocr-repair",)]
+    assert [item.source for item in evidence if item.kind == "pattern_match"] == (
+        ["extracted.txt"] if independent_extraction else []
+    )
+    assert report[REPAIRED].normalized_confidence == ("confirmed" if independent_extraction else "likely")
+    # A complete explicit map must keep independent extracted matches too.
+    result.ocr_flag_evidence[REPAIRED] = collect_ocr_evidence("mixed", result.ocr_findings)[REPAIRED]
+    assert collect_flag_confidence([result], [DIRECT, REPAIRED]) == report
+
+
+@pytest.mark.asyncio
+async def test_classified_terminal_source_stays_on_one_line(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    target = tmp_path / "image"
+    target.write_bytes(b"synthetic")
+    name = "line\nbreak.png"
+
+    async def run(_context: PluginContext) -> ToolResult:
+        return ToolResult("ocr_scanner", [], 0, "", "", [REPAIRED], 0.0, ocr_findings=[_repair_finding(name)])
+
+    caplog.set_level(logging.INFO, logger="dayi")
+    runner = DayiRunner(
+        target, PATTERN, ui=PlainTerminalUI(),
+        registry=PluginRegistry((ToolPlugin("ocr_scanner", PluginPhase.CONCURRENT, 1, run),)),
+    )
+    report = await runner.run_all()
+    assert report.flag_confidence is not None
+    assert report.flag_confidence[REPAIRED].evidence[0].source == f"ocr:{name}:repair"
+    line, = [line for line in caplog.messages if REPAIRED in line and "[likely]" in line]
+    assert "\n" not in line
+    assert r"line\nbreak.png" in line
+
+
+def test_v3_accepts_label_preserved_from_ocr_producer(tmp_path: Path) -> None:
+    evidence = FlagEvidence("ocr", "image", "ocr", "unrated", "possible")
+    report = ScanReport("image", "FLAG", None, "start", "finish", [REPAIRED], [])
+    report.flag_confidence = {REPAIRED: FlagConfidence("possible", (evidence,))}
+    path = tmp_path / "report.json"
+    write_json_report(report, path)
+    schema = json.loads(files("dayi").joinpath("schemas", "report-v3.json").read_bytes())
+    data = json.loads(path.read_bytes())
+    Draft202012Validator(schema).validate(data)
+    assert data["flag_confidence"][REPAIRED]["evidence"][0]["raw_confidence"] == "unrated"
 
 
 @pytest.mark.asyncio
