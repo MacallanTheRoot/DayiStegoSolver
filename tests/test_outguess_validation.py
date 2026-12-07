@@ -127,6 +127,7 @@ class OutguessValidationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(command.await_count, 2)
         self.assertFalse(result.extraction_succeeded)
+        self.assertIsNone(result.extraction_confidence)
         self.assertFalse(extraction_evidence_success(result))
         self.assertEqual(result.return_code, 1)
         self.assertIn("Bulunan şifre: Yok", result.stdout)
@@ -161,6 +162,7 @@ class OutguessValidationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(result.extraction_succeeded)
         self.assertTrue(extraction_evidence_success(result))
+        self.assertEqual(result.extraction_confidence, "high")
         self.assertIn("Bulunan şifre: candidate", result.stdout)
 
     async def test_meaningful_printable_output_is_verified(self) -> None:
@@ -170,6 +172,7 @@ class OutguessValidationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertTrue(result.extraction_succeeded)
+        self.assertEqual(result.extraction_confidence, "medium")
 
     async def test_flag_output_is_verified(self) -> None:
         result, _, _ = await self._run(

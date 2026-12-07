@@ -31,7 +31,7 @@ from dayi.image_analysis import (
     sanitize_image_text,
 )
 from dayi.persona import log_artifact
-from dayi.reporter import ToolResult
+from dayi.reporter import ToolResult, collect_ocr_evidence
 from dayi.scanner import ArtifactFinding, scan_artifacts, scan_text
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_LENGTH,
@@ -915,8 +915,8 @@ def _deduplicate(findings: list[OCRFinding]) -> list[OCRFinding]:
         flags = tuple(dict.fromkeys(flag for item in group for flag in item.flags_found))
         chains: dict[str, tuple[str, ...]] = {}
         for item in group:
-            for flag in item.flags_found:
-                chains.setdefault(flag, item.decoder_chain_for(flag))
+            for flag, chain in item.iter_flag_decoder_chains():
+                chains.setdefault(flag, chain)
         confidence = _confidence(strongest.text, flags, strongest.mean_word_confidence, len(group))
         candidate = replace(
             strongest,
@@ -924,6 +924,7 @@ def _deduplicate(findings: list[OCRFinding]) -> list[OCRFinding]:
             flag_decoder_chains=tuple(
                 (flag, chains.get(flag, ())) for flag in flags
             ),
+            variant_flag_decoder_chains=tuple(strongest.iter_flag_decoder_chains()),
             confidence=confidence,
             repeated_count=len(group),
             evidence=tuple(dict.fromkeys((*strongest.evidence, *(
@@ -1088,6 +1089,7 @@ async def run_ocr_scanner(
         extracted_flags=extracted_flags,
         artifacts_found=artifacts,
         ocr_findings=findings[:25 if verbose else 10],
+        ocr_flag_evidence=collect_ocr_evidence(TOOL_NAME, all_raw),
     )
 
 

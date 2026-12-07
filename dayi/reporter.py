@@ -28,14 +28,16 @@ import math
 import re
 import shutil
 import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dayi import __version__
 from dayi.ctfshit_resolver import resolve_writeup_exporter
 from dayi.document.model import DocumentFinding
+from dayi.extraction import ExtractionConfidence
 from dayi.forensics import TargetIntegrity, ToolVersion
 from dayi.image_analysis import OCRFinding, QRFinding
 from dayi.provenance import ProvenanceObservations
@@ -44,7 +46,11 @@ from dayi.scanner import AnalysisLimit, ArtifactFinding
 
 logger = logging.getLogger("dayi")
 
-REPORT_SCHEMA_VERSION = 2
+REPORT_SCHEMA_VERSION = 3
+
+Confidence = Literal["confirmed", "likely", "possible"]
+ConfidenceSource = Literal["pattern_match", "document", "ocr", "qr", "extraction", "artifact"]
+_CONFIDENCE_RANK: dict[Confidence, int] = {"possible": 0, "likely": 1, "confirmed": 2}
 
 
 class JsonReportSerializationError(ValueError):
@@ -54,6 +60,24 @@ class JsonReportSerializationError(ValueError):
 # ---------------------------------------------------------------------------
 # Data Models (plain dataclasses, zero external dependencies)
 # ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class FlagEvidence:
+    """A flag's classification and the source that supports it."""
+
+    tool: str
+    source: str
+    kind: Literal["pattern_match", "ocr"]
+    raw_confidence: str | None
+    normalized_confidence: Confidence
+    decoder_chain: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FlagConfidence:
+    normalized_confidence: Confidence
+    evidence: tuple[FlagEvidence, ...]
+
 
 @dataclass
 class ToolResult:
@@ -78,6 +102,8 @@ class ToolResult:
     ocr_findings: list[OCRFinding] = field(default_factory=list)
     qr_findings: list[QRFinding] = field(default_factory=list)
     analysis_limits: list[AnalysisLimit] = field(default_factory=list)
+    extraction_confidence: ExtractionConfidence | None = field(default=None, kw_only=True)
+    ocr_flag_evidence: dict[str, list[FlagEvidence]] = field(default_factory=dict, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -112,6 +138,7 @@ class ScanReport:
     full_scan: bool | None = None
     artifact_provenance: ProvenanceObservations | None = None
     provenance_limits: tuple[tuple[str, AnalysisLimit], ...] = ()
+    flag_confidence: dict[str, FlagConfidence] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +172,7 @@ def _markdown_fence(text: str) -> str:
 _SCAN_STATUS_LABELS = {
     "completed": "analiz hattı normal şekilde bitti "
                  "(her aracın başarılı olduğu anlamına gelmez)",
-    "early_stopped": "doğrulanmış flag sonrası kalan analiz çalıştırılmadı; "
+    "early_stopped": "bildirilen flag sonrası kalan analiz çalıştırılmadı; "
                      "tarama tam değil",
     "cancelled": "tarama iptal edildi; sonuçlar kısmi olabilir",
     "failed": "çalıştırıcı ölümcül bir hatayla durdu; sonuçlar kısmi olabilir",
@@ -279,6 +306,105 @@ def _build_flag_attribution(tool_results: list[ToolResult]) -> dict[str, list[st
                 attribution[flag].append(source)
 
     return attribution
+
+
+def normalize_confidence(
+    source: ConfidenceSource, raw: str | None, decoder_chain: tuple[str, ...] = (),
+) -> Confidence:
+    """Map producer values to evidence strength without making delivery decisions."""
+    if source == "pattern_match":
+        return "confirmed"
+    if source == "artifact":
+        return "possible"
+    if source == "ocr" and "ocr-repair" in decoder_chain:
+        return "likely" if raw in {"confirmed", "high", "medium"} else "possible"
+    if raw == "confirmed":
+        return "confirmed"
+    if raw in {"high", "medium"}:
+        return "likely"
+    return "possible"
+
+
+def _strongest_confidence(values: Iterable[Confidence], default: Confidence = "possible") -> Confidence:
+    strongest: Confidence | None = None
+    for value in values:
+        if strongest is None or _CONFIDENCE_RANK[value] > _CONFIDENCE_RANK[strongest]:
+            strongest = value
+    return default if strongest is None else strongest
+
+
+def _ocr_flag_source(finding: OCRFinding) -> str:
+    prefix = "document:ocr" if finding.source.startswith("document_extracted/") else "ocr"
+    return f"{prefix}:{finding.source}:{finding.variant.name}"
+
+
+def collect_ocr_evidence(tool: str, findings: list[OCRFinding]) -> dict[str, list[FlagEvidence]]:
+    """Keep the actual variant and chain before text and display deduplication."""
+    evidence: dict[str, dict[FlagEvidence, None]] = {}
+    for finding in findings:
+        source = _ocr_flag_source(finding)
+        for flag, chain in finding.iter_flag_decoder_chains():
+            item = FlagEvidence(
+                tool, source, "ocr", finding.confidence,
+                normalize_confidence("ocr", finding.confidence, chain), chain,
+            )
+            evidence.setdefault(flag, {})[item] = None
+    return {flag: list(items) for flag, items in evidence.items()}
+
+
+def collect_flag_confidence(
+    results: list[ToolResult], flags: list[str],
+) -> dict[str, FlagConfidence]:
+    """Deduplicate identical evidence and keep the strongest class per flag."""
+    seen: dict[str, dict[FlagEvidence, None]] = {flag: {} for flag in flags}
+    for result in results:
+        ocr = {flag: items for flag, items in result.ocr_flag_evidence.items() if items}
+        legacy_ocr_sources: set[tuple[str, str]] = set()
+        for finding in result.ocr_findings:
+            legacy_ocr_sources.update((flag, finding.source) for flag in finding.flags_found)
+        if any(flag not in ocr for flag, _ in legacy_ocr_sources):
+            for flag, items in collect_ocr_evidence(result.tool_name, result.ocr_findings).items():
+                ocr.setdefault(flag, items)
+        reported = set(result.flags_found)
+        for hits in result.extracted_flags.values():
+            reported.update(hits)
+        attributed: set[str] = set()
+        for flag, items in ocr.items():
+            if flag in reported and flag in seen:
+                seen[flag].update(dict.fromkeys(items))
+        for sources, is_stream in ((result.stream_flags, True), (result.extracted_flags, False)):
+            for source, hits in sources.items():
+                for flag in hits:
+                    if flag in reported and flag in seen:
+                        attributed.add(flag)
+                        ocr_source = (
+                            source.startswith(("ocr:", "document:ocr:"))
+                            or (flag, source) in legacy_ocr_sources
+                        )
+                        if is_stream or flag not in ocr or not ocr_source:
+                            item = FlagEvidence(result.tool_name, source, "pattern_match", None, "confirmed")
+                            seen[flag][item] = None
+        for flag in result.flags_found:
+            if flag in seen and flag not in attributed and flag not in ocr:
+                item = FlagEvidence(result.tool_name, result.tool_name, "pattern_match", None, "confirmed")
+                seen[flag][item] = None
+    return {
+        flag: FlagConfidence(
+            _strongest_confidence(item.normalized_confidence for item in items),
+            tuple(items),
+        )
+        for flag, items in seen.items()
+    }
+
+
+def _ocr_finding_confidence(finding: OCRFinding) -> Confidence:
+    observations = finding.variant_flag_decoder_chains
+    if observations is None:
+        observations = tuple(finding.iter_flag_decoder_chains())
+    return _strongest_confidence(
+        (normalize_confidence("ocr", finding.confidence, chain) for _, chain in observations),
+        default=normalize_confidence("ocr", finding.confidence, finding.decoder_chain),
+    )
 
 
 def _format_artifact(finding: ArtifactFinding) -> str:
@@ -847,22 +973,45 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         output_path: Destination file path.
     """
     attribution = _build_flag_attribution(report.tool_results)
+    classified = report.flag_confidence is not None
+
+    def _artifact(finding: ArtifactFinding) -> dict[str, str | None]:
+        result = _artifact_to_dict(finding)
+        if classified:
+            result["raw_confidence"] = None
+            result["normalized_confidence"] = normalize_confidence("artifact", None)
+        return result
+
+    def _document(finding: DocumentFinding) -> dict[str, object]:
+        result = finding.to_dict()
+        if classified:
+            result["normalized_confidence"] = normalize_confidence("document", finding.confidence)
+        return result
 
     def _ocr_to_dict(finding: OCRFinding) -> dict[str, object]:
         result = finding.to_dict()
         confidence = finding.mean_word_confidence
         if confidence is not None and not math.isfinite(confidence):
             result["mean_word_confidence"] = None
+        if classified:
+            result["normalized_confidence"] = _ocr_finding_confidence(finding)
+            if finding.variant_flag_decoder_chains is not None:
+                result["variant_flag_decoder_chains"] = [
+                    {"flag": flag, "decoder_chain": chain}
+                    for flag, chain in finding.variant_flag_decoder_chains
+                ]
         return result
 
     def _qr_to_dict(finding: QRFinding) -> dict[str, object]:
         result = finding.to_dict()
         if any(not math.isfinite(coordinate) for point in finding.polygon for coordinate in point):
             result["polygon"] = []
+        if classified:
+            result["normalized_confidence"] = normalize_confidence("qr", finding.confidence)
         return result
 
     def _tool_to_dict(tr: ToolResult) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "tool":            tr.tool_name,
             "command":         tr.command,
             "return_code":     tr.return_code,
@@ -876,13 +1025,19 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
             "extracted_dir":   tr.extracted_dir,
             "extracted_flags": tr.extracted_flags,
             "stream_flags":    tr.stream_flags,
-            "artifacts_found": [_artifact_to_dict(item) for item in tr.artifacts_found],
-            "document_findings": [item.to_dict() for item in tr.document_findings],
+            "artifacts_found": [_artifact(item) for item in tr.artifacts_found],
+            "document_findings": [_document(item) for item in tr.document_findings],
             "ocr_findings": [_ocr_to_dict(item) for item in tr.ocr_findings],
             "qr_findings": [_qr_to_dict(item) for item in tr.qr_findings],
             "stdout":          _truncate(tr.stdout),
             "stderr":          _truncate(tr.stderr),
         }
+        if classified and tr.extraction_confidence is not None:
+            payload["extraction_confidence"] = {
+                "raw_confidence": tr.extraction_confidence,
+                "normalized_confidence": normalize_confidence("extraction", tr.extraction_confidence),
+            }
+        return payload
 
     forensic_meta: dict[str, Any] = {}
     if report.target_integrity is not None:
@@ -893,7 +1048,7 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         }
 
     payload: dict[str, Any] = {
-        "schema_version": REPORT_SCHEMA_VERSION if report.artifact_provenance is not None else 1,
+        "schema_version": REPORT_SCHEMA_VERSION if classified else (2 if report.artifact_provenance is not None else 1),
         "full_scan": report.full_scan,
         "meta": {
             "tool":         f"Dayı Stego Solver v{__version__}",
@@ -907,7 +1062,7 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         },
         "all_flags_found":  report.all_flags,
         "flag_attribution": attribution,
-        "artifacts_found":  [_artifact_to_dict(item) for item in report.all_artifacts],
+        "artifacts_found":  [_artifact(item) for item in report.all_artifacts],
         "retained_workspace": report.retained_workspace,
         "scan_status":      report.scan_status,
         "plugins_not_run":  (
@@ -935,6 +1090,8 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
     }
     if report.artifact_provenance is not None:
         payload["artifact_provenance"] = asdict(report.artifact_provenance)
+    if report.flag_confidence is not None:
+        payload["flag_confidence"] = {flag: asdict(item) for flag, item in report.flag_confidence.items()}
 
     try:
         serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)

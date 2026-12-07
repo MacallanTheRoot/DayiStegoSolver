@@ -35,6 +35,7 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 MANIFEST_SCHEMA = Path(__file__).with_name("manifest.schema.json")
 REPORT_SCHEMA = Path("dayi/schemas/report-v1.json")
 REPORT_SCHEMA_V2 = Path("dayi/schemas/report-v2.json")
+REPORT_SCHEMA_V3 = Path("dayi/schemas/report-v3.json")
 TECHNIQUES = {technique.name: technique for technique in generate.TECHNIQUES}
 SCAN_PATH = "/usr/local/bin:/usr/bin:/bin"
 # Dayı gives native tools 2 seconds to respond to SIGTERM before escalation.
@@ -122,6 +123,7 @@ class Scanner:
     package_version: str
     report_schema: bytes
     report_schema_v2: bytes | None = None
+    report_schema_v3: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -457,6 +459,7 @@ def evaluate(
             "target_integrity": report["meta"].get("target_integrity"),
             "tool_versions": report["meta"].get("tool_versions"),
             **({"artifact_provenance": report["artifact_provenance"]} if "artifact_provenance" in report else {}),
+            **({"flag_confidence": report["flag_confidence"]} if "flag_confidence" in report else {}),
         } if report is not None else None,
         "correctness": {
             "tp": tp, "fp": fp, "fn": fn, "tn": int(not expected and not observed and complete),
@@ -585,6 +588,8 @@ def measure(
     schemas = {1: Draft202012Validator(_strict_json(scanner.report_schema))}
     if scanner.report_schema_v2 is not None:
         schemas[2] = Draft202012Validator(_strict_json(scanner.report_schema_v2))
+    if scanner.report_schema_v3 is not None:
+        schemas[3] = Draft202012Validator(_strict_json(scanner.report_schema_v3))
     rows = []
     repetitions = []
     start = time.monotonic()
@@ -654,18 +659,19 @@ def _pinned_scanner(source: Path, revision: str) -> tuple[Scanner, str]:
     report_schema = (source / REPORT_SCHEMA).read_bytes()
     if report_schema != (CHECKOUT / REPORT_SCHEMA).read_bytes():
         raise BenchmarkError("Worktree report schema differs from the pinned scanner")
-    report_schema_v2 = None
-    if (source / REPORT_SCHEMA_V2).is_file():
-        report_schema_v2 = (source / REPORT_SCHEMA_V2).read_bytes()
-        if report_schema_v2 != (CHECKOUT / REPORT_SCHEMA_V2).read_bytes():
-            raise BenchmarkError("Worktree report v2 schema differs from the pinned scanner")
+    additional_schemas: list[bytes | None] = []
+    for schema_version, path in ((2, REPORT_SCHEMA_V2), (3, REPORT_SCHEMA_V3)):
+        schema = (source / path).read_bytes() if (source / path).is_file() else None
+        if schema is not None and schema != (CHECKOUT / path).read_bytes():
+            raise BenchmarkError(f"Worktree report v{schema_version} schema differs from the pinned scanner")
+        additional_schemas.append(schema)
     python = str(Path(sys.executable).absolute())
     package = subprocess.run(
         [python, "-I", "-B", "-c", SOURCE_IMPORT + "print(dayi.__version__)", str(source)],
         cwd=source, env=scanner_environment(source), check=True, timeout=10,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ).stdout.decode("ascii").strip()
-    return Scanner(python, source, package, report_schema, report_schema_v2), sha256(archive).hexdigest()
+    return Scanner(python, source, package, report_schema, *additional_schemas), sha256(archive).hexdigest()
 
 
 def _environment(scanner: Scanner) -> dict[str, Any]:
@@ -749,6 +755,8 @@ def _run_benchmark(args: argparse.Namespace, interrupted: Callable[[], bool]) ->
         }
         if scanner.report_schema_v2 is not None:
             metadata["report_schema_v2_sha256"] = sha256(scanner.report_schema_v2).hexdigest()
+        if scanner.report_schema_v3 is not None:
+            metadata["report_schema_v3_sha256"] = sha256(scanner.report_schema_v3).hexdigest()
         _write_json(output / "run.json", metadata)
         data = measure(corpus.fixtures, config, scanner, output, metadata["environment"], interrupted)
         if interrupted():

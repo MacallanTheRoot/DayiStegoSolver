@@ -116,10 +116,11 @@ creates a mode-0700 directory and retains the raw `report.json` and evaluated
 `results.json`. The latter is written last and marks the end of measurement.
 An interruption preserves evidence already written. Use a new directory on
 retry. This protects previous runs and trusts the caller's private directory
-and interpreter environment.
+and interpreter environment. A schema mismatch detected during setup can
+leave the archived scanner in that directory before a run record is written.
 
 The runner uses the checkout's committed `HEAD` Dayı files from a Git archive.
-It selects the archived v1 or v2 schema by `schema_version` and validates with
+It selects the archived v1, v2 or v3 schema by `schema_version` and validates with
 the same schema bytes used for the recorded hash. It records the commit, archive and runner hashes, package
 and Python versions, manifest hash, execution configuration and local
 dependency inventory. Native installations also contribute the bounded
@@ -146,7 +147,8 @@ scanner dependency plan.
   provenance and its resource-limit observations are retained separately
   from solver correctness and execution-health classification. The unchanged
   end-to-end process watchdog includes provenance time. Observation work can
-  affect completion near the deadline.
+  affect completion near the deadline. V3 confidence observations are kept
+  with the report evidence. Scoring still uses the flag list and expected answers.
 - The subprocess gets a fresh environment with only the fixed system
   executable path, locale/timezone and private home/config/temp paths. CTFd,
   Discord and ambient proxy or loader settings are absent. The runner never
