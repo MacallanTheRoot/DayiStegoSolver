@@ -73,6 +73,7 @@ All notable changes to Dayı Stego Solver are documented here.
   individual evidence sources, passive hints, and extracted-artifact
   provenance. Filenames, extracted text, and tool output appear as escaped
   text. The report uses the same safe output path handling as TXT and JSON.
+  An HTML output path that points to the scan input is refused.
 
 ### Security
 

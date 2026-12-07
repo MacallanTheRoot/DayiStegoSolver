@@ -586,7 +586,8 @@ matches, OCR-repaired candidates, passive hints, and recorded artifact
 provenance. A flag can display several observations with different confidence
 levels. The report preserves partial scan status and displays extracted text,
 filenames, and tool output as text. Use a trusted output path as you would for
-TXT and JSON.
+TXT and JSON. If the HTML output path points to the scan input, Dayı asks for
+a different output path.
 
 ### Versioned JSON reports
 
@@ -1411,7 +1412,8 @@ OCR ile düzeltilmiş adayları, pasif ipuçlarını ve kaydedilmiş çıkarım 
 gösterir. Bir flag için farklı güven düzeylerine sahip birden fazla gözlem
 gösterilebilir. Rapor, kısmi tarama durumunu korur ve çıkarılan metni, dosya
 adlarını ve araç çıktılarını düz metin olarak gösterir. TXT ve JSON raporlarında
-olduğu gibi güvenilir bir çıktı yolu kullanın.
+olduğu gibi güvenilir bir çıktı yolu kullanın. HTML çıktı yolu tarama girdisini
+gösteriyorsa Dayı farklı bir çıktı yolu ister.
 
 ### Sürümlü JSON raporları
 

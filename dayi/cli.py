@@ -560,6 +560,7 @@ _OUTPUT_REFUSAL_TEXT = {
     "hard-link": "dosyanın başka sabit bağlantıları var; eklemek onları da değiştirir",
     "invalid-name": "geçerli bir dosya adı yok",
     "unsupported-platform": "bu platformda güvenli yazma desteklenmiyor",
+    "source-alias": "rapor yolu tarama girdisi ile aynı dosyayı gösteriyor. Farklı bir çıktı yolu seç",
 }
 
 
@@ -607,7 +608,10 @@ async def async_main(args: argparse.Namespace) -> int:
     if report is not None:
         output_path: Path = args.output
         try:
-            write_report(report, output_path, fmt=args.format)
+            if args.format == "html":
+                write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
+            else:
+                write_report(report, output_path, fmt=args.format)
         except JsonReportSerializationError:
             logger.error("[✗] Yeğenim rapor geçerli JSON olarak serileştirilemedi.")
             return exit_code or 1

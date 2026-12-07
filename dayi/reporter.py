@@ -1110,13 +1110,17 @@ def report_output_path(output_path: Path, fmt: str) -> Path:
     return output_path.with_suffix(suffix)
 
 
-def write_report(report: ScanReport, output_path: Path, fmt: str = "txt") -> None:
-    """Write a TXT, JSON or HTML report with the appropriate extension."""
+def write_report(
+    report: ScanReport, output_path: Path, fmt: str = "txt", *, protected_source: Path | None = None,
+) -> None:
+    """Write a report with the appropriate extension and optional HTML input protection."""
     fmt = fmt.lower()
     output_path = report_output_path(output_path, fmt)
     if fmt == "json":
         write_json_report(report, output_path)
     elif fmt == "html":
-        write_output_text(output_path, render_html_report(_report_payload(report)))
+        write_output_text(
+            output_path, render_html_report(_report_payload(report)), protected_source=protected_source,
+        )
     else:
         write_txt_report(report, output_path)

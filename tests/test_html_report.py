@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dayi import cli, reporter
+from dayi import cli, reporter, safe_output
 from dayi.image_analysis import OCRFinding, OCRVariant
 from dayi.provenance import ArtifactParent, ArtifactProvenance, ProvenanceObservations
 from dayi.runner import DayiRunner
@@ -35,6 +35,7 @@ def test_scan_cli_writes_html_with_mixed_evidence(
     target = tmp_path / "mixed & sample.txt"
     target.write_text("CTF{direct}", encoding="utf-8")
     output = tmp_path / "report.html"
+    output.write_text("previous report", encoding="utf-8")
 
     async def run(context: PluginContext) -> reporter.ToolResult:
         direct = context.flag_pattern.findall(context.target.read_text(encoding="utf-8"))
@@ -76,6 +77,62 @@ def test_scan_cli_writes_html_with_mixed_evidence(
     assert html.count("<code>ocr-repair</code>") >= 2
     assert "direct.txt" in html
     assert "https://example.invalid/hint" in html
+
+
+@pytest.mark.parametrize("alias", ["default", "extension", "symlink_input", "hardlink"])
+def test_html_scan_preserves_input_when_output_aliases_it(
+    alias: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    source = Path("dayi_rapor.html")
+    original = b"CTF{keep_the_input}"
+    source.write_bytes(original)
+    target = source
+    output_args: list[str] = []
+    if alias == "extension":
+        output_args = ["--output", "dayi_rapor.txt"]
+    elif alias == "symlink_input":
+        target = Path("scan-input.txt")
+        target.symlink_to(source)
+    elif alias == "hardlink":
+        destination = Path("report.html")
+        destination.hardlink_to(source)
+        output_args = ["--output", str(destination)]
+    original_paths = set(tmp_path.iterdir())
+
+    monkeypatch.setattr(cli, "DayiRunner", partial(DayiRunner, registry=PluginRegistry(())))
+    monkeypatch.setattr(cli, "build_integration", lambda **kwargs: None)
+    monkeypatch.setattr(sys, "argv", ["dayi", "scan", str(target), "--format", "html", *output_args])
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 1
+    assert "tarama girdisi" in capsys.readouterr().out
+    assert source.read_bytes() == original
+    assert set(tmp_path.iterdir()) == original_paths
+    if alias == "hardlink":
+        assert Path("report.html").samefile(source)
+
+
+def test_html_publication_checks_destination_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "input.txt"
+    source.write_bytes(b"input bytes")
+    destination = tmp_path / "report.html"
+    report = reporter.ScanReport(str(source), "CTF", None, "start", "finish", [], [])
+    original_check = safe_output._publish_checks
+
+    def link_before_publication(parent_fd: int, name: str):
+        destination.hardlink_to(source)
+        return original_check(parent_fd, name)
+
+    monkeypatch.setattr(safe_output, "_publish_checks", link_before_publication)
+    with pytest.raises(UnsafeOutputPathError, match="protected input file"):
+        reporter.write_report(report, destination, "html", protected_source=source)
+    assert destination.samefile(source)
+    assert source.read_bytes() == b"input bytes"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [source.name, destination.name]
 
 
 def test_partial_report_snapshot_and_untrusted_text(tmp_path: Path) -> None:
