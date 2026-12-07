@@ -33,6 +33,7 @@ from pathlib import Path
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
+from dayi.messages import message
 from dayi.plugin_inspector import (
     inspect_plugins,
     render_json as render_plugins_json,
@@ -58,7 +59,7 @@ def _positive_float(value: str) -> float:
     """Parse a strictly positive floating-point CLI value."""
     parsed = float(value)
     if parsed <= 0:
-        raise argparse.ArgumentTypeError("value must be greater than zero")
+        raise argparse.ArgumentTypeError(message("cli.validation.positive"))
     return parsed
 
 
@@ -66,7 +67,7 @@ def _positive_int(value: str) -> int:
     """Parse a strictly positive integer CLI value."""
     parsed = int(value)
     if parsed <= 0:
-        raise argparse.ArgumentTypeError("value must be greater than zero")
+        raise argparse.ArgumentTypeError(message("cli.validation.positive"))
     return parsed
 
 
@@ -74,7 +75,7 @@ def _nonnegative_int(value: str) -> int:
     """Parse a non-negative integer CLI value."""
     parsed = int(value)
     if parsed < 0:
-        raise argparse.ArgumentTypeError("value must not be negative")
+        raise argparse.ArgumentTypeError(message("cli.validation.nonnegative"))
     return parsed
 
 
@@ -101,203 +102,164 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
     # ── Core arguments ────────────────────────────────────────────────────────
     parser.add_argument(
         "target",
-        metavar="DOSYA",
+        metavar=message("cli.metavar.target"),
         type=Path,
-        help="Analiz edilecek hedef dosya (görsel, ses, vb.)",
+        help=message("cli.help.target"),
     )
     parser.add_argument(
         "--flag", "-f",
         metavar="REGEX",
         default=None,
-        help=(
-            "Aranacak özel flag regex deseni. Verilmezse yerleşik yaygın CTF "
-            "desenleri kullanılır"
-        ),
+        help=message("cli.help.flag"),
     )
     parser.add_argument(
         "--wordlist", "-w",
         metavar="WORDLIST",
         type=Path,
         default=None,
-        help="Şifreli araçlar için wordlist dosyası (örn: rockyou.txt)",
+        help=message("cli.help.wordlist"),
     )
     parser.add_argument(
         "--require-wordlist",
         action="store_true",
-        help=(
-            "İstenen wordlist çözülemezse taramayı başlatmadan hata ver. "
-            "Varsayılan davranış wordlist olmadan kısıtlı taramaya devam etmektir"
-        ),
+        help=message("cli.help.require_wordlist"),
     )
     parser.add_argument(
         "--output", "-o",
-        metavar="ÇIKTI",
+        metavar=message("cli.metavar.output"),
         type=Path,
         default=Path("dayi_rapor"),
-        help="Çıktı dosyasının adı (uzantısız). Varsayılan: dayi_rapor",
+        help=message("cli.help.output"),
     )
     parser.add_argument(
         "--workspace-dir",
         metavar="PATH",
         type=Path,
         default=None,
-        help=(
-            "Benzersiz analiz çalışma alanlarının oluşturulacağı üst klasör. "
-            "Varsayılan: sistem geçici dizini"
-        ),
+        help=message("cli.help.workspace"),
     )
     parser.add_argument(
         "--format",
         choices=["txt", "json", "html"],
         default="txt",
-        help="Rapor formatı: txt (varsayılan), json veya html",
+        help=message("cli.help.format"),
     )
     parser.add_argument(
         "--timeout", "-t",
-        metavar="SANIYE",
+        metavar=message("cli.metavar.timeout"),
         type=_positive_float,
         default=60.0,
-        help="Her araç için maksimum bekleme süresi (saniye). Varsayılan: 60",
+        help=message("cli.help.timeout"),
     )
     parser.add_argument(
         "--threads",
         metavar="N",
         type=_positive_int,
         default=8,
-        help="Brute-force için eş zamanlı işlem sayısı. Varsayılan: 8",
+        help=message("cli.help.threads"),
     )
     parser.add_argument(
         "--bf-limit",
         metavar="N",
         type=_nonnegative_int,
         default=1000,
-        help=(
-            "Python brute-force araçları (steghide_bf, outguess_bf) için "
-            "denenecek maksimum şifre sayısı. 0 = sınırsız (tehlikeli!). "
-            "Varsayılan: 1000. stegseek sınırı yok, onunla dene."
-        ),
+        help=message("cli.help.brute_force_limit"),
     )
     parser.add_argument(
         "--log-file",
         metavar="LOG",
         type=str,
         default=None,
-        help="Log dosyası yolu (isteğe bağlı)",
+        help=message("cli.help.log_file"),
     )
     parser.add_argument(
         "--verbose", "-v",
         action="store_true",
-        help="Ayrıntılı debug çıktısı",
+        help=message("cli.help.verbose"),
     )
     parser.add_argument(
         "--ocr-lang",
         metavar="LANG",
         type=_ocr_language,
         default="eng",
-        help="Tesseract dil paketi ifadesi (örn: eng, tur, eng+tur). Varsayılan: eng",
+        help=message("cli.help.ocr_language"),
     )
     parser.add_argument(
         "--ocr-exhaustive",
         action="store_true",
-        help="Güvenlik sınırlarını koruyarak ek OCR dönüş/işleme geçişlerini çalıştır",
+        help=message("cli.help.ocr_exhaustive"),
     )
     parser.add_argument(
         "--full-scan",
         action="store_true",
-        help=(
-            "Onaylı flag bulunduktan sonra durma; uygun tüm eklentileri çalıştır. "
-            "Atlama kuralları, süre ve kaynak sınırları aynen geçerlidir; "
-            "tarama daha uzun sürebilir"
-        ),
+        help=message("cli.help.full_scan"),
     )
 
     # ── v2.0 Integration arguments ────────────────────────────────────────────
     integration_group = parser.add_argument_group(
-        "Otomasyon / Integration (v2.0)",
-        "Flag bulunduğunda anında CTFd'ye gönder veya Discord'a bildir.",
+        message("cli.help.integration_title"),
+        message("cli.help.integration_description"),
     )
     integration_group.add_argument(
         "--webhook",
         metavar="URL",
         type=str,
         default=None,
-        help=(
-            "Discord incoming webhook URL. "
-            "Bulunan her flag için embed mesaj gönderir. Gizli değerler için "
-            "DAYI_DISCORD_WEBHOOK_URL kullanılması önerilir."
-        ),
+        help=message("cli.help.webhook"),
     )
     integration_group.add_argument(
         "--ctfd-url",
         metavar="URL",
         type=str,
         default=None,
-        help=(
-            "CTFd platform URL (örn: https://ctf.example.com). Flag otomatik "
-            "gönderilir. HTTPS zorunlu; şifresiz HTTP yalnız bu makine "
-            "(localhost, 127.0.0.0/8, ::1) için veya --ctfd-allow-http ile."
-        ),
+        help=message("cli.help.ctfd_url"),
     )
     integration_group.add_argument(
         "--ctfd-allow-http",
         action="store_true",
         default=False,
-        help=(
-            "Uzak bir CTFd sunucusuna şifresiz HTTP ile bağlanmaya bilerek izin "
-            "ver. Token ve flag'ler ağda açık metin gider; TLS doğrulaması "
-            "HTTPS adreslerde kapanmaz."
-        ),
+        help=message("cli.help.ctfd_allow_http"),
     )
     integration_group.add_argument(
         "--ctfd-token",
         metavar="TOKEN",
         type=str,
         default=None,
-        help=(
-            "CTFd API token (Profil → API Token sayfasından alınır). Gizli değerler "
-            "için DAYI_CTFD_TOKEN kullanılması önerilir."
-        ),
+        help=message("cli.help.ctfd_token"),
     )
     integration_group.add_argument(
         "--challenge-id",
         metavar="ID",
         type=int,
         default=None,
-        help="CTFd challenge ID'si. Flag bu challenge'a karşı gönderilir.",
+        help=message("cli.help.challenge_id"),
     )
     integration_group.add_argument(
         "--challenge-name",
         metavar="NAME",
         type=str,
         default=None,
-        help="Challenge adı (Discord embed'de görünür). Varsayılan: 'Dayı Auto-Solve'",
+        help=message("cli.help.challenge_name"),
     )
 
     # ── v3.0 Writeup argument ─────────────────────────────────────────────────
     writeup_group = parser.add_argument_group(
-        "Write-up Üretimi (v3.0)",
-        "Analiz bittikten sonra otomatik Markdown write-up belgesi oluştur.",
+        message("cli.help.writeup_title"),
+        message("cli.help.writeup_description"),
     )
     writeup_group.add_argument(
         "--writeup",
         metavar="WRITEUP.md",
         type=Path,
         default=None,
-        help=(
-            "Otomatik Markdown write-up dosyasının kaydedileceği yol. "
-            "Örn: writeup.md — ctfshit varsa zengin format, yoksa yedek format kullanılır."
-        ),
+        help=message("cli.help.writeup"),
     )
     writeup_group.add_argument(
         "--ctfshit-path",
         metavar="PATH",
         type=Path,
         default=None,
-        help=(
-            "İsteğe bağlı ctfshitcli checkout yolu. Verilmezse "
-            "DAYI_CTFSHIT_PATH ve kurulu csl-ctfshitcli paketi denenir; "
-            "yakındaki checkout'lar otomatik yüklenmez."
-        ),
+        help=message("cli.help.ctfshit_path"),
     )
 
     return parser
@@ -307,10 +269,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level parser and its explicit scan command."""
     parser = argparse.ArgumentParser(
         prog="dayi",
-        description=(
-            f"Dayı Stego Solver v{__version__} — "
-            "CTF Steganography Brute-force & Analysis Tool"
-        ),
+        description=message("cli.help.description", version=__version__),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
@@ -322,53 +281,35 @@ def build_arg_parser() -> argparse.ArgumentParser:
     scan_parser = subparsers.add_parser(
         "scan",
         parents=[_build_scan_parent_parser()],
-        help="Bir hedef dosyada steganografi ve forensics taraması çalıştır",
-        description=(
-            "Hedef dosyayı tara. --flag verilmezse Dayı yaygın CTF flag "
-            "öneklerini muhafazakâr biçimde arar."
-        ),
+        help=message("cli.help.scan"),
+        description=message("cli.help.scan_description"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Örnekler / Examples:
-  dayi scan photo.jpg
-  dayi scan photo.jpg --flag "CTF{.*?}" --wordlist rockyou.txt
-  dayi scan --flag "FLAG{.*?}" --output sonuc --format json image.png
-        """,
+        epilog=message("cli.help.scan_examples"),
     )
     scan_parser.set_defaults(command="scan")
     doctor_parser = subparsers.add_parser(
         "doctor",
-        help="Çekirdek kurulumu ve isteğe bağlı kabiliyetleri denetle",
-        description=(
-            "Ağ erişimi veya hedef taraması yapmadan Python, paket, harici "
-            "araç ve isteğe bağlı modül durumunu denetle."
-        ),
+        help=message("cli.help.doctor"),
+        description=message("cli.help.doctor_description"),
     )
     doctor_parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
-        help="Tanı sonucunu kararlı JSON olarak stdout'a yaz",
+        help=message("cli.help.doctor_json"),
     )
     doctor_parser.add_argument(
         "--ctfshit-path",
         metavar="PATH",
         type=Path,
         default=None,
-        help=(
-            "Doctor için isteğe bağlı ctfshitcli checkout yolu. Verilmezse "
-            "DAYI_CTFSHIT_PATH ve kurulu csl-ctfshitcli paketi denetlenir; "
-            "doctor exporter kodunu içe aktarmaz."
-        ),
+        help=message("cli.help.doctor_ctfshit_path"),
     )
     doctor_parser.set_defaults(command="doctor")
     plugins_parser = subparsers.add_parser(
         "plugins",
-        help="Dinamik eklenti registry'sini güvenli biçimde incele",
-        description=(
-            "Paket içindeki güvenilir eklenti tanımlarını keşfet; runner veya "
-            "harici araç çalıştırmadan kayıt ve uygunluk durumunu göster."
-        ),
+        help=message("cli.help.plugins"),
+        description=message("cli.help.plugins_description"),
     )
     plugin_actions = plugins_parser.add_subparsers(
         dest="plugins_action",
@@ -377,13 +318,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     plugins_list_parser = plugin_actions.add_parser(
         "list",
-        help="Kayıtlı eklentileri ve keşif sorunlarını listele",
+        help=message("cli.help.plugins_list"),
     )
     plugins_list_parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
-        help="Eklenti listesini kararlı JSON olarak stdout'a yaz",
+        help=message("cli.help.plugins_json"),
     )
     plugins_list_parser.set_defaults(command="plugins", plugins_action="list")
     return parser
@@ -440,38 +381,29 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
 
     # ── Input validation ──────────────────────────────────────────────────────
     if not target.exists():
-        logger.error(
-            f"[✗] Yeğenim '{target}' diye bir dosya yok ortada. Doğru yolu ver bana!"
-        )
+        logger.error(message("cli.scan.input_missing", target=target))
         return None, 1
 
     if not target.is_file():
-        logger.error(f"[✗] '{target}' bir dosya değil. Klasör mü verdin bana?!")
+        logger.error(message("cli.scan.input_not_file", target=target))
         return None, 1
 
     wordlist_resolution = resolve_wordlist(args.wordlist)
     wordlist = wordlist_resolution.resolved
     if wordlist_resolution.requested is not None:
-        logger.info(f"[*] İstenen wordlist: {wordlist_resolution.requested}")
-        logger.info(f"[*] Çözülen wordlist: {wordlist or 'yok'}")
+        logger.info(message("cli.scan.wordlist_requested", path=wordlist_resolution.requested))
+        resolved_label = wordlist or message("cli.scan.wordlist_missing")
+        logger.info(message("cli.scan.wordlist_resolved", path=resolved_label))
     if wordlist_resolution.requested is not None and wordlist is None:
-        logger.warning(
-            "[!] İstenen wordlist çözülemedi; MAIN_FALLBACK/steghide_main_bf "
-            "ve MAIN_FINAL/outguess_main_bf devre dışı. Kısıtlı tarama devam edecek."
-        )
+        logger.warning(message("cli.scan.wordlist_unavailable"))
     if args.require_wordlist and wordlist is None:
-        requested_label = str(args.wordlist) if args.wordlist is not None else "yok"
-        logger.error(
-            "[✗] --require-wordlist etkin ancak kullanılabilir wordlist yok "
-            f"(istenen: {requested_label}). --wordlist ile geçerli bir dosya ver."
-        )
+        requested_label = str(args.wordlist) if args.wordlist is not None else message("cli.scan.wordlist_missing")
+        logger.error(message("cli.scan.wordlist_required", requested_label=requested_label))
         return None, 1
 
     pattern_config = build_flag_pattern_config(args.flag)
     if pattern_config is None:
-        logger.error(
-            "[✗] Geçersiz regex deseni! Düzgün bir tane ver bana, ben büyücü değilim."
-        )
+        logger.error(message("cli.scan.invalid_pattern"))
         return None, 1
 
     workspace_parent: Path | None = None
@@ -479,10 +411,7 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         try:
             workspace_parent = validate_workspace_parent(args.workspace_dir)
         except WorkspaceConfigurationError as exc:
-            logger.error(
-                "[✗] Yeğenim çalışma alanı klasörü hazırlanamadı: "
-                f"{exc}. Yazılabilir bir klasör ver."
-            )
+            logger.error(message("cli.scan.workspace_error", error=exc))
             return None, 1
 
     # ── Integration setup ─────────────────────────────────────────────────────
@@ -496,29 +425,28 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
     )
 
     # ── Summary log ───────────────────────────────────────────────────────────
-    logger.info(f"[*] Hedef dosya   : {target}")
-    logger.info(f"[*] Flag deseni   : {pattern_config.display}")
-    logger.info(f"[*] Desen kaynağı : {pattern_config.source}")
-    logger.info(f"[*] Wordlist      : {wordlist or 'Belirtilmedi'}")
-    logger.info(f"[*] Timeout       : {args.timeout}s per tool")
-    logger.info(f"[*] BF Threads    : {args.threads}")
-    logger.info(f"[*] BF Limit      : {args.bf_limit if args.bf_limit else 'Sınırsız (dikkat!)'}")
-    logger.info(
-        f"[*] Workspace üstü: {workspace_parent or 'Sistem geçici dizini'}"
-    )
+    logger.info(message("cli.scan.target", target=target))
+    logger.info(message("cli.scan.flag_pattern", pattern=pattern_config.display))
+    logger.info(message("cli.scan.pattern_source", source=pattern_config.source))
+    logger.info(message("cli.scan.wordlist", path=wordlist or message("cli.scan.not_specified")))
+    logger.info(message("cli.scan.timeout", seconds=args.timeout))
+    logger.info(message("cli.scan.threads", threads=args.threads))
+    limit = args.bf_limit or message("cli.scan.brute_force_unlimited")
+    logger.info(message("cli.scan.brute_force_limit", limit=limit))
+    workspace_label = workspace_parent or message("cli.scan.system_temp")
+    logger.info(message("cli.scan.workspace_parent", path=workspace_label))
     if args.full_scan:
-        logger.info("[*] Tam tarama  : Açık (flag bulununca durmayacağım)")
+        logger.info(message("cli.scan.full_scan"))
     if integration:
         channels = getattr(integration, "configured_channels", ())
         if not isinstance(channels, tuple):
             channels = ()
-        logger.info(f"[*] CTFd          : {'Aktif' if 'ctfd' in channels else 'Devre dışı'}")
-        logger.info(
-            f"[*] Webhook       : {'Aktif' if 'discord' in channels else 'Devre dışı'}"
-        )
-        logger.info(
-            f"[*] Challenge ID  : {'Yapılandırıldı' if 'ctfd' in channels else 'Belirtilmedi'}"
-        )
+        active = message("cli.scan.active")
+        disabled = message("cli.scan.disabled")
+        logger.info(message("cli.scan.ctfd_status", status=active if "ctfd" in channels else disabled))
+        logger.info(message("cli.scan.webhook_status", status=active if "discord" in channels else disabled))
+        challenge = message("cli.scan.configured" if "ctfd" in channels else "cli.scan.not_specified")
+        logger.info(message("cli.scan.challenge_id_status", status=challenge))
     logger.info("")
 
     runner = DayiRunner(
@@ -538,7 +466,7 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         full_scan=args.full_scan,
     )
 
-    logger.info("[*] Tarama başlıyor... Sabret yeğenim, Dayı çalışıyor.\n")
+    logger.info(message("cli.scan.starting"))
 
     # Wrap run_all in a Task for clean Ctrl+C cancellation
     task = asyncio.create_task(runner.run_all())
@@ -552,26 +480,14 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         return report, 130
 
 
-_OUTPUT_REFUSAL_TEXT = {
-    "symlink": "hedef bir sembolik bağlantı; takip etmiyorum",
-    "symlink-parent": "yoldaki bir klasör sembolik bağlantı; takip etmiyorum",
-    "not-regular": "hedef normal bir dosya değil",
-    "not-directory": "yoldaki bir bileşen klasör değil",
-    "hard-link": "dosyanın başka sabit bağlantıları var; eklemek onları da değiştirir",
-    "invalid-name": "geçerli bir dosya adı yok",
-    "unsupported-platform": "bu platformda güvenli yazma desteklenmiyor",
-    "source-alias": "rapor yolu tarama girdisi ile aynı dosyayı gösteriyor. Farklı bir çıktı yolu seç",
-}
-
-
 def _describe_output_error(exc: OSError, path: object) -> str:
     """Short Turkish reason plus the path the user asked for (no secrets)."""
     if isinstance(exc, UnsafeOutputPathError):
-        reason = _OUTPUT_REFUSAL_TEXT.get(exc.reason, exc.reason)
+        reason = message(f"cli.output.reason.{exc.reason}", fallback=exc.reason)
     else:
         reason = exc.strerror or type(exc).__name__
     filename = exc.filename if exc.filename is not None else path
-    return f"{reason} ({filename})"
+    return message("cli.output.error_details", reason=reason, filename=filename)
 
 
 async def async_main(args: argparse.Namespace) -> int:
@@ -592,16 +508,13 @@ async def async_main(args: argparse.Namespace) -> int:
         )
     except OSError as exc:
         print(
-            f"[✗] Yeğenim log dosyasını açamadım, taramaya başlamıyorum: "
-            f"{_describe_output_error(exc, args.log_file)}",
+            message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
             file=sys.stderr,
         )
         return 1
 
     logger.info(BANNER)
-    logger.info(
-        "[*] Hazırım yeğenim! Dosyayı teslim et, gerisini Dayı halleder...\n"
-    )
+    logger.info(message("cli.scan.ready"))
 
     report, exit_code = await _run_analysis(args, logger)
 
@@ -613,14 +526,14 @@ async def async_main(args: argparse.Namespace) -> int:
             else:
                 write_report(report, output_path, fmt=args.format)
         except JsonReportSerializationError:
-            logger.error("[✗] Yeğenim rapor geçerli JSON olarak serileştirilemedi.")
+            logger.error(message("cli.output.invalid_json"))
             return exit_code or 1
         except OSError as exc:
             logger.error(
-                f"[✗] Yeğenim raporu yazamadım: {_describe_output_error(exc, output_path)}"
+                message("cli.output.report_error", details=_describe_output_error(exc, output_path))
             )
             return exit_code or 1
-        logger.info(f"\n[✓] Rapor hazır yeğenim! → {report_output_path(output_path, args.format)}")
+        logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
         if args.writeup is not None:
@@ -632,7 +545,7 @@ async def async_main(args: argparse.Namespace) -> int:
                 logger.debug("[*] Açık ctfshit yolu seçildi.")
             elif ctfshit_source == "environment":
                 logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
-            logger.info("[*] Write-up hazırlanıyor... Dayı kalemini eline aldı yeğenim!")
+            logger.info(message("cli.output.writeup_started"))
             try:
                 export_markdown_writeup(
                     report,
@@ -641,8 +554,7 @@ async def async_main(args: argparse.Namespace) -> int:
                 )
             except OSError as exc:
                 logger.error(
-                    "[✗] Yeğenim write-up dosyasını yazamadım: "
-                    f"{_describe_output_error(exc, writeup_path)}"
+                    message("cli.output.writeup_error", details=_describe_output_error(exc, writeup_path))
                 )
                 return exit_code or 1
 
@@ -678,7 +590,7 @@ def main() -> None:
             report = inspect_plugins()
         except Exception as exc:
             print(
-                f"[✗] Yeğenim eklenti registry'si incelenemedi: {exc}",
+                message("cli.plugins.inspection_failed", error=exc),
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -693,7 +605,7 @@ def main() -> None:
     try:
         exit_code = asyncio.run(async_main(args))
     except KeyboardInterrupt:
-        print("\n[!] Yeğenim, Ctrl+C aldım. Çıkıyorum ama raporu yazdım!")
+        print(message("cli.scan.interrupted"))
         exit_code = 130
 
     sys.exit(exit_code)
