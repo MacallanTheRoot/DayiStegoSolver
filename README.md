@@ -248,6 +248,18 @@ Dayı processes untrusted CTF files, so analysis is deliberately constrained. It
 
 No local forensic tool can provide a complete sandbox guarantee. Use a disposable VM or container for unknown files and keep third-party tools updated.
 
+External tools start with resource limits that the programs they start inherit:
+4 GiB of address space per process, 3,600 seconds of CPU time per process and
+512 MiB per written file. If they cannot be applied, the tool is not started.
+They bound the memory and CPU time of each tool process that misbehaves on a
+crafted file and the size of each file it writes. They are not a sandbox, and they do not limit how
+much binwalk extracts in total while it runs, how many processes a tool starts,
+or what it can read. Dayı applies them with util-linux `prlimit`
+(`/usr/bin/prlimit` or `/bin/prlimit`) and otherwise through a short-lived
+Python process, which adds about 10 ms to each tool start. Lower limits that
+already apply to Dayı are kept. `dayi doctor` version checks run without these
+limits.
+
 Run Dayı through the installed `dayi` command. `python -m dayi` normally puts
 the current directory first on Python's import path; Dayı removes that entry
 before it imports optional modules such as Pillow or OpenCV, unless the `dayi`
@@ -1097,6 +1109,18 @@ Gerçek çıktı, kurulu optional araçlara ve analiz edilen challenge'a göre d
 Dayı güvenilmeyen CTF dosyalarını işler. Bu nedenle path traversal, symlink escape, decompression bomb, büyük arşiv üyeleri, aşırı görsel boyutları, büyük OCR/PDF/Office/RTF/PCAP girdileri, kontrolsüz recursive decoding, terminal control karakterleri ve timeout sonrası kalan subprocess'ler sınırlandırılır veya reddedilir.
 
 Hiçbir yerel forensics aracı tam sandbox garantisi vermez. Bilinmeyen dosyaları disposable VM veya container içinde analiz et ve üçüncü taraf araçları güncel tut.
+
+Harici araçlar, kendi başlattıkları programlara da geçen kaynak sınırlarıyla
+başlar: süreç başına 4 GiB adres alanı, süreç başına 3.600 saniye CPU süresi ve
+yazılan dosya başına 512 MiB. Sınırlar uygulanamazsa araç başlatılmaz.
+Bu sınırlar, hazırlanmış bir dosyada hatalı davranan her araç sürecinin bellek
+ve CPU süresini ve yazdığı her dosyanın boyutunu sınırlar. Bir sandbox
+değildir; binwalk'un çalışırken toplamda ne kadar çıkardığını, bir aracın kaç
+süreç başlattığını veya neyi okuyabildiğini sınırlamaz. Dayı bu sınırları
+util-linux `prlimit` (`/usr/bin/prlimit` veya `/bin/prlimit`) ile, o yoksa kısa
+ömürlü bir Python süreciyle uygular; bu her araç başlangıcına yaklaşık 10 ms
+ekler. Dayı için zaten geçerli olan daha düşük sınırlar korunur. `dayi doctor`
+sürüm kontrolleri bu sınırlar olmadan çalışır.
 
 Dayı'yı kurulu `dayi` komutuyla çalıştır. `python -m dayi` normalde bulunduğun
 klasörü Python'un import yolunun başına koyar; Dayı, Pillow veya OpenCV gibi

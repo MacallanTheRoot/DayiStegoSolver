@@ -79,6 +79,24 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Security
 
+- External tools (steghide, stegseek, outguess, binwalk and the extractors
+  it starts, zsteg, exiftool, exiv2, strings and zbarimg) now start with
+  resource limits that the programs they start inherit: 4 GiB of address
+  space per process, 3,600 seconds of CPU time per process and 512 MiB per
+  written file. OCR keeps running in its isolated worker under that worker's
+  limits. A tool that exceeds a limit fails like on any other error, with a
+  non-zero or signal return code in its result. If the limits cannot be
+  applied, the tool is not started and its result reports the failure. Lower limits already set for Dayı, for example
+  with `ulimit`, are kept. The limits are applied with util-linux `prlimit`
+  from `/usr/bin/prlimit` or `/bin/prlimit`; without it, a short-lived Python
+  process sets them and then starts the tool, which adds about 10 ms to each
+  tool start. The program is now located on `PATH` before it starts, so a
+  relative `PATH` entry such as `.` is resolved against Dayı's working
+  directory instead of the tool's. The limits bound memory, CPU time and the
+  size of each file a misbehaving tool writes. They do not limit the total
+  size of a binwalk extraction while it runs, the number of processes, or what
+  a tool can read, and they are not a sandbox. `dayi doctor` version checks
+  run without them.
 - **Breaking:** the optional ctfshit writeup exporter is no longer found
   automatically next to a Dayı source checkout. Previously a `ctfshitcli` or
   `ctfshit` directory beside or inside the checkout, for example one extracted
