@@ -211,6 +211,40 @@ class TerminalUIFactoryTests(unittest.TestCase):
         self.assertIsInstance(ui, PlainTerminalUI)
         self.assertIn(self.stream_handler, self.logger.handlers)
 
+    def test_rich_turkish_text_snapshot(self) -> None:
+        ui = RichTerminalUI(self.logger, _TTYBuffer(), _fake_components())
+        try:
+            ui.plugin_progress("binwalk", 25, 100)
+            progress, = _FakeProgress.instances
+            self.assertEqual(progress.tasks[1]["description"], "[cyan]⠋[/cyan] binwalk: 25 deneme")
+            ui.show_artifact("https://example.invalid")
+            ui.show_flag("CTF{sample}")
+            ui.show_warning("fixture warning")
+            ui.show_no_flags()
+        finally:
+            ui.close()
+
+        hint, flag, warning, finished = _FakeConsole.instances[0].printed
+        assert isinstance(hint, _FakeRenderable)
+        assert isinstance(flag, _FakeTable)
+        assert isinstance(warning, _FakeRenderable)
+        assert isinstance(finished, _FakeRenderable)
+        self.assertEqual(
+            [hint.kwargs["title"], flag.kwargs["title"], warning.kwargs["title"], finished.kwargs["title"]],
+            [
+                "[bold dark_orange]Dayı İpucu[/bold dark_orange]",
+                "🎯 FLAG BULUNDU — İşte bu yeğenim!",
+                "[bold red]Dayı Uyarısı[/bold red]",
+                "[bold yellow]Tarama Tamamlandı[/bold yellow]",
+            ],
+        )
+        self.assertEqual([args for args, _ in flag.columns], [("Flag",), ("Kaynak",)])
+        self.assertEqual(flag.rows[0][1].args, ("Dayı taraması",))
+        self.assertEqual(
+            finished.args[0].args,
+            ("Flag bulunamadı. Ama Dayı'nın raporu hazır; manuel incelemeye geçebilirsin yeğenim.",),
+        )
+
 
 class _RecordingUI(TerminalUI):
     def __init__(self) -> None:

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, TextIO
 
 from dayi import __version__
+from dayi.messages import message as terminal_message
 from dayi.safe_output import open_append_text
 
 
@@ -41,63 +42,44 @@ logging.addLevelName(ARTIFACT_LEVEL, "ARTIFACT")
 # ---------------------------------------------------------------------------
 
 TOOL_INTROS: dict[str, str] = {
-    "exiftool":    "[+] Ver o dosyayı bana yeğenim, ben hallederim... Exiftool ile röntgeni çekiliyor...",
-    "binwalk":     "[+] Dosyanın karnı şişmiş gibi duruyor. Binwalk ile içini yokluyorum...",
-    "strings":     "[+] Strings ile dosyanın sırlarını konuşturmaya çalışıyorum, sabreyle...",
-    "zsteg":       "[+] PNG/BMP'ye bakalım dedim. Zsteg çantadan çıkıyor...",
-    "steghide":    "[+] Şifreli kapı mı? Korkmam, steghide ile çalıyorum...",
-    "stegseek":    "[+] Stegseek ile wordlist'i salıyorum, ta-da-da-da-da...",
-    "outguess":    "[+] Outguess devreye girdi, bu iş hallolmadan gitmez...",
-    "exiv2":       "[+] EXIF metadata'sının altına bakıyorum, exiv2 ile şüpheli meta avı...",
-    "steghide_bf": "[+] Brute-force zamanı yeğenim! Steghide'a wordlist'i seriyorum...",
-    "outguess_bf": "[+] Outguess'e de wordlist veriyorum, bu kadar inat olmaz...",
+    "exiftool": terminal_message("tools.intro.exiftool"),
+    "binwalk": terminal_message("tools.intro.binwalk"),
+    "strings": terminal_message("tools.intro.strings"),
+    "zsteg": terminal_message("tools.intro.zsteg"),
+    "steghide": terminal_message("tools.intro.steghide"),
+    "stegseek": terminal_message("tools.intro.stegseek"),
+    "outguess": terminal_message("tools.intro.outguess"),
+    "exiv2": terminal_message("tools.intro.exiv2"),
+    "steghide_bf": terminal_message("tools.intro.steghide_bf"),
+    "outguess_bf": terminal_message("tools.intro.outguess_bf"),
 }
 
 TOOL_SKIP_MESSAGES: dict[str, str] = {
-    "exiftool":    "[-] Yeğenim sistemde exiftool yok, onu bir kur da gel. Geçiyorum...",
-    "binwalk":     "[-] Binwalk kurulu değil. 'sudo apt install binwalk' desen iyi olur. Devam...",
-    "strings":     "[-] Strings bulunamadı?! Bu sistemde neler oluyor? Atlıyorum...",
-    "zsteg":       "[-] Yeğenim sistemde zsteg yok, 'gem install zsteg' yap da gel. Geçiyorum...",
-    "steghide":    "[-] Steghide kurulu değil. 'sudo apt install steghide' demeliydin. Atlıyorum...",
-    "stegseek":    "[-] Stegseek bulunamadı. GitHub'dan derle veya indirip kur. Devam...",
-    "outguess":    "[-] Outguess yok mu sistemde? 'sudo apt install outguess' ile çözersin. Geçiyorum...",
-    "exiv2":       "[-] Exiv2 kurulmamış. 'sudo apt install exiv2' ile halledersin. Atlıyorum...",
-    "steghide_bf": "[-] Steghide brute-force atlandı (tool yok). Devam...",
-    "outguess_bf": "[-] Outguess brute-force atlandı (tool yok). Devam...",
+    "exiftool": terminal_message("tools.skip.exiftool"),
+    "binwalk": terminal_message("tools.skip.binwalk"),
+    "strings": terminal_message("tools.skip.strings"),
+    "zsteg": terminal_message("tools.skip.zsteg"),
+    "steghide": terminal_message("tools.skip.steghide"),
+    "stegseek": terminal_message("tools.skip.stegseek"),
+    "outguess": terminal_message("tools.skip.outguess"),
+    "exiv2": terminal_message("tools.skip.exiv2"),
+    "steghide_bf": terminal_message("tools.skip.steghide_bf"),
+    "outguess_bf": terminal_message("tools.skip.outguess_bf"),
 }
 
 TOOL_SUCCESS_MESSAGES: dict[str, str] = {
-    "default": "[✓] Bitti. Çıktıyı inceliyorum...",
+    "default": terminal_message("tools.success.default"),
 }
 
 TOOL_ERROR_MESSAGES: dict[str, str] = {
-    "default": "[!] Bir şeyler ters gitti ama ben yılmam yeğenim. Devam ediyorum...",
+    "default": terminal_message("tools.error.default"),
 }
 
-FLAG_FOUND_BANNER = """
-╔══════════════════════════════════════════════════════════════╗
-║  🎯  FLAG BULUNDU! İşte bu yeğenim, tam gaz devam!  🎯      ║
-╚══════════════════════════════════════════════════════════════╝
-"""
+FLAG_FOUND_BANNER = terminal_message("persona.banner.flag_found")
 
-NO_FLAG_BANNER = """
-╔══════════════════════════════════════════════════════════════╗
-║  😤  Flag bulunamadı... Ama Dayı'nın raporu hazır.          ║
-║  Manuel incelemeye geçebilirsin yeğenim.                     ║
-╚══════════════════════════════════════════════════════════════╝
-"""
+NO_FLAG_BANNER = terminal_message("persona.banner.no_flags")
 
-BANNER = rf"""
-    ____  ___   __  ______
-   / __ \/ _ | \/ / /  _/
-  / / / / /| | \  / / /
- / /_/ / ___ | / / / /
-/_____/_/ _|_|/_/___/
-
-  Dayı Stego Solver v{__version__}  —  "Hallederiz Yeğenim" Edition
-  ════════════════════════════════════════════════════════
-  Dev by MacallanTheRoot · https://github.com/MacallanTheRoot
-"""
+BANNER = terminal_message("persona.banner.start", version=__version__)
 
 
 # ---------------------------------------------------------------------------
@@ -246,18 +228,12 @@ class PlainTerminalUI(TerminalUI):
     def phase_started(self, phase: str, plugins: tuple[str, ...]) -> None:
         count = len(plugins)
         if phase == "CONCURRENT":
-            self.logger.info(
-                f"[runner] Ortalık karışacak yeğenim! {count} eklenti "
-                "aynı anda çalışıyor, sıkı dur..."
-            )
+            self.logger.info(terminal_message("persona.plain.concurrent_started", count=count))
         else:
-            self.logger.info(
-                f"[runner] {phase} turu başladı yeğenim; "
-                f"{count} eklenti sırada."
-            )
+            self.logger.info(terminal_message("persona.plain.phase_started", phase=phase, count=count))
 
     def phase_finished(self, phase: str) -> None:
-        self.logger.info(f"[runner] {phase} turu tamamlandı yeğenim.")
+        self.logger.info(terminal_message("persona.plain.phase_finished", phase=phase))
 
     def show_artifact(self, message: str) -> None:
         log_artifact(self.logger, message)
@@ -267,7 +243,7 @@ class PlainTerminalUI(TerminalUI):
             log_found(self.logger, FLAG_FOUND_BANNER)
             self._flag_banner_shown = True
         suffix = f" ← {source}" if source else ""
-        log_found(self.logger, f"    🚩 {flag}{suffix}")
+        log_found(self.logger, terminal_message("persona.plain.flag", flag=flag, suffix=suffix))
 
     def show_classified_flag(self, flag: str, source: str | None, confidence: str) -> None:
         label = f"{source} [{confidence}]" if source else f"[{confidence}]"
@@ -440,9 +416,10 @@ class RichTerminalUI(TerminalUI):
             self.plugin_started(plugin_id)
             assert self._progress is not None
             task_id = self._task_ids[plugin_id]
+            attempts = terminal_message("persona.rich.attempts", attempted=attempted)
             update: dict[str, Any] = {
                 "completed": attempted,
-                "description": f"[cyan]⠋[/cyan] {plugin_id}: {attempted} deneme",
+                "description": f"[cyan]⠋[/cyan] {plugin_id}: {attempts}",
             }
             if total is not None:
                 update["total"] = max(total, attempted, 1)
@@ -472,11 +449,12 @@ class RichTerminalUI(TerminalUI):
             )
 
     def show_artifact(self, message: str) -> None:
+        title = terminal_message("persona.rich.hint_title")
         with self._lock:
             self._console.print(
                 self._components.Panel(
                     self._components.Text(message),
-                    title="[bold dark_orange]Dayı İpucu[/bold dark_orange]",
+                    title=f"[bold dark_orange]{title}[/bold dark_orange]",
                     border_style="dark_orange",
                     expand=False,
                 )
@@ -485,16 +463,16 @@ class RichTerminalUI(TerminalUI):
     def show_flag(self, flag: str, source: str | None = None) -> None:
         with self._lock:
             table = self._components.Table(
-                title="🎯 FLAG BULUNDU — İşte bu yeğenim!",
+                title=terminal_message("persona.rich.flag_title"),
                 border_style="gold1",
                 title_style="bold green",
                 show_header=True,
             )
-            table.add_column("Flag", style="bold bright_green")
-            table.add_column("Kaynak", style="cyan")
+            table.add_column(terminal_message("persona.rich.flag_column"), style="bold bright_green")
+            table.add_column(terminal_message("persona.rich.source_column"), style="cyan")
             table.add_row(
                 self._components.Text(flag, style="bold bright_green"),
-                self._components.Text(source or "Dayı taraması", style="cyan"),
+                self._components.Text(source or terminal_message("persona.rich.default_source"), style="cyan"),
             )
             self._console.print(table)
 
@@ -503,25 +481,24 @@ class RichTerminalUI(TerminalUI):
         self.show_flag(flag, label)
 
     def show_warning(self, message: str) -> None:
+        title = terminal_message("persona.rich.warning_title")
         with self._lock:
             self._console.print(
                 self._components.Panel(
                     self._components.Text(message),
-                    title="[bold red]Dayı Uyarısı[/bold red]",
+                    title=f"[bold red]{title}[/bold red]",
                     border_style="red",
                     expand=False,
                 )
             )
 
     def show_no_flags(self) -> None:
+        title = terminal_message("persona.rich.finished_title")
         with self._lock:
             self._console.print(
                 self._components.Panel(
-                    self._components.Text(
-                        "Flag bulunamadı. Ama Dayı'nın raporu hazır; "
-                        "manuel incelemeye geçebilirsin yeğenim."
-                    ),
-                    title="[bold yellow]Tarama Tamamlandı[/bold yellow]",
+                    self._components.Text(terminal_message("persona.rich.no_flags")),
+                    title=f"[bold yellow]{title}[/bold yellow]",
                     border_style="yellow",
                     expand=False,
                 )
@@ -568,8 +545,5 @@ def create_terminal_ui(
     try:
         return RichTerminalUI(app_logger, output, components)
     except Exception as exc:
-        app_logger.warning(
-            "[!] Yeğenim Rich arayüzü kurulamadı; düz ekrana dönüyorum. "
-            f"({exc})"
-        )
+        app_logger.warning(terminal_message("persona.rich.fallback", error=exc))
         return PlainTerminalUI(app_logger)
