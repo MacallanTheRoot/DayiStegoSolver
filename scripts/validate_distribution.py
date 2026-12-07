@@ -45,6 +45,7 @@ SDIST_REQUIRED = {
     "RELEASE_NOTES_v4.5.0.md",
     "RELEASE_NOTES_v4.5.1.md",
     "RELEASE_NOTES_v4.5.2.md",
+    "SECURITY.md",
     "pyproject.toml",
     "scripts/check.sh",
     "scripts/run_private_regression.py",
