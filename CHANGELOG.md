@@ -68,6 +68,11 @@ All notable changes to Dayı Stego Solver are documented here.
   is recorded yet (see README, "Analysis limits"). `ToolResult` gains an
   `analysis_limits` field; `scan_file`, `scan_directory`, `scan_artifacts`
   and `async_run_command` accept an optional keyword-only `limits` list.
+- Optional offline HTML reports with `dayi scan --format html`. The
+  self-contained report uses the JSON report model to show flag confidence,
+  individual evidence sources, passive hints, and extracted-artifact
+  provenance. Filenames, extracted text, and tool output appear as escaped
+  text. The report uses the same safe output path handling as TXT and JSON.
 
 ### Security
 
