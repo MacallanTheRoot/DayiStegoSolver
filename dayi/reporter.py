@@ -1,7 +1,7 @@
 """
 dayi/reporter.py
 ~~~~~~~~~~~~~~~~
-Report generation: writes analysis results as TXT, JSON, or Markdown (v3.0).
+Report generation for TXT, JSON, HTML and Markdown.
 
 v3.0 Addition — export_markdown_writeup():
     Converts a ScanReport into a professional Markdown writeup by constructing
@@ -41,6 +41,7 @@ from dayi.extraction import ExtractionConfidence
 from dayi.forensics import TargetIntegrity, ToolVersion
 from dayi.image_analysis import OCRFinding, QRFinding
 from dayi.provenance import ProvenanceObservations
+from dayi.report_html import render_html_report
 from dayi.safe_output import open_regular_file, write_output_bytes, write_output_text
 from dayi.scanner import AnalysisLimit, ArtifactFinding
 
@@ -961,17 +962,8 @@ def write_txt_report(report: ScanReport, output_path: Path) -> None:
 # JSON report writer
 # ---------------------------------------------------------------------------
 
-def write_json_report(report: ScanReport, output_path: Path) -> None:
-    """
-    Serialize a ScanReport to a structured JSON file.
-
-    Includes a `flag_attribution` map at the top level that shows which
-    tool(s) discovered each flag.
-
-    Args:
-        report:      The populated ScanReport dataclass.
-        output_path: Destination file path.
-    """
+def _report_payload(report: ScanReport) -> dict[str, Any]:
+    """Build the versioned JSON model shared by JSON and HTML reports."""
     attribution = _build_flag_attribution(report.tool_results)
     classified = report.flag_confidence is not None
 
@@ -1092,7 +1084,12 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
         payload["artifact_provenance"] = asdict(report.artifact_provenance)
     if report.flag_confidence is not None:
         payload["flag_confidence"] = {flag: asdict(item) for flag, item in report.flag_confidence.items()}
+    return payload
 
+
+def write_json_report(report: ScanReport, output_path: Path) -> None:
+    """Serialize a ScanReport to a structured JSON file."""
+    payload = _report_payload(report)
     try:
         serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
     except ValueError as exc:
@@ -1105,21 +1102,21 @@ def write_json_report(report: ScanReport, output_path: Path) -> None:
 # Dispatch
 # ---------------------------------------------------------------------------
 
-def write_report(report: ScanReport, output_path: Path, fmt: str = "txt") -> None:
-    """
-    Dispatch report writing to the appropriate format handler.
+def report_output_path(output_path: Path, fmt: str) -> Path:
+    """Return the path used by the report writer, including its extension."""
+    suffix = {"json": ".json", "html": ".html"}.get(fmt.lower(), ".txt")
+    if output_path.suffix.lower() == suffix or (suffix == ".txt" and output_path.suffix.lower() == ".log"):
+        return output_path
+    return output_path.with_suffix(suffix)
 
-    Args:
-        report:      Populated ScanReport.
-        output_path: Destination path (extension will be enforced).
-        fmt:         'txt' or 'json'.
-    """
+
+def write_report(report: ScanReport, output_path: Path, fmt: str = "txt") -> None:
+    """Write a TXT, JSON or HTML report with the appropriate extension."""
     fmt = fmt.lower()
+    output_path = report_output_path(output_path, fmt)
     if fmt == "json":
-        if output_path.suffix.lower() != ".json":
-            output_path = output_path.with_suffix(".json")
         write_json_report(report, output_path)
+    elif fmt == "html":
+        write_output_text(output_path, render_html_report(_report_payload(report)))
     else:
-        if output_path.suffix.lower() not in (".txt", ".log"):
-            output_path = output_path.with_suffix(".txt")
         write_txt_report(report, output_path)

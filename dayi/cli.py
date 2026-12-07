@@ -45,7 +45,9 @@ from dayi.runner import (
     WorkspaceConfigurationError,
     validate_workspace_parent,
 )
-from dayi.reporter import JsonReportSerializationError, ScanReport, write_report, export_markdown_writeup
+from dayi.reporter import (
+    JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path, write_report,
+)
 from dayi.safe_output import UnsafeOutputPathError
 from dayi.integrations import build_integration
 from dayi.wordlists import resolve_wordlist
@@ -146,9 +148,9 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--format",
-        choices=["txt", "json"],
+        choices=["txt", "json", "html"],
         default="txt",
-        help="Rapor formatı: txt (varsayılan) veya json",
+        help="Rapor formatı: txt (varsayılan), json veya html",
     )
     parser.add_argument(
         "--timeout", "-t",
@@ -614,8 +616,7 @@ async def async_main(args: argparse.Namespace) -> int:
                 f"[✗] Yeğenim raporu yazamadım: {_describe_output_error(exc, output_path)}"
             )
             return exit_code or 1
-        suffix = ".json" if args.format == "json" else ".txt"
-        logger.info(f"\n[✓] Rapor hazır yeğenim! → {output_path}{suffix}")
+        logger.info(f"\n[✓] Rapor hazır yeğenim! → {report_output_path(output_path, args.format)}")
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
         if args.writeup is not None:
