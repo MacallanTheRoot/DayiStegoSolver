@@ -625,6 +625,23 @@ class SpawnedWorkerTests(_Sandbox):
         self.assertEqual(result, ["CTF{abc}"])
         self.assertNotExecuted("multiprocessing")
 
+    def test_worker_under_ignore_environment_does_not_import_from_current_directory(
+        self,
+    ) -> None:
+        # ``-E`` is passed on to the worker, which then ignores PYTHONSAFEPATH.
+        code = (
+            self._CONSOLE_LIKE
+            + f"sys.path.insert(0, {str(PACKAGE_PARENT)!r})\n"
+            + f"os.chdir({str(self.work)!r})\n"
+            + "from dayi.tools._base import async_run_isolated\n"
+            + "print(json.dumps(asyncio.run("
+            + "async_run_isolated(operator.add, 2, 3, timeout=60))))\n"
+        )
+        result = _last_json_line(_run(["-E", "-c", code], cwd=self.base, pythonpath=[]))
+
+        self.assertEqual(result, 5)
+        self.assertNotExecuted("multiprocessing")
+
 
 class SpawnEnvironmentTests(unittest.TestCase):
     def test_environment_is_restored_after_worker_start(self) -> None:
@@ -654,13 +671,13 @@ class SpawnEnvironmentTests(unittest.TestCase):
             start_spawn_process(_Process())  # type: ignore[arg-type]
 
         expected = "1" if sys.version_info >= (3, 11) else None
-        if getattr(sys.flags, "safe_path", False):
+        if getattr(sys.flags, "safe_path", False) or sys.flags.ignore_environment:
             expected = None
         self.assertEqual(observed, [expected])
 
 
 class SpawnLauncherTests(unittest.TestCase):
-    """Python 3.10: the worker's ``-c`` program drops ``''`` before any import."""
+    """Python 3.10 or ``-E``: the worker's ``-c`` program drops ``''`` first."""
 
     def test_multiprocessing_program_drops_current_directory_first(self) -> None:
         from dayi._spawn import _without_current_directory
@@ -715,7 +732,9 @@ class SpawnLauncherTests(unittest.TestCase):
             start_spawn_process(_Process())  # type: ignore[arg-type]
 
         self.assertIs(mp_util.spawnv_passfds, original)
-        if sys.version_info < (3, 11) and not getattr(sys.flags, "safe_path", False):
+        if not getattr(sys.flags, "safe_path", False) and (
+            sys.version_info < (3, 11) or sys.flags.ignore_environment
+        ):
             self.assertIsNot(seen[0], original)
         else:
             self.assertIs(seen[0], original)

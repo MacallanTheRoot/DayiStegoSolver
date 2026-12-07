@@ -18,8 +18,9 @@ class _Startable(Protocol):
 
 _SPAWN_ENVIRONMENT_LOCK = threading.Lock()
 
-# Runs first in a Python 3.10 worker's ``-c`` program: ``sys`` is built in, so
-# nothing is imported before the current-directory entry ``''`` is removed.
+# Runs first in the worker's ``-c`` program where PYTHONSAFEPATH cannot be used
+# (Python 3.10, or ``-E``): ``sys`` is built in, so nothing is imported before
+# the current-directory entry ``''`` is removed.
 _PATH0_PRELUDE = (
     "import sys\n"
     "if sys.path and sys.path[0] == '':\n"
@@ -40,7 +41,7 @@ def _without_current_directory(args: Sequence[str]) -> list[str]:
 
 
 def _start_without_current_directory(process: _Startable) -> None:
-    """Python 3.10: start ``process`` with the launcher prelude in place.
+    """Start ``process`` with the launcher prelude in place.
 
     Both the spawn worker and the resource tracker it may start are launched
     through ``multiprocessing.util.spawnv_passfds``; the original function is
@@ -65,8 +66,9 @@ def start_spawn_process(process: _Startable) -> None:
 
     On Python 3.11+ the child (and the resource tracker it may start) inherits
     ``PYTHONSAFEPATH=1`` only while it starts; the previous value is restored.
-    Python 3.10 has no such mode: there the ``-c`` program of both processes
-    first removes the ``''`` entry, before it imports ``multiprocessing``.
+    Python 3.10 has no such mode, and under ``-E`` (passed on to the child) the
+    variable is ignored: there the ``-c`` program of both processes first
+    removes the ``''`` entry, before it imports ``multiprocessing``.
 
     multiprocessing offers no per-process environment, so the variable is set
     in the shared ``os.environ``: a program another thread starts during that
@@ -76,15 +78,15 @@ def start_spawn_process(process: _Startable) -> None:
         process.start()
         return
     with _SPAWN_ENVIRONMENT_LOCK:
-        if sys.version_info < (3, 11):
+        if sys.version_info < (3, 11) or sys.flags.ignore_environment:
             _start_without_current_directory(process)
             return
         previous = os.environ.get("PYTHONSAFEPATH")
         if previous:
             process.start()
             return
-        os.environ["PYTHONSAFEPATH"] = "1"
         try:
+            os.environ["PYTHONSAFEPATH"] = "1"
             process.start()
         finally:
             if previous is None:
