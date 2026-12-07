@@ -573,6 +573,22 @@ A plugin that was never reached is reported with a skip reason only when that
 rule would certainly have applied; otherwise it carries the `not_started_*`
 reason. Both fields are `null` for reports that were not produced by a scan.
 
+### Offline HTML reports
+
+```bash
+dayi scan challenge.png --format html --output report.html
+xdg-open report.html
+```
+
+The HTML report is a single file that opens in a browser without JavaScript or
+network resources. It uses the same report data as JSON and shows direct flag
+matches, OCR-repaired candidates, passive hints, and recorded artifact
+provenance. A flag can display several observations with different confidence
+levels. The report preserves partial scan status and displays extracted text,
+filenames, and tool output as text. Use a trusted output path as you would for
+TXT and JSON. If the HTML output path points to the scan input, Dayı asks for
+a different output path.
+
 ### Versioned JSON reports
 
 JSON reports from a scan emit top-level `schema_version: 3` and `full_scan`. The
@@ -1382,6 +1398,22 @@ Nedenler:
 Hiç ulaşılmayan bir eklenti, yalnızca ilgili atlama kuralı kesin olarak
 geçerliyse atlama nedeniyle raporlanır; aksi halde `not_started_*` nedenini
 taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
+
+### Çevrimdışı HTML raporları
+
+```bash
+dayi scan challenge.png --format html --output rapor.html
+xdg-open rapor.html
+```
+
+HTML raporu, JavaScript veya ağ kaynağı gerektirmeden tarayıcıda açılan tek bir
+dosyadır. JSON ile aynı rapor verisini kullanır. Doğrudan flag eşleşmelerini,
+OCR ile düzeltilmiş adayları, pasif ipuçlarını ve kaydedilmiş çıkarım kökenini
+gösterir. Bir flag için farklı güven düzeylerine sahip birden fazla gözlem
+gösterilebilir. Rapor, kısmi tarama durumunu korur ve çıkarılan metni, dosya
+adlarını ve araç çıktılarını düz metin olarak gösterir. TXT ve JSON raporlarında
+olduğu gibi güvenilir bir çıktı yolu kullanın. HTML çıktı yolu tarama girdisini
+gösteriyorsa Dayı farklı bir çıktı yolu ister.
 
 ### Sürümlü JSON raporları
 

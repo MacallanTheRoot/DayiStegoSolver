@@ -53,7 +53,8 @@ class UnsafeOutputPathError(OSError):
     """An output path was refused because it cannot be written safely.
 
     ``reason`` is one of: ``symlink``, ``symlink-parent``, ``not-regular``,
-    ``not-directory``, ``hard-link``, ``invalid-name``, ``unsupported-platform``.
+    ``not-directory``, ``hard-link``, ``invalid-name``, ``unsupported-platform``,
+    ``source-alias``.
     """
 
     def __init__(self, reason: str, message: str, path: os.PathLike[str] | str) -> None:
@@ -157,6 +158,23 @@ def _check_destination(info: os.stat_result | None, path: os.PathLike[str] | str
         raise UnsafeOutputPathError("not-regular", "output path is not a regular file", path)
 
 
+def _check_protected_source(
+    path: os.PathLike[str] | str,
+    info: os.stat_result | None,
+    source: Path | None,
+) -> None:
+    if source is None:
+        return
+    same_path = os.path.abspath(path) == os.path.abspath(source)
+    if not same_path and info is not None:
+        try:
+            same_path = os.path.samestat(info, source.stat())
+        except FileNotFoundError:
+            pass
+    if same_path:
+        raise UnsafeOutputPathError("source-alias", "output path names the protected input file", path)
+
+
 def _publish_checks(parent_fd: int, name: str) -> os.stat_result | None:
     """Re-validate the destination immediately before the atomic rename."""
     return _final_lstat(parent_fd, name)
@@ -182,15 +200,18 @@ def write_output_bytes(
     writer: Callable[[BinaryIO], object],
     *,
     create_parents: bool = False,
+    protected_source: Path | None = None,
 ) -> None:
     """Atomically create or replace the regular file at ``path``.
 
     ``writer`` receives a binary file object for the new content. On any
     failure (including KeyboardInterrupt) the previous destination is left
     untouched and only this call's own temporary file is removed.
+    If given, ``protected_source`` is checked against the destination before
+    writing and again before publishing.
     """
     try:
-        _write_output_bytes(path, writer, create_parents)
+        _write_output_bytes(path, writer, create_parents, protected_source)
     except OSError as exc:
         _name_requested_path(exc, path)
         raise
@@ -200,11 +221,13 @@ def _write_output_bytes(
     path: os.PathLike[str] | str,
     writer: Callable[[BinaryIO], object],
     create_parents: bool,
+    protected_source: Path | None,
 ) -> None:
     parent_fd, name = _open_parent(path, create=create_parents)
     try:
         existing = _final_lstat(parent_fd, name)
         _check_destination(existing, path)
+        _check_protected_source(path, existing, protected_source)
         if existing is not None and not os.access(
             name, os.W_OK, dir_fd=parent_fd, follow_symlinks=False
         ):
@@ -233,7 +256,9 @@ def _write_output_bytes(
                 writer(handle)
                 handle.flush()
                 os.fsync(handle.fileno())
-            _check_destination(_publish_checks(parent_fd, name), path)
+            current = _publish_checks(parent_fd, name)
+            _check_destination(current, path)
+            _check_protected_source(path, current, protected_source)
             os.replace(temp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
             published = True
         finally:
@@ -249,10 +274,13 @@ def write_output_text(
     *,
     encoding: str = "utf-8",
     create_parents: bool = False,
+    protected_source: Path | None = None,
 ) -> None:
     """Text convenience wrapper around :func:`write_output_bytes`."""
     data = text.encode(encoding)
-    write_output_bytes(path, lambda handle: handle.write(data), create_parents=create_parents)
+    write_output_bytes(
+        path, lambda handle: handle.write(data), create_parents=create_parents, protected_source=protected_source,
+    )
 
 
 def open_regular_file(path: os.PathLike[str] | str) -> BinaryIO:
