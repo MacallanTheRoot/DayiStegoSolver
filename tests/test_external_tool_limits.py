@@ -2,6 +2,7 @@
 import ast
 import os
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -199,12 +200,17 @@ class ExternalToolLimitTests(unittest.IsolatedAsyncioTestCase):
             planted.write_text(f"#!/bin/sh\ntouch {canary}\n", encoding="ascii")
             planted.chmod(0o700)
             path = os.pathsep.join([".", os.environ.get("PATH", "")])
-            with patch.dict(os.environ, {"PATH": path}):
-                rc, _, _, _, _ = await _base.async_run_command(
-                    ["dayi-t36-planted"], "limits", timeout=5.0, cwd=tool_dir,
-                )
-            self.assertIsNone(rc)
-            self.assertFalse(canary.exists())
+            # Resolution does not depend on the limits rollback switch.
+            for enabled in (True, False):
+                with self.subTest(limits_enabled=enabled), patch.dict(
+                    os.environ, {"PATH": path}
+                ), patch.object(_base, "EXTERNAL_TOOL_LIMITS_ENABLED", enabled):
+                    rc, _, _, _, _ = await _base.async_run_command(
+                        ["dayi-t36-planted"], "limits", timeout=5.0,
+                        cwd=tool_dir,
+                    )
+                self.assertIsNone(rc)
+                self.assertFalse(canary.exists())
 
     async def test_stdin_and_exit_status_pass_through(self) -> None:
         for disable in (False, True):
@@ -321,11 +327,12 @@ print(rc, out.strip(), err.strip())
 
 
 class LimitedCommandTests(unittest.TestCase):
-    def test_disabled_constant_leaves_command_unchanged(self) -> None:
+    @unittest.skipUnless(os.name == "posix", "POSIX resource limits")
+    def test_disabled_constant_runs_resolved_tool_without_limits(self) -> None:
         with patch.object(_base, "EXTERNAL_TOOL_LIMITS_ENABLED", False):
             self.assertEqual(
                 _base._limited_command(["strings", "-n", "4", "x"], None),
-                ["strings", "-n", "4", "x"],
+                [os.path.abspath(shutil.which("strings")), "-n", "4", "x"],
             )
 
     @unittest.skipUnless(os.name == "posix", "POSIX resource limits")

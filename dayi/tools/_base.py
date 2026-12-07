@@ -545,13 +545,13 @@ def _effective_limit(
 def _limited_command(cmd: list[str], cwd: Optional[Path]) -> list[str]:
     """Prefix ``cmd`` so the tool starts under the external-tool limits.
 
-    The tool is resolved before spawning so a missing program still raises
-    FileNotFoundError, as for an unwrapped command.
+    The tool is resolved against Dayı's working directory before spawning,
+    also when the limits are disabled, so a relative PATH entry never selects
+    a program from the tool's working directory and a missing program still
+    raises FileNotFoundError, as for an unwrapped command.
     """
-    if not EXTERNAL_TOOL_LIMITS_ENABLED or os.name != "posix":
+    if os.name != "posix":
         return cmd
-    import resource
-
     program = cmd[0]
     if "/" in program and not os.path.isabs(program) and cwd is not None:
         program = os.path.join(cwd, program)
@@ -559,6 +559,9 @@ def _limited_command(cmd: list[str], cwd: Optional[Path]) -> list[str]:
     if resolved is None:
         raise FileNotFoundError(cmd[0])
     resolved = os.path.abspath(resolved)
+    if not EXTERNAL_TOOL_LIMITS_ENABLED:
+        return [resolved, *cmd[1:]]
+    import resource
 
     memory = _effective_limit(
         EXTERNAL_TOOL_MEMORY_BYTES, EXTERNAL_TOOL_MEMORY_BYTES,
