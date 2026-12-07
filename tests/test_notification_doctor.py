@@ -270,7 +270,7 @@ class DoctorNotificationPrivacyAndSchemaTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch(
             "dayi.integrations._resolve_aiohttp", return_value=None
         ), patch(
-            "dayi.doctor.resolve_writeup_exporter",
+            "dayi.doctor.inspect_writeup_exporter",
             return_value=SimpleNamespace(
                 available=False,
                 source_kind="unavailable",

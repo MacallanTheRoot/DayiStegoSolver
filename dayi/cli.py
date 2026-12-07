@@ -293,7 +293,8 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "İsteğe bağlı ctfshitcli checkout yolu. Verilmezse "
-            "DAYI_CTFSHIT_PATH ve otomatik çözümleme kullanılır."
+            "DAYI_CTFSHIT_PATH ve kurulu csl-ctfshitcli paketi denenir; "
+            "yakındaki checkout'lar otomatik yüklenmez."
         ),
     )
 
@@ -354,7 +355,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Doctor için isteğe bağlı ctfshitcli checkout yolu. Verilmezse "
-            "DAYI_CTFSHIT_PATH ve otomatik çözümleme kullanılır."
+            "DAYI_CTFSHIT_PATH ve kurulu csl-ctfshitcli paketi denetlenir; "
+            "doctor exporter kodunu içe aktarmaz."
         ),
     )
     doctor_parser.set_defaults(command="doctor")

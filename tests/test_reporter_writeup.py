@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dayi import reporter
 from dayi.ctfshit_resolver import CtfshitResolution
 from dayi.reporter import ScanReport, ToolResult, export_markdown_writeup
 
@@ -47,7 +46,7 @@ def _resolution(
 
 
 class ReporterResolverIntegrationTests(unittest.TestCase):
-    def test_available_exporter_receives_workspace_output_and_project_root(self) -> None:
+    def test_available_exporter_receives_workspace_and_private_output(self) -> None:
         observed: dict[str, object] = {}
 
         def exporter(*, workspace_root: Path, output_file: Path):
@@ -80,10 +79,7 @@ class ReporterResolverIntegrationTests(unittest.TestCase):
 
             self.assertIsNone(result)
             self.assertEqual(normalized.read_text(encoding="utf-8"), "rich exporter output")
-            resolver.assert_called_once_with(
-                explicit_path=None,
-                project_root=reporter._DAYI_PROJECT_ROOT,
-            )
+            resolver.assert_called_once_with(explicit_path=None)
 
         # T3.12: the exporter writes into a private directory under the same
         # file name; the result is then published to the requested path.
@@ -105,8 +101,6 @@ class ReporterResolverIntegrationTests(unittest.TestCase):
         )
         self.assertIn("CTF{reporter_resolver}", observed["notes"])
         self.assertIn("target evidence", observed["notes"])
-        self.assertTrue((reporter._DAYI_PROJECT_ROOT / "pyproject.toml").is_file())
-        self.assertTrue((reporter._DAYI_PROJECT_ROOT / "dayi").is_dir())
 
     def test_unavailable_resolution_uses_real_builtin_fallback(self) -> None:
         resolution = _resolution(available=False)
@@ -136,10 +130,7 @@ class ReporterResolverIntegrationTests(unittest.TestCase):
                 ctfshit_path=configured_path,
             )
 
-        resolver.assert_called_once_with(
-            explicit_path=configured_path,
-            project_root=reporter._DAYI_PROJECT_ROOT,
-        )
+        resolver.assert_called_once_with(explicit_path=configured_path)
 
     def test_invalid_explicit_path_warns_without_disclosing_path_or_running_exporter(self) -> None:
         exporter = Mock(side_effect=AssertionError("must not be invoked"))
@@ -176,10 +167,7 @@ class ReporterResolverIntegrationTests(unittest.TestCase):
         ) as resolver, patch("dayi.reporter._fallback_markdown"):
             export_markdown_writeup(_report(), Path("writeup.md"))
 
-        resolver.assert_called_once_with(
-            explicit_path=None,
-            project_root=reporter._DAYI_PROJECT_ROOT,
-        )
+        resolver.assert_called_once_with(explicit_path=None)
 
     def test_invalid_path_resolution_uses_fallback(self) -> None:
         resolution = _resolution(

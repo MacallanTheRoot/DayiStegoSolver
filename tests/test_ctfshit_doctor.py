@@ -158,18 +158,11 @@ class DoctorCtfshitPrecedenceTests(unittest.TestCase):
 class DoctorCtfshitResolutionTests(unittest.TestCase):
     def _diagnose(self, resolution, *, path=None, path_source=None):
         with patch(
-            "dayi.doctor.resolve_writeup_exporter",
+            "dayi.doctor.inspect_writeup_exporter",
             return_value=resolution,
         ) as resolver:
-            result = diagnose_ctfshit_capability(
-                path,
-                path_source=path_source,
-                project_root=Path("/verified/dayi"),
-            )
-        resolver.assert_called_once_with(
-            explicit_path=path,
-            project_root=Path("/verified/dayi"),
-        )
+            result = diagnose_ctfshit_capability(path, path_source=path_source)
+        resolver.assert_called_once_with(explicit_path=path)
         return result
 
     def test_available_sources_are_mapped_deterministically(self) -> None:
@@ -182,8 +175,6 @@ class DoctorCtfshitResolutionTests(unittest.TestCase):
                 "environment",
                 "environment-configured",
             ),
-            ("sibling", None, None, "sibling"),
-            ("child", None, None, "child"),
         )
         for source_kind, path, path_source, expected_source in cases:
             with self.subTest(source_kind=source_kind, path_source=path_source):
@@ -244,7 +235,7 @@ class DoctorCtfshitResolutionTests(unittest.TestCase):
 
     def test_runtime_exception_becomes_safe_unavailable_capability(self) -> None:
         with patch(
-            "dayi.doctor.resolve_writeup_exporter",
+            "dayi.doctor.inspect_writeup_exporter",
             side_effect=RuntimeError("/secret/local/path"),
         ):
             result = diagnose_ctfshit_capability(
@@ -263,7 +254,7 @@ class DoctorCtfshitResolutionTests(unittest.TestCase):
     def test_keyboard_interrupt_and_system_exit_propagate(self) -> None:
         for error in (KeyboardInterrupt(), SystemExit(2)):
             with self.subTest(error=type(error).__name__), patch(
-                "dayi.doctor.resolve_writeup_exporter",
+                "dayi.doctor.inspect_writeup_exporter",
                 side_effect=error,
             ):
                 with self.assertRaises(type(error)):
@@ -274,7 +265,7 @@ class DoctorCtfshitRenderingTests(unittest.TestCase):
     def test_missing_ctfshit_is_optional_degraded_and_plain_states_fallback(self) -> None:
         capability = diagnose_ctfshit_capability
         with patch(
-            "dayi.doctor.resolve_writeup_exporter",
+            "dayi.doctor.inspect_writeup_exporter",
             return_value=_resolution(
                 available=False,
                 source_kind="unavailable",
@@ -294,7 +285,7 @@ class DoctorCtfshitRenderingTests(unittest.TestCase):
         exporter = Mock(side_effect=AssertionError("must not be invoked"))
         secret_path = Path("/secret/checkout/ctfshitcli")
         with patch(
-            "dayi.doctor.resolve_writeup_exporter",
+            "dayi.doctor.inspect_writeup_exporter",
             return_value=_resolution(
                 available=True,
                 source_kind="explicit-path",

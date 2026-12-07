@@ -24,7 +24,7 @@ from typing import Any, Callable, Sequence
 
 from dayi import MAX_SUPPORTED_PYTHON, MIN_SUPPORTED_PYTHON, __version__
 from dayi.cancellation import check_cancelled
-from dayi.ctfshit_resolver import resolve_writeup_exporter
+from dayi.ctfshit_resolver import inspect_writeup_exporter
 from dayi.forensics import FileIdentity, ToolVersion, file_identity
 from dayi.integrations import inspect_native_notification_configuration
 
@@ -33,7 +33,6 @@ VERSION_PROBE_TIMEOUT_SECONDS = 3.0
 VERSION_PROBE_STREAM_BYTES = 8 * 1024
 VERSION_TEXT_CHARS = 240
 _ANSI_ESCAPE_PATTERN = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-_])")
-_DAYI_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 @dataclass(frozen=True)
@@ -735,14 +734,10 @@ def diagnose_ctfshit_capability(
     explicit_path: Path | str | None = None,
     *,
     path_source: str | None = None,
-    project_root: Path = _DAYI_PROJECT_ROOT,
 ) -> PythonCapabilityDiagnostic:
-    """Resolve the optional ctfshit exporter without invoking it."""
+    """Locate the optional ctfshit exporter without importing or invoking it."""
     try:
-        resolution = resolve_writeup_exporter(
-            explicit_path=explicit_path,
-            project_root=project_root,
-        )
+        resolution = inspect_writeup_exporter(explicit_path=explicit_path)
     except Exception:
         source = (
             "environment-configured"
@@ -1048,7 +1043,6 @@ def run_diagnostics(
             capability = diagnose_ctfshit_capability(
                 ctfshit_path,
                 path_source=ctfshit_path_source,
-                project_root=_DAYI_PROJECT_ROOT,
             )
         elif definition.capability_id == "native_notifications":
             capability = diagnose_native_notification_capability()
