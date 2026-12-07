@@ -52,6 +52,30 @@ MAX_WORDLIST_LINE_CHARS: int = 1_024
 # Bounded probe large enough for deterministic text classification after magic checks.
 _MAGIC_READ_BYTES: int = 4 * 1024
 
+# Resource limits for external tools (POSIX). Generous so that legitimate
+# inputs are unaffected; they bound a tool that misbehaves on crafted input.
+# Descendants inherit them. Existing lower limits are never raised.
+EXTERNAL_TOOL_LIMITS_ENABLED: bool = True
+EXTERNAL_TOOL_MEMORY_BYTES: int = 4 * 1024 * 1024 * 1024  # RLIMIT_AS
+EXTERNAL_TOOL_CPU_SECONDS: int = 3600  # RLIMIT_CPU (SIGKILL one second later)
+EXTERNAL_TOOL_FILE_BYTES: int = 512 * 1024 * 1024  # RLIMIT_FSIZE, per file
+
+# util-linux prlimit(1) is used by absolute path only. Without it, a minimal
+# isolated Python process sets the limits and replaces itself with the tool.
+_PRLIMIT_CANDIDATES: tuple[str, ...] = ("/usr/bin/prlimit", "/bin/prlimit")
+# Python ignores SIGPIPE and SIGXFSZ, and exec keeps ignored signals, so the
+# wrapper restores them as subprocess does for a directly started tool.
+_LIMIT_WRAPPER = (
+    "import os,resource,signal,sys\n"
+    "for n in ('SIGPIPE','SIGXFZ','SIGXFSZ'):\n"
+    " if hasattr(signal,n):signal.signal(getattr(signal,n),signal.SIG_DFL)\n"
+    "a=[int(v) for v in sys.argv[1:7]]\n"
+    "resource.setrlimit(resource.RLIMIT_AS,(a[0],a[1]))\n"
+    "resource.setrlimit(resource.RLIMIT_CPU,(a[2],a[3]))\n"
+    "resource.setrlimit(resource.RLIMIT_FSIZE,(a[4],a[5]))\n"
+    "os.execv(sys.argv[7],sys.argv[7:])\n"
+)
+
 # Grace period between SIGTERM and SIGKILL during zombie-process cleanup
 _KILL_GRACE_SECONDS: float = 2.0
 
@@ -503,6 +527,70 @@ async def _write_stdin(
             pass
 
 
+def _effective_limit(
+    soft: int, hard: int, current: tuple[int, int],
+) -> tuple[int, int]:
+    """Return requested limits without raising the inherited ones."""
+    import resource
+
+    def lower(requested: int, existing: int) -> int:
+        if existing == resource.RLIM_INFINITY:
+            return requested
+        return min(requested, existing)
+
+    new_hard = lower(hard, current[1])
+    return min(lower(soft, current[0]), new_hard), new_hard
+
+
+def _limited_command(cmd: list[str], cwd: Optional[Path]) -> list[str]:
+    """Prefix ``cmd`` so the tool starts under the external-tool limits.
+
+    The tool is resolved before spawning so a missing program still raises
+    FileNotFoundError, as for an unwrapped command.
+    """
+    if not EXTERNAL_TOOL_LIMITS_ENABLED or os.name != "posix":
+        return cmd
+    import resource
+
+    program = cmd[0]
+    if "/" in program and not os.path.isabs(program) and cwd is not None:
+        program = os.path.join(cwd, program)
+    resolved = shutil.which(program)
+    if resolved is None:
+        raise FileNotFoundError(cmd[0])
+    resolved = os.path.abspath(resolved)
+
+    memory = _effective_limit(
+        EXTERNAL_TOOL_MEMORY_BYTES, EXTERNAL_TOOL_MEMORY_BYTES,
+        resource.getrlimit(resource.RLIMIT_AS),
+    )
+    cpu = _effective_limit(
+        EXTERNAL_TOOL_CPU_SECONDS, EXTERNAL_TOOL_CPU_SECONDS + 1,
+        resource.getrlimit(resource.RLIMIT_CPU),
+    )
+    fsize = _effective_limit(
+        EXTERNAL_TOOL_FILE_BYTES, EXTERNAL_TOOL_FILE_BYTES,
+        resource.getrlimit(resource.RLIMIT_FSIZE),
+    )
+    for candidate in _PRLIMIT_CANDIDATES:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return [
+                candidate,
+                f"--as={memory[0]}:{memory[1]}",
+                f"--cpu={cpu[0]}:{cpu[1]}",
+                f"--fsize={fsize[0]}:{fsize[1]}",
+                "--",
+                resolved,
+                *cmd[1:],
+            ]
+    return [
+        sys.executable, "-I", "-S", "-c", _LIMIT_WRAPPER,
+        *(str(value) for value in (*memory, *cpu, *fsize)),
+        resolved,
+        *cmd[1:],
+    ]
+
+
 async def async_run_command_bytes(
     cmd: list[str],
     tool_name: str,
@@ -546,7 +634,7 @@ async def async_run_command_bytes(
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            *cmd,
+            *_limited_command(cmd, cwd),
             stdin=(
                 asyncio.subprocess.PIPE
                 if stdin_data is not None
