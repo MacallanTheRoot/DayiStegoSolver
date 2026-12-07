@@ -89,7 +89,7 @@ class CtfshitPathSelectionTests(unittest.TestCase):
             self.assertIsNone(selected)
             self.assertIsNone(source)
 
-    def test_absent_sources_leave_installed_and_automatic_resolution_reachable(self) -> None:
+    def test_absent_sources_leave_installed_resolution_reachable(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             selected, source = cli._select_ctfshit_path(None)
 

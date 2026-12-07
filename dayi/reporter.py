@@ -52,8 +52,6 @@ Confidence = Literal["confirmed", "likely", "possible"]
 ConfidenceSource = Literal["pattern_match", "document", "ocr", "qr", "extraction", "artifact"]
 _CONFIDENCE_RANK: dict[Confidence, int] = {"possible": 0, "likely": 1, "confirmed": 2}
 
-_DAYI_PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
 
 class JsonReportSerializationError(ValueError):
     """The JSON encoder rejected report data before publication."""
@@ -677,10 +675,7 @@ def export_markdown_writeup(
         ctfshit_path:  Optional authoritative ctfshitcli checkout path.
     """
     try:
-        resolution = resolve_writeup_exporter(
-            explicit_path=ctfshit_path,
-            project_root=_DAYI_PROJECT_ROOT,
-        )
+        resolution = resolve_writeup_exporter(explicit_path=ctfshit_path)
     except Exception as exc:
         logger.warning(
             "[reporter] ctfshit exporter çözümlenemedi (%s); "

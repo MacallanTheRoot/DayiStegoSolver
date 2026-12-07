@@ -1,7 +1,16 @@
-"""Resolve the optional CSL-CtfShitCli writeup exporter safely."""
+"""Resolve the optional CSL-CtfShitCli writeup exporter safely.
+
+The exporter is third-party code. It is loaded only from an explicitly
+configured checkout (``--ctfshit-path``/``DAYI_CTFSHIT_PATH``) or from an
+installed ``csl-ctfshitcli`` distribution whose module files are located before
+any of its code runs. Checkouts that merely sit next to Dayı are never
+discovered. ``inspect_writeup_exporter`` performs the same checks without
+importing anything.
+"""
 from __future__ import annotations
 
 import importlib
+import importlib.machinery
 import importlib.metadata as importlib_metadata
 import importlib.util
 import json
@@ -18,7 +27,6 @@ from urllib.request import url2pathname
 CTFSHIT_DISTRIBUTION = "csl-ctfshitcli"
 CTFSHIT_IMPORT_NAME = "src.writeup_exporter"
 _PRIVATE_MODULE_PREFIX = "_dayi_ctfshit_writeup_exporter_"
-_CANDIDATE_NAMES = ("ctfshitcli", "ctfshit")
 _MAX_PYPROJECT_BYTES = 256 * 1024
 _MAX_INIT_BYTES = 256 * 1024
 _MAX_EXPORTER_BYTES = 1024 * 1024
@@ -27,8 +35,6 @@ _MAX_DIRECT_URL_BYTES = 64 * 1024
 SourceKind = Literal[
     "explicit-path",
     "installed",
-    "sibling",
-    "child",
     "unavailable",
 ]
 StatusCode = Literal[
@@ -164,14 +170,18 @@ def _validate_checkout(candidate: Path) -> _CheckoutValidation:
     return _CheckoutValidation("ok", root=root, exporter_path=resolved_exporter)
 
 
-def _safe_detail(source_kind: SourceKind, status_code: StatusCode) -> str:
+def _safe_detail(
+    source_kind: SourceKind,
+    status_code: StatusCode,
+    *,
+    inspected: bool = False,
+) -> str:
     if status_code == "ok":
-        return {
+        detail = {
             "explicit-path": "validated explicit ctfshitcli checkout",
             "installed": "installed csl-ctfshitcli exporter",
-            "sibling": "validated sibling ctfshitcli checkout",
-            "child": "validated child ctfshitcli checkout",
         }.get(source_kind, "ctfshit writeup exporter available")
+        return f"{detail} (not imported)" if inspected else detail
     if source_kind == "explicit-path":
         if status_code == "distribution-mismatch":
             return "explicit path is not a csl-ctfshitcli project"
@@ -195,13 +205,14 @@ def _resolution(
     *,
     exporter: WriteupExporter | None = None,
     resolved_root: Path | None = None,
+    inspected: bool = False,
 ) -> CtfshitResolution:
     return CtfshitResolution(
-        available=status_code == "ok" and exporter is not None,
+        available=status_code == "ok" and (inspected or exporter is not None),
         source_kind=source_kind,
         status_code=status_code,
         exporter=exporter,
-        safe_detail=_safe_detail(source_kind, status_code),
+        safe_detail=_safe_detail(source_kind, status_code, inspected=inspected),
         resolved_root=resolved_root,
     )
 
@@ -379,7 +390,70 @@ def _restore_module(name: str, previous: object | None) -> None:
         sys.modules[name] = previous  # type: ignore[assignment]
 
 
-def _resolve_installed() -> CtfshitResolution | None:
+def _resolved_location(location: object) -> Path | None:
+    if not isinstance(location, str) or not location:
+        return None
+    try:
+        return Path(location).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+
+
+def _installed_origin_matches(
+    paths: _InstalledPaths,
+    previous_src: object | None,
+    previous_exporter: object | None,
+) -> bool:
+    """Locate ``src.writeup_exporter`` without running any of its code.
+
+    A top-level ``find_spec`` and a ``PathFinder`` lookup over the package's
+    search locations consult only the import finders. Every search location
+    of ``src`` must be the distribution's package directory, so neither the
+    exporter nor a module it imports from ``src`` can come from elsewhere.
+    """
+    if previous_src is not None:
+        locations = getattr(previous_src, "__path__", None)
+    else:
+        try:
+            package_spec = importlib.util.find_spec("src")
+        except Exception:
+            return False
+        if package_spec is None:
+            return False
+        if package_spec.origin is None:
+            if not paths.editable_namespace:
+                return False
+        else:
+            package_origin = _resolved_location(package_spec.origin)
+            if package_origin is None or package_origin.parent != paths.package_root:
+                return False
+        locations = package_spec.submodule_search_locations
+    if locations is None:
+        return False
+    try:
+        search = [str(location) for location in locations]
+    except Exception:
+        return False
+    if not search or any(
+        _resolved_location(location) != paths.package_root for location in search
+    ):
+        return False
+    if previous_exporter is not None:
+        return True  # already imported and matched against the distribution
+    try:
+        exporter_spec = importlib.machinery.PathFinder.find_spec(
+            CTFSHIT_IMPORT_NAME, search
+        )
+    except Exception:
+        return False
+    return (
+        exporter_spec is not None
+        and _resolved_location(exporter_spec.origin) == paths.exporter_path
+    )
+
+
+def _check_installed() -> CtfshitResolution | _InstalledPaths | None:
+    """Validate an installed exporter; ``None`` means not installed."""
     try:
         distribution = importlib_metadata.distribution(CTFSHIT_DISTRIBUTION)
     except importlib_metadata.PackageNotFoundError:
@@ -431,7 +505,23 @@ def _resolve_installed() -> CtfshitResolution | None:
             "distribution-mismatch",
             resolved_root=paths.resolved_root,
         )
+    if not _installed_origin_matches(paths, previous_src, previous_exporter):
+        return _resolution(
+            "installed",
+            "distribution-mismatch",
+            resolved_root=paths.resolved_root,
+        )
+    return paths
 
+
+def _resolve_installed() -> CtfshitResolution | None:
+    checked = _check_installed()
+    if not isinstance(checked, _InstalledPaths):
+        return checked
+    paths = checked
+
+    previous_src = sys.modules.get("src")
+    previous_exporter = sys.modules.get(CTFSHIT_IMPORT_NAME)
     try:
         module = importlib.import_module(CTFSHIT_IMPORT_NAME)
     except Exception:
@@ -478,63 +568,10 @@ def _resolve_installed() -> CtfshitResolution | None:
     )
 
 
-def _validated_dayi_root(candidate: Path) -> Path | None:
-    try:
-        root = candidate.expanduser().resolve(strict=True)
-    except (OSError, RuntimeError):
-        return None
-    if not root.is_dir():
-        return None
-    pyproject = _bounded_file_within(
-        root / "pyproject.toml",
-        root,
-        max_bytes=_MAX_PYPROJECT_BYTES,
-    )
-    package_init = _bounded_file_within(
-        root / "dayi" / "__init__.py",
-        root,
-        max_bytes=_MAX_INIT_BYTES,
-    )
-    if pyproject is None or package_init is None:
-        return None
-    name = _read_project_name(pyproject)
-    if name is None or _canonical_distribution_name(name) != "dayi-stego-solver":
-        return None
-    return root
-
-
-def _automatic_resolution(project_root: Path | None) -> CtfshitResolution:
-    inferred = (
-        Path(__file__).resolve().parents[1]
-        if project_root is None
-        else Path(project_root)
-    )
-    root = _validated_dayi_root(inferred)
-    if root is None:
-        return _resolution("unavailable", "not-found")
-
-    groups = (
-        ("sibling", root.parent),
-        ("child", root),
-    )
-    for source_kind, parent in groups:
-        for name in _CANDIDATE_NAMES:
-            candidate = parent / name
-            if not candidate.exists():
-                continue
-            validation = _validate_checkout(candidate)
-            if validation.status_code != "ok":
-                continue
-            return _load_local_exporter(validation, source_kind)
-    return _resolution("unavailable", "not-found")
-
-
 def resolve_writeup_exporter(
     explicit_path: Path | str | None = None,
-    *,
-    project_root: Path | None = None,
 ) -> CtfshitResolution:
-    """Resolve the exporter without network, subprocesses, or path mutation."""
+    """Resolve and load the exporter without network, subprocesses, or path mutation."""
     if explicit_path is not None:
         validation = _validate_checkout(Path(explicit_path))
         return _load_local_exporter(validation, "explicit-path")
@@ -542,7 +579,38 @@ def resolve_writeup_exporter(
     installed = _resolve_installed()
     if installed is not None:
         return installed
-    return _automatic_resolution(project_root)
+    return _resolution("unavailable", "not-found")
 
 
-__all__ = ["CtfshitResolution", "resolve_writeup_exporter"]
+def inspect_writeup_exporter(
+    explicit_path: Path | str | None = None,
+) -> CtfshitResolution:
+    """Report where the exporter would come from without importing or running it.
+
+    An ``ok`` result means the files and metadata were validated; import-time
+    errors can only appear when a writeup actually loads the exporter.
+    """
+    if explicit_path is not None:
+        validation = _validate_checkout(Path(explicit_path))
+        return _resolution(
+            "explicit-path",
+            validation.status_code,
+            resolved_root=validation.root,
+            inspected=True,
+        )
+
+    checked = _check_installed()
+    if checked is None:
+        return _resolution("unavailable", "not-found")
+    if isinstance(checked, CtfshitResolution):
+        return checked
+    return _resolution(
+        "installed", "ok", resolved_root=checked.resolved_root, inspected=True
+    )
+
+
+__all__ = [
+    "CtfshitResolution",
+    "inspect_writeup_exporter",
+    "resolve_writeup_exporter",
+]

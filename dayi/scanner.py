@@ -30,6 +30,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import BinaryIO, Literal, Optional, Protocol
 
+from dayi._spawn import start_spawn_process
 from dayi.cancellation import WorkCancelled, check_cancelled
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_CHARACTERS,
@@ -453,7 +454,7 @@ class _FlagRegexEngine:
                 raise RuntimeError("flag regex engine is closed")
             self._process, self._connection = process, parent
         try:
-            process.start()
+            start_spawn_process(process)
         finally:
             child.close()
         os.set_blocking(parent.fileno(), False)

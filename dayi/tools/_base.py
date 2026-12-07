@@ -37,6 +37,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Protocol, TypeVar
 
+from dayi._spawn import start_spawn_process
 from dayi.filetype import FileFormat, detect_format
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, record_analysis_limit
@@ -174,7 +175,7 @@ async def async_run_isolated(
         daemon=True,
     )
     try:
-        process.start()
+        start_spawn_process(process)
         child.close()
         deadline = time.monotonic() + bounded_timeout
         while not parent.poll():

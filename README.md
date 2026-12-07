@@ -248,6 +248,24 @@ Dayı processes untrusted CTF files, so analysis is deliberately constrained. It
 
 No local forensic tool can provide a complete sandbox guarantee. Use a disposable VM or container for unknown files and keep third-party tools updated.
 
+Run Dayı through the installed `dayi` command. `python -m dayi` normally puts
+the current directory first on Python's import path; Dayı removes that entry
+before it imports optional modules such as Pillow or OpenCV, unless the `dayi`
+package itself was loaded from the current directory (a source checkout).
+Python imports the `dayi` package and its own start-up modules before any Dayı
+code runs, so a `dayi/` directory or start-up module planted in the current
+directory is outside this protection; `python -P -m dayi` (Python 3.11+)
+avoids it. Isolated worker processes start a new interpreter in the current
+directory. On Python 3.11 and newer they start with `PYTHONSAFEPATH=1` and do
+not search the current directory. The setting is in Dayı's environment only
+while a worker starts, so another program Dayı launches at that moment can
+inherit it too, and each worker passes it on to the programs it starts. Python
+3.10 has no such setting, and `python -E` ignores it; in those cases the
+worker's start-up program removes the current-directory entry before it imports
+`multiprocessing`. Plugins are loaded only from the installed `dayi.tools`
+package. Installed Python packages and the optional writeup exporter run as
+trusted code; Dayı does not sandbox them.
+
 ### Custom flag patterns (`--flag`)
 
 *Unreleased: not part of the published v4.5.2 package.*
@@ -423,6 +441,18 @@ transport selection is fixed for the scan. CTFd and Discord are dispatched
 independently, and an integration failure never invalidates a completed scan.
 `csl-ctfshitcli` is used only for rich Markdown writeups; Discord and CTFd do
 not depend on it, and built-in Markdown is the writeup fallback.
+
+The rich writeup exporter is third-party Python code and runs with your
+permissions. Dayı loads it only from the checkout given by `--ctfshit-path` or
+`DAYI_CTFSHIT_PATH`, or from an installed `csl-ctfshitcli` distribution whose
+`src` package and `src/writeup_exporter.py` are located in that distribution
+before any of its code runs. A `ctfshitcli` or `ctfshit` checkout next to or
+inside a Dayı source checkout is not used automatically; pass its path if you
+trust it. Give an absolute path: a relative one is resolved from the current
+directory each time Dayı runs. `dayi doctor` checks the configured checkout or
+the installed distribution from its files and metadata only and never imports
+the exporter, so an exporter that fails while importing still shows as
+available there; the writeup then falls back to built-in Markdown.
 
 Discord webhook URLs require HTTPS. CTFd URLs require HTTPS too, with one
 exception: a CTFd running on the same machine (`localhost`, `127.0.0.0/8` or
@@ -1050,6 +1080,24 @@ Dayı güvenilmeyen CTF dosyalarını işler. Bu nedenle path traversal, symlink
 
 Hiçbir yerel forensics aracı tam sandbox garantisi vermez. Bilinmeyen dosyaları disposable VM veya container içinde analiz et ve üçüncü taraf araçları güncel tut.
 
+Dayı'yı kurulu `dayi` komutuyla çalıştır. `python -m dayi` normalde bulunduğun
+klasörü Python'un import yolunun başına koyar; Dayı, Pillow veya OpenCV gibi
+isteğe bağlı modülleri içe aktarmadan önce bu girdiyi kaldırır. `dayi` paketinin
+kendisi bulunduğun klasörden yüklendiyse (kaynak checkout) girdi kalır. Python,
+Dayı kodu çalışmadan önce `dayi` paketini ve kendi başlangıç modüllerini içe
+aktarır; bu yüzden bulunduğun klasöre bırakılmış bir `dayi/` klasörü veya
+başlangıç modülü bu korumanın dışındadır. `python -P -m dayi` (Python 3.11+)
+bunu önler. İzole worker süreçleri bulunduğun klasörde yeni bir yorumlayıcı
+başlatır. Python 3.11 ve sonrasında bu süreçler `PYTHONSAFEPATH=1` ile başlar ve
+bulunduğun klasörde modül aramaz. Bu ayar Dayı'nın ortamında yalnızca worker
+başlarken bulunur; Dayı'nın o anda başlattığı başka bir program da onu
+devralabilir ve her worker onu kendi başlattığı programlara aktarır. Python
+3.10'da böyle bir ayar yoktur, `python -E` ise onu yok sayar; bu durumlarda
+worker'ın başlangıç programı `multiprocessing`'i içe aktarmadan önce bulunduğun
+klasör girdisini kaldırır. Eklentiler yalnızca kurulu `dayi.tools` paketinden
+yüklenir. Kurulu Python paketleri ve isteğe bağlı writeup exporter'ı güvenilen
+kod olarak çalışır; Dayı onları sandbox içinde çalıştırmaz.
+
 ### Özel flag desenleri (`--flag`)
 
 *Yayımlanmadı: yayımlanmış v4.5.2 paketinin parçası değildir.*
@@ -1204,6 +1252,18 @@ kullanılır; transport seçimi tarama boyunca sabittir. CTFd ve Discord bağım
 gönderilir ve entegrasyon hatası tamamlanmış taramayı geçersiz kılmaz.
 `csl-ctfshitcli` yalnız zengin Markdown writeup için kullanılır; Discord ve CTFd
 ona bağlı değildir ve yerleşik Markdown fallback olarak kalır.
+
+Zengin writeup exporter'ı üçüncü taraf Python kodudur ve senin izinlerinle
+çalışır. Dayı onu yalnızca `--ctfshit-path` veya `DAYI_CTFSHIT_PATH` ile verilen
+checkout'tan ya da `src` paketi ve `src/writeup_exporter.py` dosyası, kodu
+çalışmadan önce o dağıtımın içinde bulunan kurulu bir `csl-ctfshitcli`
+dağıtımından yükler. Dayı kaynak checkout'unun yanındaki veya içindeki
+`ctfshitcli` ya da `ctfshit` checkout'u otomatik kullanılmaz; ona güveniyorsan
+yolunu açıkça ver. Mutlak yol kullan: göreli bir yol, Dayı her çalıştığında
+bulunduğun klasöre göre çözülür. `dayi doctor`, yapılandırılmış checkout'u veya kurulu
+dağıtımı yalnızca dosyaları ve metadata'sı üzerinden denetler ve exporter'ı
+asla içe aktarmaz; bu yüzden içe aktarılırken hata veren bir exporter orada
+kullanılabilir görünür, writeup ise yerleşik Markdown'a döner.
 
 Discord webhook URL'leri HTTPS gerektirir. CTFd URL'leri de HTTPS gerektirir;
 tek istisna aynı makinede çalışan bir CTFd'dir (`localhost`, `127.0.0.0/8` veya
