@@ -54,8 +54,8 @@ def _start_without_current_directory(process: _Startable) -> None:
     def spawnv_passfds(path, args, passfds):  # type: ignore[no-untyped-def]
         return original(path, _without_current_directory(args), passfds)
 
-    mp_util.spawnv_passfds = spawnv_passfds
     try:
+        mp_util.spawnv_passfds = spawnv_passfds
         process.start()
     finally:
         mp_util.spawnv_passfds = original
