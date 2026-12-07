@@ -6,6 +6,8 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Added
 
+- `SECURITY.md`: supported versions, private vulnerability reporting through
+  GitHub, scope and trust assumptions. Included in the source distribution.
 - Extracted files larger than 8 MiB (binwalk, zip_cracker, the steghide
   empty-passphrase extraction and stegseek) are now streamed in 1 MiB chunks,
   up to 128 MiB per file, when the scan uses the built-in flag pattern,
