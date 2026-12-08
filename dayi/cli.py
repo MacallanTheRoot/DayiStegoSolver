@@ -39,7 +39,7 @@ from dayi.plugin_inspector import (
     render_json as render_plugins_json,
     render_plain as render_plugins_plain,
 )
-from dayi.persona import setup_logger
+from dayi.persona import PlainTerminalUI, setup_logger
 from dayi.scanner import build_flag_pattern_config
 from dayi.runner import (
     DayiRunner,
@@ -47,7 +47,8 @@ from dayi.runner import (
     validate_workspace_parent,
 )
 from dayi.reporter import (
-    JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path, write_report,
+    JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path,
+    serialize_json_report, write_report,
 )
 from dayi.safe_output import UnsafeOutputPathError
 from dayi.integrations import build_integration
@@ -196,6 +197,7 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=message("cli.help.verbose"),
     )
+    parser.add_argument("--quiet", action="store_true", help=message("cli.help.quiet"))
     parser.add_argument(
         "--ocr-lang",
         metavar="LANG",
@@ -399,6 +401,10 @@ def parse_cli_args(
     return args
 
 
+def _json_to_stdout(args: argparse.Namespace) -> bool:
+    return args.format == "json" and args.output == Path("-")
+
+
 def _select_ctfshit_path(cli_path: Path | None) -> tuple[Path | None, str | None]:
     """Select one authoritative explicit ctfshit checkout path."""
     if cli_path is not None:
@@ -511,6 +517,7 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         ocr_language=args.ocr_lang,
         ocr_exhaustive=args.ocr_exhaustive,
         full_scan=args.full_scan,
+        ui=PlainTerminalUI(logger) if args.quiet or _json_to_stdout(args) else None,
     )
 
     logger.info(message("cli.scan.starting"))
@@ -553,11 +560,14 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
     Returns:
         Exit code.
     """
+    json_stdout = _json_to_stdout(args)
     try:
         logger = setup_logger(
             name="dayi",
             log_file=args.log_file,
             verbose=args.verbose,
+            console_stream=sys.stderr if args.quiet or json_stdout else sys.stdout,
+            quiet=args.quiet,
         )
     except OSError as exc:
         print(
@@ -574,7 +584,9 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
     if report is not None:
         output_path: Path = args.output
         try:
-            if args.format == "html":
+            if json_stdout:
+                print(serialize_json_report(report), flush=True)
+            elif args.format == "html":
                 write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
             else:
                 write_report(report, output_path, fmt=args.format)
@@ -586,7 +598,11 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
                 message("cli.output.report_error", details=_describe_output_error(exc, output_path))
             )
             return exit_code or 1
-        logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
+        if not json_stdout:
+            logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
+            if args.quiet:
+                for flag in report.all_flags:
+                    print(flag)
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
         if args.writeup is not None:
@@ -657,7 +673,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     try:
         exit_code = asyncio.run(async_main(args))
     except KeyboardInterrupt:
-        print(message("cli.scan.interrupted"))
+        print(message("cli.scan.interrupted"), file=sys.stderr if args.quiet or _json_to_stdout(args) else sys.stdout)
         exit_code = 130
 
     return exit_code

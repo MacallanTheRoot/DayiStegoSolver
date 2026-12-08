@@ -75,6 +75,8 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
                               "Write the stable plugin listing as JSON to stdout."),
     "cli.help.plugins_list": ("Eklentileri ve keşif sorunlarını listele.",
                               "List registered plugins and discovery issues."),
+    "cli.help.quiet": ("Standart çıktıya yalnız flag'leri yaz. Uyarılar ve hatalar stderr'e yazılır.",
+                       "Print only flags to stdout. Warnings and errors go to stderr."),
     "cli.help.require_wordlist": ("İstenen sözcük listesi bulunamazsa taramayı başlatma.",
                                   "Fail before scanning if the requested wordlist is unavailable."),
     "cli.help.scan": ("Hedef dosyada steganografi analizi yap.", "Scan a file for steganography evidence."),

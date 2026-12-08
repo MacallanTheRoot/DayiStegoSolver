@@ -1082,14 +1082,18 @@ def _report_payload(report: ScanReport) -> dict[str, Any]:
     return payload
 
 
-def write_json_report(report: ScanReport, output_path: Path) -> None:
-    """Serialize a ScanReport to a structured JSON file."""
+def serialize_json_report(report: ScanReport) -> str:
+    """Serialize one complete report before a caller writes any of it."""
     payload = _report_payload(report)
     try:
-        serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+        return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
     except ValueError as exc:
         raise JsonReportSerializationError(str(exc)) from exc
-    write_output_text(output_path, serialized)
+
+
+def write_json_report(report: ScanReport, output_path: Path) -> None:
+    """Serialize a ScanReport to a structured JSON file."""
+    write_output_text(output_path, serialize_json_report(report))
     logger.info(ui_message("reporter.json", output_path=output_path))
 
 

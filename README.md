@@ -159,6 +159,17 @@ Language settings apply to terminal presentation. Report contents, confidence
 values, exit codes, raw diagnostic details, and developer debug messages keep
 their existing contracts.
 
+Use `--quiet` to print only the reported flags to stdout while the report is
+still written to its file. Warnings and errors go to stderr. To stream one
+JSON report and keep scan messages on stderr, use:
+
+```bash
+dayi scan challenge.png --format json --output - > report.json
+```
+
+With `--quiet` and JSON stdout together, stdout carries the JSON report and
+stderr carries warnings and errors.
+
 ## What it analyzes
 
 | Area | Coverage |
@@ -1044,6 +1055,17 @@ varsayılan Türkçe kullanılır. `--lang` için desteklenmeyen bir değer veri
 komut 2 koduyla çıkar. Dil ayarı terminal sunumunu etkiler. Rapor içerikleri,
 güven değerleri, çıkış kodları, ham tanı ayrıntıları ve hata ayıklama
 mesajları mevcut sözleşmelerini korur.
+
+`--quiet`, raporu dosyaya yazarken standart çıktıya yalnız bulunan flag'leri
+yazar. Uyarılar ve hatalar stderr'e gider. JSON raporunu standart çıktıya,
+tarama mesajlarını stderr'e yazmak için:
+
+```bash
+dayi scan challenge.png --format json --output - > rapor.json
+```
+
+`--quiet` ve JSON standart çıktısı birlikte kullanılırsa standart çıktıda
+JSON raporu, stderr'de uyarılar ve hatalar yer alır.
 
 ## Neleri analiz eder?
 

@@ -81,6 +81,7 @@ _TR: dict[str, str] = {
     ),
     "cli.help.plugins_json": "Eklenti listesini kararlı JSON olarak stdout'a yaz",
     "cli.help.plugins_list": "Kayıtlı eklentileri ve keşif sorunlarını listele",
+    "cli.help.quiet": "Standart çıktıda yalnız flag'leri göster. Uyarılar ve hatalar stderr'e yazılır.",
     "cli.help.require_wordlist": (
         "İstenen wordlist çözülemezse taramayı başlatmadan hata ver. Varsayılan davranış wordlist olmadan"
         " kısıtlı taramaya devam etmektir"

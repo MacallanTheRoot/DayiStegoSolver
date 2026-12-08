@@ -141,6 +141,9 @@ def setup_logger(
     name: str = "dayi",
     log_file: Optional[str] = None,
     verbose: bool = False,
+    *,
+    console_stream: TextIO | None = None,
+    quiet: bool = False,
 ) -> logging.Logger:
     """
     Build the application logger.
@@ -157,9 +160,11 @@ def setup_logger(
             logger.removeHandler(handler)
             handler.close()
 
-    console = logging.StreamHandler(sys.stdout)
+    console = logging.StreamHandler(
+        console_stream if console_stream is not None else sys.stdout
+    )
     console._dayi_owned = True  # type: ignore[attr-defined]
-    console.setLevel(logging.DEBUG if verbose else logging.INFO)
+    console.setLevel(logging.WARNING if quiet else logging.DEBUG if verbose else logging.INFO)
     console.setFormatter(DayiFormatter("%(message)s"))
     logger.addHandler(console)
 
