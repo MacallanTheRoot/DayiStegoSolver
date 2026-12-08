@@ -28,6 +28,7 @@ from dayi.ctfshit_resolver import inspect_writeup_exporter
 from dayi.forensics import FileIdentity, ToolVersion, file_identity
 from dayi.integrations import inspect_native_notification_configuration
 from dayi.messages import message as ui_message, use_message_mode
+from dayi.tools._base import external_tool_environment
 
 DOCTOR_SCHEMA_VERSION = 1
 VERSION_PROBE_TIMEOUT_SECONDS = 3.0
@@ -341,6 +342,7 @@ def diagnose_external_tool(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             shell=False,
+            env=external_tool_environment(),
         )
     except (OSError, ValueError, subprocess.SubprocessError):
         return ExternalToolDiagnostic(
@@ -909,6 +911,7 @@ def diagnose_ocr_capability(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 shell=False,
+                env=external_tool_environment(),
             )
             readers = (
                 threading.Thread(

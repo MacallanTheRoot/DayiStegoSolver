@@ -61,6 +61,29 @@ EXTERNAL_TOOL_MEMORY_BYTES: int = 4 * 1024 * 1024 * 1024  # RLIMIT_AS
 EXTERNAL_TOOL_CPU_SECONDS: int = 3600  # RLIMIT_CPU (SIGKILL one second later)
 EXTERNAL_TOOL_FILE_BYTES: int = 512 * 1024 * 1024  # RLIMIT_FSIZE, per file
 
+# Integration credentials read by Dayı's own CTFd and Discord clients. External
+# tools and the programs workers start never need them, so they are removed
+# from the environment those processes receive; everything else is passed on.
+INTEGRATION_CREDENTIAL_VARIABLES: tuple[str, ...] = (
+    "DAYI_CTFD_TOKEN",
+    "DAYI_DISCORD_WEBHOOK_URL",
+)
+
+
+def external_tool_environment() -> dict[str, str]:
+    """Return a copy of the environment without integration credentials.
+
+    Another thread may set or remove a variable meanwhile (``start_spawn_process``
+    does so with PYTHONSAFEPATH); a variable removed after the names were listed
+    is left out instead of raising KeyError.
+    """
+    environment = {}
+    for name in list(os.environ):
+        value = os.environ.get(name)
+        if value is not None and name not in INTEGRATION_CREDENTIAL_VARIABLES:
+            environment[name] = value
+    return environment
+
 # util-linux prlimit(1) is used by absolute path only. Without it, a minimal
 # isolated Python process sets the limits and replaces itself with the tool.
 _PRLIMIT_CANDIDATES: tuple[str, ...] = ("/usr/bin/prlimit", "/bin/prlimit")
@@ -110,6 +133,9 @@ def _isolated_worker_entry(
     """Execute a parser worker under resource limits and bounded IPC."""
     sink = None
     try:
+        # Only this worker's copy changes; programs it starts inherit it.
+        for name in INTEGRATION_CREDENTIAL_VARIABLES:
+            os.environ.pop(name, None)
         if os.name == "posix":
             os.setsid()
             try:
@@ -647,6 +673,7 @@ async def async_run_command_bytes(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(cwd) if cwd else None,
+            env=external_tool_environment(),
             limit=PIPE_BUFFER_LIMIT,
             start_new_session=os.name == "posix",
         )
