@@ -665,6 +665,19 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
         "Çekirdek CLI çalışır durumda. Eksikler yalnızca isteğe bağlı bileşenleri etkiler.",
         "The core CLI is operational. Missing dependencies affect optional capabilities only.",
     ),
+    "doctor.hint.line": ("    Kurulum önerisi: {hint}", "    Install hint: {hint}"),
+    "doctor.hint.outguess": (
+        "Debian paket bilgisi: https://packages.debian.org/trixie/outguess",
+        "See the Debian OutGuess package: https://packages.debian.org/trixie/outguess",
+    ),
+    "doctor.hint.package": (
+        "Dağıtımınızın Debian/Kali deposunda {package} paketini arayın.",
+        "Look for the {package} package in your Debian/Kali release repositories.",
+    ),
+    "doctor.hint.zsteg": (
+        "RubyGems üzerinde zsteg paketini arayın: https://rubygems.org/gems/zsteg",
+        "See the zsteg package on RubyGems: https://rubygems.org/gems/zsteg",
+    ),
     "doctor.max_python": (
         "  En yüksek Python sürümü: {version}",
         "  Maximum Python: {version}",

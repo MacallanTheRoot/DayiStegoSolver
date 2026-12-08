@@ -23,11 +23,11 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from dayi import MAX_SUPPORTED_PYTHON, MIN_SUPPORTED_PYTHON, __version__
-from dayi.messages import message as ui_message
 from dayi.cancellation import check_cancelled
 from dayi.ctfshit_resolver import inspect_writeup_exporter
 from dayi.forensics import FileIdentity, ToolVersion, file_identity
 from dayi.integrations import inspect_native_notification_configuration
+from dayi.messages import message as ui_message, use_message_mode
 
 DOCTOR_SCHEMA_VERSION = 1
 VERSION_PROBE_TIMEOUT_SECONDS = 3.0
@@ -91,6 +91,31 @@ class ExternalToolDiagnostic:
     core_required: bool = False
 
 
+_DEBIAN_KALI_PACKAGES = {
+    "exiftool": "libimage-exiftool-perl",
+    "exiv2": "exiv2",
+    "strings": "binutils",
+    "binwalk": "binwalk",
+    "steghide": "steghide",
+    "stegseek": "stegseek",
+    "tesseract": "tesseract-ocr",
+    "zbarimg": "zbar-tools",
+}
+
+
+def _external_install_hint(tool: ExternalToolDiagnostic) -> str | None:
+    if tool.found or tool.probe_status != "missing":
+        return None
+    package = _DEBIAN_KALI_PACKAGES.get(tool.tool_id)
+    if package is not None:
+        return ui_message("doctor.hint.package", package=package)
+    if tool.tool_id == "zsteg":
+        return ui_message("doctor.hint.zsteg")
+    if tool.tool_id == "outguess":
+        return ui_message("doctor.hint.outguess")
+    return None
+
+
 @dataclass(frozen=True)
 class PythonCapabilityDiagnostic:
     """One optional Python module discovery result."""
@@ -121,12 +146,17 @@ class DoctorReport:
 
     def to_dict(self) -> dict[str, Any]:
         """Return the stable JSON-compatible diagnostics schema."""
+        with use_message_mode("en"):
+            tools = [
+                {**asdict(item), "hint": _external_install_hint(item)}
+                for item in self.external_tools
+            ]
         return {
             "schema_version": self.schema_version,
             "overall_status": self.overall_status,
             "core_usable": self.core_usable,
             "core": asdict(self.core),
-            "external_tools": [asdict(item) for item in self.external_tools],
+            "external_tools": tools,
             "python_capabilities": [
                 asdict(item) for item in self.python_capabilities
             ],
@@ -1095,6 +1125,9 @@ def render_plain(report: DoctorReport) -> str:
             f"  {item.tool_id:<10} {state:<7} {path} — {version} "
             f"[{item.category}; {item.capability}]"
         )
+        hint = _external_install_hint(item)
+        if hint is not None:
+            lines.append(ui_message("doctor.hint.line", hint=hint))
     lines.extend(("", ui_message("doctor.capabilities")))
     for item in report.python_capabilities:
         state = "available" if item.available else "missing"
