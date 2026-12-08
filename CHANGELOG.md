@@ -97,6 +97,17 @@ All notable changes to Dayı Stego Solver are documented here.
   size of a binwalk extraction while it runs, the number of processes, or what
   a tool can read, and they are not a sandbox. `dayi doctor` version checks
   run without them.
+- External tools no longer receive the integration credentials
+  `DAYI_CTFD_TOKEN` and `DAYI_DISCORD_WEBHOOK_URL`. Both are removed from the
+  environment of every tool Dayı starts (with either limit mechanism, and
+  also with the limits disabled), of the programs those tools start, and of
+  the `dayi doctor` version and Tesseract language checks. Isolated workers
+  remove them before running a parser, so programs a worker starts, such as
+  Tesseract for OCR, do not receive them; the worker process itself still
+  starts with them. All other variables, including `PATH`, `HOME`, locale,
+  proxy settings and the other `DAYI_*` settings, are passed on unchanged.
+  Dayı's own environment is not modified, and its CTFd and Discord clients
+  still read both variables.
 - **Breaking:** the optional ctfshit writeup exporter is no longer found
   automatically next to a Dayı source checkout. Previously a `ctfshitcli` or
   `ctfshit` directory beside or inside the checkout, for example one extracted
