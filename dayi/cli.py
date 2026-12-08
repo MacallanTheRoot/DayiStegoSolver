@@ -33,13 +33,13 @@ from pathlib import Path
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
-from dayi.messages import message
+from dayi.messages import MessageMode, message, use_message_mode
 from dayi.plugin_inspector import (
     inspect_plugins,
     render_json as render_plugins_json,
     render_plain as render_plugins_plain,
 )
-from dayi.persona import BANNER, setup_logger
+from dayi.persona import setup_logger
 from dayi.scanner import build_flag_pattern_config
 from dayi.runner import (
     DayiRunner,
@@ -85,6 +85,25 @@ def _ocr_language(value: str) -> str:
         return validate_ocr_language(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _add_display_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--lang", choices=("tr", "en"), default=argparse.SUPPRESS, help=message("cli.help.lang"),
+    )
+    parser.add_argument(
+        "--neutral", action="store_true", default=argparse.SUPPRESS, help=message("cli.help.neutral"),
+    )
+
+
+def _select_message_mode(lang: str | None, neutral: bool) -> MessageMode:
+    if lang == "en":
+        return "en"
+    if neutral:
+        return "neutral"
+    if lang is None and os.environ.get("DAYI_LANG", "").strip().lower() == "en":
+        return "en"
+    return "tr"
 
 
 def _build_scan_parent_parser() -> argparse.ArgumentParser:
@@ -277,6 +296,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
+    _add_display_options(parser)
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
     scan_parser = subparsers.add_parser(
         "scan",
@@ -287,6 +307,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         epilog=message("cli.help.scan_examples"),
     )
     scan_parser.set_defaults(command="scan")
+    _add_display_options(scan_parser)
     doctor_parser = subparsers.add_parser(
         "doctor",
         help=message("cli.help.doctor"),
@@ -306,6 +327,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=message("cli.help.doctor_ctfshit_path"),
     )
     doctor_parser.set_defaults(command="doctor")
+    _add_display_options(doctor_parser)
     plugins_parser = subparsers.add_parser(
         "plugins",
         help=message("cli.help.plugins"),
@@ -316,6 +338,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         metavar="ACTION",
         required=True,
     )
+    _add_display_options(plugins_parser)
     plugins_list_parser = plugin_actions.add_parser(
         "list",
         help=message("cli.help.plugins_list"),
@@ -327,6 +350,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=message("cli.help.plugins_json"),
     )
     plugins_list_parser.set_defaults(command="plugins", plugins_action="list")
+    _add_display_options(plugins_list_parser)
     return parser
 
 
@@ -335,9 +359,17 @@ def normalize_cli_argv(argv: list[str]) -> list[str]:
     tokens = list(argv)
     if not tokens:
         return ["scan"]
-    if tokens[0] in {"-h", "--help", "--version"}:
-        return tokens
-    if tokens[0] in {"scan", "doctor", "plugins"}:
+    # Leading display options can precede a command or belong to a legacy scan.
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "--neutral" or token.startswith("--lang="):
+            index += 1
+        elif token == "--lang" and index + 1 < len(tokens) and not tokens[index + 1].startswith("-"):
+            index += 2
+        else:
+            break
+    if index < len(tokens) and tokens[index] in {"-h", "--help", "--version", "scan", "doctor", "plugins"}:
         return tokens
     return ["scan", *tokens]
 
@@ -347,9 +379,24 @@ def parse_cli_args(
     parser: argparse.ArgumentParser | None = None,
 ) -> argparse.Namespace:
     """Parse explicit or legacy scan arguments into one shared namespace."""
-    active_parser = parser if parser is not None else build_arg_parser()
     raw_args = list(sys.argv[1:] if argv is None else argv)
-    return active_parser.parse_args(normalize_cli_argv(raw_args))
+    tokens = normalize_cli_argv(raw_args)
+    # Help can exit during parsing. Resolve the presentation before constructing
+    # the parser, and let the full parser validate options and report errors.
+    display_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    display_parser.add_argument("--lang")
+    display_parser.add_argument("--neutral", action="store_true")
+    try:
+        display, _ = display_parser.parse_known_args(tokens)
+    except argparse.ArgumentError:
+        mode = _select_message_mode(None, False)
+    else:
+        mode = _select_message_mode(display.lang, display.neutral)
+    with use_message_mode(mode):
+        active_parser = parser if parser is not None else build_arg_parser()
+        args = active_parser.parse_args(tokens)
+    args.message_mode = _select_message_mode(getattr(args, "lang", None), getattr(args, "neutral", False))
+    return args
 
 
 def _select_ctfshit_path(cli_path: Path | None) -> tuple[Path | None, str | None]:
@@ -491,6 +538,12 @@ def _describe_output_error(exc: OSError, path: object) -> str:
 
 
 async def async_main(args: argparse.Namespace) -> int:
+    """Run a scan in the presentation mode chosen by the parser."""
+    with use_message_mode(getattr(args, "message_mode", "tr")):
+        return await _run_scan_command(args)
+
+
+async def _run_scan_command(args: argparse.Namespace) -> int:
     """
     Async entry point: configures logger, dispatches analysis, writes report.
 
@@ -513,7 +566,7 @@ async def async_main(args: argparse.Namespace) -> int:
         )
         return 1
 
-    logger.info(BANNER)
+    logger.info(message("persona.banner.start", version=__version__))
     logger.info(message("cli.scan.ready"))
 
     report, exit_code = await _run_analysis(args, logger)
@@ -568,13 +621,12 @@ def main() -> None:
     Normalizes the legacy flat syntax into the explicit scan command before
     parsing so both forms use the same analysis implementation.
     """
-    parser = build_arg_parser()
+    args = parse_cli_args()
+    with use_message_mode(args.message_mode):
+        sys.exit(_dispatch(args))
 
-    try:
-        args = parse_cli_args(parser=parser)
-    except SystemExit:
-        raise  # Let argparse handle --help and genuine errors normally
 
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "doctor":
         ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
         report = run_diagnostics(
@@ -583,7 +635,7 @@ def main() -> None:
         )
         rendered = render_json(report) if args.json_output else render_plain(report)
         print(rendered)
-        sys.exit(doctor_exit_code(report))
+        return doctor_exit_code(report)
 
     if args.command == "plugins":
         try:
@@ -593,14 +645,14 @@ def main() -> None:
                 message("cli.plugins.inspection_failed", error=exc),
                 file=sys.stderr,
             )
-            sys.exit(1)
+            return 1
         rendered = (
             render_plugins_json(report)
             if args.json_output
             else render_plugins_plain(report)
         )
         print(rendered)
-        sys.exit(0)
+        return 0
 
     try:
         exit_code = asyncio.run(async_main(args))
@@ -608,7 +660,7 @@ def main() -> None:
         print(message("cli.scan.interrupted"))
         exit_code = 130
 
-    sys.exit(exit_code)
+    return exit_code
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator
 
+from dayi.messages import message as ui_message
 from dayi.cancellation import check_cancelled, run_cancellable_thread
 from dayi.image_analysis import (
     MAX_AGGREGATE_OCR_TEXT,
@@ -1068,7 +1069,7 @@ async def run_ocr_scanner(
                     f"[{finding.confidence}] {finding.source} / {finding.variant.name}: {preview}"
                 )
                 _emit_artifact(
-                    "[!] Yeğenim, görselin içinde gizli bir yazı yakaladım: " + preview,
+                    ui_message("ocr.text_found", preview=preview),
                     artifact_callback,
                 )
             artifacts.extend(scan_artifacts(

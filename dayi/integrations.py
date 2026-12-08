@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Callable, Literal, Optional
 
 from dayi import __version__
+from dayi.messages import message as ui_message
 from dayi.tools._base import async_run_isolated
 
 logger = logging.getLogger("dayi")
@@ -146,8 +147,7 @@ def select_notification_configuration(
             except ValueError:
                 selected_challenge_id = 0
                 logger.warning(
-                    "[integrations] DAYI_CTFD_CHALLENGE_ID geçersiz; "
-                    "CTFd kanalı devre dışı bırakılabilir."
+                    ui_message("integration.bad_challenge_id")
                 )
 
     return NotificationConfiguration(
@@ -560,35 +560,28 @@ class IntegrationManager:
         ctfd_requested = bool(ctfd_url or ctfd_token or challenge_id)
         if ctfd_url_error == _CTFD_PLAIN_HTTP_REJECTED:
             logger.warning(
-                "[integrations] Uzak CTFd adresi şifresiz HTTP kullanıyor; token "
-                "ağda açık metin gider, bu yüzden reddettim. HTTPS kullan ya da "
-                "riski bilerek --ctfd-allow-http ver. CTFd kanalı devre dışı."
+                ui_message("integration.refused_http")
             )
         elif ctfd_url_error is not None:
             logger.warning(
-                f"[integrations] CTFd URL geçersiz ({ctfd_url_error}); "
-                "CTFd kanalı devre dışı."
+                ui_message("integration.bad_ctfd_url", ctfd_url_error=ctfd_url_error)
             )
         elif self._ctfd_configured() and self.ctfd_url.startswith("http://"):
             if is_loopback_host(urllib.parse.urlsplit(self.ctfd_url).hostname):
                 logger.info(
-                    "[integrations] CTFd bu makinede (loopback) şifresiz HTTP "
-                    "ile çalışıyor; proxy kullanılmadan doğrudan bağlanıyorum."
+                    ui_message("integration.loopback_http")
                 )
             else:
                 logger.warning(
-                    "[integrations] --ctfd-allow-http açık: uzak CTFd'ye şifresiz "
-                    "HTTP ile bağlanıyorum; token ve flag'ler ağda açık metin gider."
+                    ui_message("integration.allowed_http")
                 )
         if ctfd_requested and not self._ctfd_configured():
             logger.warning(
-                "[integrations] CTFd yapılandırması eksik veya geçersiz; "
-                "CTFd kanalı devre dışı."
+                ui_message("integration.incomplete_ctfd")
             )
         if webhook_url_error is not None:
             logger.warning(
-                f"[integrations] Discord webhook URL geçersiz ({webhook_url_error}); "
-                "Discord kanalı devre dışı."
+                ui_message("integration.bad_webhook_url", webhook_url_error=webhook_url_error)
             )
 
         self._log_active_backend()
@@ -597,8 +590,7 @@ class IntegrationManager:
         """Log which notification backend is active at startup."""
         if self._configured_channels():
             logger.info(
-                f"[integrations] Entegrasyon aktif, transport: {self.transport}. "
-                f"Flag bulunca müjdeyi hemen vereceğim yeğenim!"
+                ui_message("integration.transport", transport=self.transport)
             )
         else:
             logger.debug("[integrations] CTFd URL veya webhook yapılandırılmamış — pasif mod.")
@@ -680,8 +672,7 @@ class IntegrationManager:
 
         logger.log(
             25,
-            f"[integrations] 🚨 Müjde! {tool_name} bir flag buldu. "
-            "Yapılandırılmış servislere yolluyorum, dayın hallediyor..."
+            ui_message("integration.queue", tool_name=tool_name)
         )
 
         self._pending.append((flag, tool_name, reserved))
@@ -698,7 +689,7 @@ class IntegrationManager:
                 for channel in reserved
             )
             logger.warning(
-                "[integrations] Bildirim görevi başlatılamadı: internal"
+                ui_message("integration.start_failed")
             )
             return
         self._tasks.add(task)
@@ -718,8 +709,7 @@ class IntegrationManager:
         self._pending.clear()
         if dropped:
             logger.warning(
-                f"[integrations] Tarama durdu; sırada bekleyen {dropped} "
-                "gönderimi yapmıyorum yeğenim."
+                ui_message("integration.dropped", dropped=dropped)
             )
 
     async def drain(self, timeout: float = 15.0) -> None:
@@ -767,8 +757,7 @@ class IntegrationManager:
             logger.debug("[integrations] Tüm bildirimler tamamlandı.")
         except asyncio.TimeoutError:
             logger.warning(
-                f"[integrations] {timeout}s içinde bildirimler bitmedi, devam ediyoruz. "
-                "Ağ yavaş olabilir, sorun değil yeğenim."
+                ui_message("integration.deadline", timeout=timeout)
             )
             self._stop_workers()
             tasks = tuple(self._tasks)
@@ -784,8 +773,7 @@ class IntegrationManager:
             task.cancel()
         if dropped or interrupted:
             logger.warning(
-                f"[integrations] Bildirimler yarıda kaldı: sıradaki {dropped} "
-                f"gönderim yapılmadı, {interrupted} gönderim yarıda kesildi."
+                ui_message("integration.interrupted", dropped=dropped, interrupted=interrupted)
             )
 
     def _discard_stranded(self) -> None:
@@ -796,7 +784,7 @@ class IntegrationManager:
             self._pending.clear()
             self._closed = True
             logger.warning(
-                f"[integrations] Sıradaki {dropped} gönderim yapılamadan kaldı."
+                ui_message("integration.undelivered", dropped=dropped)
             )
 
     def _queued_requests(self) -> int:
@@ -820,7 +808,7 @@ class IntegrationManager:
                     DeliveryResult(channel, True, False, None, "internal")
                     for channel in channels
                 )
-                logger.warning("[integrations] Bildirim gönderimi başarısız: internal")
+                logger.warning(ui_message("integration.internal"))
 
     def _reserve_attempt(self, channel: Channel) -> bool:
         """Take one attempt from the channel budget, or count a suppression."""
@@ -832,17 +820,14 @@ class IntegrationManager:
         if self._suppressed[channel] == 1:
             label = "CTFd" if channel == "ctfd" else "Discord"
             logger.warning(
-                f"[integrations] {label} için tarama başına {limit} deneme "
-                "sınırına geldik yeğenim; sonraki flag'leri oraya yollamıyorum, "
-                "hepsi raporda duruyor."
+                ui_message("integration.attempt_limit", label=label, limit=limit)
             )
         return False
 
     def _log_suppression_summary(self) -> None:
         if self._skipped_after_close:
             logger.warning(
-                "[integrations] Durdurulduktan sonra başlamadan bırakılan "
-                f"gönderim: {self._skipped_after_close}."
+                ui_message("integration.after_close", skipped=self._skipped_after_close)
             )
             self._skipped_after_close = 0
         if self._suppressed == self._reported_suppressed:
@@ -854,8 +839,7 @@ class IntegrationManager:
             if count
         ]
         logger.warning(
-            "[integrations] Gönderim sınırı yüzünden servise gitmeyen flag "
-            f"sayısı: {', '.join(parts)}. Hepsi yerel raporda."
+            ui_message("integration.suppressed", counts=', '.join(parts))
         )
 
     # -------------------------------------------------------------------------
@@ -946,15 +930,14 @@ class IntegrationManager:
     def _log_delivery_result(result: DeliveryResult) -> None:
         label = "CTFd" if result.channel == "ctfd" else "Discord"
         if result.success:
-            logger.info(f"[integrations] {label} bildirimi gönderildi.")
+            logger.info(ui_message("integration.sent", label=label))
         elif result.error_category == "rejected" and result.status_code is not None:
             logger.warning(
-                f"[integrations] {label} bildirimi HTTP {result.status_code} ile reddedildi."
+                ui_message("integration.rejected", label=label, status=result.status_code)
             )
         else:
             logger.warning(
-                f"[integrations] {label} bildirimi başarısız: "
-                f"{result.error_category or 'internal'}"
+                ui_message("integration.failed", label=label, category=result.error_category or 'internal')
             )
 
     def _ctfd_payload(self, flag: str) -> dict[str, object]:

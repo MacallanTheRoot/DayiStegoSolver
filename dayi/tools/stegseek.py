@@ -12,6 +12,7 @@ import logging
 import re
 from pathlib import Path
 
+from dayi.messages import message as ui_message
 from dayi.provenance import ArtifactRecorder, temporary_extraction
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, scan_file
@@ -23,7 +24,7 @@ from dayi.tools._base import (
     is_tool_available,
     make_skipped_result,
 )
-from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
+from dayi.persona import tool_message
 from dayi.tools._plugin import (
     PluginContext,
     PluginPhase,
@@ -73,13 +74,12 @@ async def run_stegseek(
             f"stegseek requires JPEG/BMP/WAV; detected format: {file_type.name}"
         )
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label} formatında, "
-            f"stegseek buna yaramaz, boşuna yormayalım aleti. Atlıyorum..."
+            ui_message("stegseek.format", fmt_label=fmt_label)
         )
         return make_skipped_result(TOOL_NAME, skip_reason, [BINARY, str(target)])
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[TOOL_NAME])
+        logger.warning(tool_message("skip", TOOL_NAME))
         return make_skipped_result(
             TOOL_NAME,
             f"{BINARY} not found on PATH (install from GitHub: RickdeJager/stegseek)",
@@ -99,7 +99,7 @@ async def run_stegseek(
             # info mode: attempt with empty passphrase
             cmd = [BINARY, "--crack", str(target), "/dev/null", str(out_path), "--quiet"]
 
-        logger.info(TOOL_INTROS[TOOL_NAME])
+        logger.info(tool_message("intro", TOOL_NAME))
         stream_scanner = SubprocessFlagScanner(flag_pattern)
         limits: list[AnalysisLimit] = []
         rc, stdout, stderr, elapsed, timed_out = await async_run_command(
@@ -122,7 +122,7 @@ async def run_stegseek(
             provenance.mark_incomplete()
 
         if not timed_out:
-            logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
+            logger.info(tool_message("success", TOOL_NAME))
             # Scan extracted output file if it was created
             if out_path.is_file() and out_path.stat().st_size > 0:
                 extraction_succeeded = True
@@ -137,7 +137,7 @@ async def run_stegseek(
                 if hits:
                     extracted_flags["stegseek_extracted"] = hits
                     flags = list(dict.fromkeys(flags + hits))
-                    logger.log(25, f"[stegseek] 🎯 Çıkarılan dosyada {len(hits)} flag bulundu!")
+                    logger.log(25, ui_message("stegseek.flags", count=len(hits)))
 
         return ToolResult(
             tool_name=TOOL_NAME,

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from dayi import MAX_SUPPORTED_PYTHON, MIN_SUPPORTED_PYTHON, __version__
+from dayi.messages import message as ui_message
 from dayi.cancellation import check_cancelled
 from dayi.ctfshit_resolver import inspect_writeup_exporter
 from dayi.forensics import FileIdentity, ToolVersion, file_identity
@@ -1068,23 +1069,23 @@ def render_plain(report: DoctorReport) -> str:
     """Render precise zero-dependency diagnostics with a restrained Dayı voice."""
     supported = "supported" if report.core.python_supported else "unsupported"
     lines = [
-        "Dayı Doctor",
+        ui_message("doctor.title"),
         "",
-        "Core",
-        f"  Status: {report.core.status}",
-        f"  Dayı: {report.core.dayi_version or 'unavailable'}",
+        ui_message("doctor.core"),
+        ui_message("doctor.core_status", status=report.core.status),
+        ui_message("doctor.version", version=report.core.dayi_version or 'unavailable'),
         (
             f"  Python: {report.core.python_implementation} "
             f"{report.core.python_version} — {supported}"
         ),
-        f"  Minimum Python: {report.core.minimum_python}",
-        f"  Maximum Python: {'.'.join(str(item) for item in MAX_SUPPORTED_PYTHON)}",
+        ui_message("doctor.min_python", version=report.core.minimum_python),
+        ui_message("doctor.max_python", version='.'.join((str(item) for item in MAX_SUPPORTED_PYTHON))),
         f"  Platform: {report.core.platform} {report.core.architecture}",
-        f"  Python executable: {report.core.python_executable}",
-        f"  Package: {report.core.package_path or 'unavailable'}",
-        f"  CLI entry point: {'operational' if report.core.cli_operational else 'broken'}",
+        ui_message("doctor.executable", path=report.core.python_executable),
+        ui_message("doctor.package", path=report.core.package_path or 'unavailable'),
+        ui_message("doctor.cli", status='operational' if report.core.cli_operational else 'broken'),
         "",
-        "External tools",
+        ui_message("doctor.tools"),
     ]
     for item in report.external_tools:
         state = "found" if item.found else "missing"
@@ -1094,7 +1095,7 @@ def render_plain(report: DoctorReport) -> str:
             f"  {item.tool_id:<10} {state:<7} {path} — {version} "
             f"[{item.category}; {item.capability}]"
         )
-    lines.extend(("", "Python capabilities"))
+    lines.extend(("", ui_message("doctor.capabilities")))
     for item in report.python_capabilities:
         state = "available" if item.available else "missing"
         version = item.version or item.metadata_status
@@ -1117,16 +1118,14 @@ def render_plain(report: DoctorReport) -> str:
             f"  {item.display_name:<12} {state:<9} {version} — "
             f"{item.capability}{location_note}"
         )
-    lines.extend(("", f"Overall: {report.overall_status}"))
+    lines.extend(("", ui_message("doctor.overall", status=report.overall_status)))
     if report.core_usable:
         lines.append(
-            "[+] Yeğenim çekirdek CLI çalışır durumda; eksikler yalnızca "
-            "isteğe bağlı kabiliyetleri etkiler."
+            ui_message("doctor.healthy")
         )
     else:
         lines.append(
-            "[✗] Yeğenim çekirdek kurulum sağlıklı değil; Python ve paket "
-            "bilgilerini düzeltmeden taramaya güvenme."
+            ui_message("doctor.unhealthy")
         )
     return "\n".join(lines)
 

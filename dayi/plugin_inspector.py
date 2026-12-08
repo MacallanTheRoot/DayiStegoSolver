@@ -7,6 +7,7 @@ import shutil
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Sequence
 
+from dayi.messages import message as ui_message
 from dayi.tools._plugin import (
     PluginDiscoveryIssue,
     PluginDiscoveryResult,
@@ -192,12 +193,12 @@ def inspect_plugins() -> PluginInspectionReport:
 def render_plain(report: PluginInspectionReport) -> str:
     """Render a precise zero-dependency plugin registry listing."""
     lines = [
-        "Dayı Plugins",
+        ui_message("plugins.title"),
         "",
-        f"Registered plugins: {report.plugin_count}",
-        f"Discovery issues: {report.issue_count}",
+        ui_message("plugins.registered", count=report.plugin_count),
+        ui_message("plugins.issues", count=report.issue_count),
         "",
-        "ID                       Phase              Priority  Availability  Requirements",
+        ui_message("plugins.columns"),
     ]
     for plugin in report.plugins:
         requirements = [
@@ -215,7 +216,7 @@ def render_plain(report: PluginInspectionReport) -> str:
             f"{rendered_requirements}"
         )
 
-    lines.extend(("", "Dependencies"))
+    lines.extend(("", ui_message("plugins.dependencies")))
     dependency_lines = 0
     for plugin in report.plugins:
         if not (
@@ -227,18 +228,18 @@ def render_plain(report: PluginInspectionReport) -> str:
         lines.append(f"  {plugin.plugin_id}:")
         if plugin.skip_if_phase_succeeded:
             lines.append(
-                "    skip if phase succeeds: "
+                ui_message("plugins.skip_on_phase")
                 + ", ".join(plugin.skip_if_phase_succeeded)
             )
         if plugin.skip_if_plugins_succeeded:
             lines.append(
-                "    skip if plugin succeeds: "
+                ui_message("plugins.skip_on_plugin")
                 + ", ".join(plugin.skip_if_plugins_succeeded)
             )
     if not dependency_lines:
-        lines.append("  none")
+        lines.append(ui_message("plugins.none"))
 
-    lines.extend(("", "Discovery issues"))
+    lines.extend(("", ui_message("plugins.discovery_issues")))
     if report.issues:
         for issue in report.issues:
             subject = issue.plugin_id or issue.module or "registry"
@@ -246,12 +247,11 @@ def render_plain(report: PluginInspectionReport) -> str:
                 f"  [{issue.severity}] {issue.code} ({subject}): {issue.message}"
             )
     else:
-        lines.append("  none")
+        lines.append(ui_message("plugins.none"))
     lines.extend(
         (
             "",
-            "[+] Yeğenim bu liste kayıtlı tanımları gösterir; eklenti runner'ları "
-            "ve harici araçlar çalıştırılmadı.",
+            ui_message("plugins.inspection"),
         )
     )
     return "\n".join(lines)

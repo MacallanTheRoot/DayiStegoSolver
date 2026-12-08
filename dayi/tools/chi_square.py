@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from dayi.messages import message as ui_message
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
 from dayi.tools._base import make_skipped_result
@@ -452,8 +453,7 @@ async def run_chi_square(
     loop = asyncio.get_running_loop()
 
     logger.info(
-        "[+] Piksellerin nabzını ölçüyorum yeğenim, "
-        "LSB dağılımına bir bakalım..."
+        ui_message("chi_square.start")
     )
 
     try:
@@ -475,8 +475,7 @@ async def run_chi_square(
                     pass
                 elapsed = time.monotonic() - started
                 logger.warning(
-                    f"[-] Chi-square hesabı {timeout}s sınırını aştı yeğenim; "
-                    "işçiyi temizleyip sıradakine geçtim."
+                    ui_message("chi_square.timeout", timeout=timeout)
                 )
                 return ToolResult(
                     tool_name=TOOL_NAME,
@@ -497,20 +496,16 @@ async def run_chi_square(
                 raise
     except ImageParseError as exc:
         reason = str(exc)
-        logger.info(f"[-] Chi-square turu atlandı yeğenim: {reason}")
+        logger.info(ui_message("chi_square.skipped", reason=reason))
         return make_skipped_result(TOOL_NAME, reason, command)
     except (ArithmeticError, OSError, struct.error, zlib.error) as exc:
         reason = f"statistical analysis failed: {exc}"
-        logger.warning(f"[chi_square] Hesap şaştı yeğenim: {exc}")
+        logger.warning(ui_message("chi_square.failed", exc=exc))
         return make_skipped_result(TOOL_NAME, reason, command)
 
     elapsed = time.monotonic() - started
     if analysis.uniformity_score > UNIFORMITY_WARNING_THRESHOLD:
-        message = (
-            "[!] Yeğenim, bu dosyanın piksellerinde bir bit yeniği var! "
-            "LSB'lerde şifreli veri olma ihtimali: "
-            f"%{analysis.uniformity_score:.2f}"
-        )
+        message = ui_message("chi_square.uniformity_hint", score=analysis.uniformity_score)
         if artifact_callback is None:
             log_artifact(logger, message)
         else:

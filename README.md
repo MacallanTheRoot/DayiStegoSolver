@@ -136,6 +136,29 @@ dayi plugins list
 
 ---
 
+### Terminal language
+
+```bash
+dayi scan challenge.png                 # Turkish, with the Dayı persona
+dayi scan challenge.png --neutral       # Neutral Turkish
+dayi scan challenge.png --lang en       # Neutral English
+DAYI_LANG=en dayi scan challenge.png    # English via the environment
+```
+
+Without a language setting, terminal messages and help keep their Turkish
+default. The display options also work with `doctor`, `plugins list`, and
+`--help`. Explicit options take precedence over `DAYI_LANG`.
+`--lang tr` selects the Turkish persona unless combined with `--neutral`.
+With both `--lang en` and `--neutral`, output is English. `--neutral` on its own
+selects neutral Turkish even when `DAYI_LANG=en`.
+
+`DAYI_LANG` accepts `tr` and `en` without regard to surrounding whitespace or
+case. Empty and unsupported environment values fall back to the Turkish
+default. Unsupported explicit `--lang` values are command-line errors (exit 2).
+Language settings apply to terminal presentation. Report contents, confidence
+values, exit codes, raw diagnostic details, and developer debug messages keep
+their existing contracts.
+
 ## What it analyzes
 
 | Area | Coverage |
@@ -998,6 +1021,29 @@ dayi plugins list
 ```
 
 ---
+
+### Terminal dili
+
+```bash
+dayi scan challenge.png                 # Dayı üslubuyla Türkçe
+dayi scan challenge.png --neutral       # Sade Türkçe
+dayi scan challenge.png --lang en       # Sade İngilizce
+DAYI_LANG=en dayi scan challenge.png    # Ortam değişkeniyle İngilizce
+```
+
+Dil ayarı verilmediğinde terminal mesajları ve yardım metni Türkçe kalır.
+Bu seçenekler `doctor`, `plugins list` ve `--help` ile de kullanılabilir.
+Komut satırı seçenekleri `DAYI_LANG` değerinden önceliklidir. `--lang tr`,
+`--neutral` ile birlikte verilirse sade Türkçe, tek başına verilirse Dayı
+üslubuyla Türkçe çıktı üretir. `--lang en --neutral` İngilizce çıktı üretir.
+Tek başına `--neutral`, `DAYI_LANG=en` olsa da sade Türkçe seçer.
+
+`DAYI_LANG`, `tr` ve `en` değerlerinde büyük/küçük harfi ve baştaki ya da
+sondaki boşlukları dikkate almaz. Boş veya desteklenmeyen değerlerde
+varsayılan Türkçe kullanılır. `--lang` için desteklenmeyen bir değer verilirse
+komut 2 koduyla çıkar. Dil ayarı terminal sunumunu etkiler. Rapor içerikleri,
+güven değerleri, çıkış kodları, ham tanı ayrıntıları ve hata ayıklama
+mesajları mevcut sözleşmelerini korur.
 
 ## Neleri analiz eder?
 

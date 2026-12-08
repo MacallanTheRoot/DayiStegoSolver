@@ -25,6 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Iterator
 
+from dayi.messages import message as ui_message
 from dayi.extraction import (
     MAX_EXTRACTION_VALIDATION_BYTES,
     ExtractionEvidence,
@@ -42,7 +43,7 @@ from dayi.tools._base import (
     iter_wordlist_lines,
     make_skipped_result,
 )
-from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
+from dayi.persona import tool_message
 from dayi.tools._plugin import (
     PluginContext, PluginPhase, ToolPlugin, extraction_evidence_success,
 )
@@ -84,13 +85,12 @@ async def run_outguess(
         fmt_label = describe_file_type(file_type)
         skip_reason = f"outguess requires JPEG; detected format: {file_type.name}"
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label} formatında, "
-            f"outguess sadece JPEG'e bakar, boşuna yormayalım aleti. Atlıyorum..."
+            ui_message("outguess.format", fmt_label=fmt_label)
         )
         return make_skipped_result(TOOL_NAME, skip_reason, [BINARY])
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[TOOL_NAME])
+        logger.warning(tool_message("skip", TOOL_NAME))
         return make_skipped_result(
             TOOL_NAME,
             f"{BINARY} not found on PATH (sudo apt install outguess)",
@@ -102,7 +102,7 @@ async def run_outguess(
         # -r: retrieve (extract); outguess uses empty passphrase by default
         cmd = [BINARY, "-r", str(target), str(out_path)]
 
-        logger.info(TOOL_INTROS[TOOL_NAME])
+        logger.info(tool_message("intro", TOOL_NAME))
         stream_scanner = SubprocessFlagScanner(flag_pattern)
         limits: list[AnalysisLimit] = []
         rc, stdout, stderr, elapsed, timed_out = await async_run_command(
@@ -142,9 +142,7 @@ async def run_outguess(
                                          if evidence.output_size <= MAX_EXTRACTION_VALIDATION_BYTES else None),
                     )
                 logger.info(
-                    TOOL_SUCCESS_MESSAGES.get(
-                        TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]
-                    )
+                    tool_message("success", TOOL_NAME)
                 )
                 hits = list(evidence.flags_found)
                 if hits:
@@ -152,12 +150,11 @@ async def run_outguess(
                     flags = list(dict.fromkeys(flags + hits))
                     logger.log(
                         25,
-                        f"[outguess] 🎯 Çıkarılan dosyada {len(hits)} flag bulundu!",
+                        ui_message("outguess.flags", count=len(hits)),
                     )
             elif evidence.non_empty:
                 logger.info(
-                    "[outguess] Çıktı üretildi ama güçlü çıkarma kanıtı "
-                    "doğrulanamadı; başarı saymıyorum."
+                    ui_message("outguess.unverified")
                 )
 
         return ToolResult(
@@ -222,12 +219,12 @@ async def run_outguess_bruteforce(
         fmt_label = describe_file_type(file_type)
         skip_reason = f"outguess_bf requires JPEG; detected format: {file_type.name}"
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label}, outguess brute-force'u atlıyorum..."
+            ui_message("outguess.bf_format", fmt_label=fmt_label)
         )
         return make_skipped_result(BF_TOOL_NAME, skip_reason, cmd_template)
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[BF_TOOL_NAME])
+        logger.warning(tool_message("skip", BF_TOOL_NAME))
         return make_skipped_result(BF_TOOL_NAME, f"{BINARY} not found on PATH", cmd_template)
 
     # ── Determine password source ─────────────────────────────────────────────
@@ -241,9 +238,7 @@ async def run_outguess_bruteforce(
         source_desc = f"wordlist: {wordlist_path.name}"
         if bf_limit:
             logger.warning(
-                f"[outguess_bf] Yeğenim bu Python'la rockyou'yu baştan sona denemek "
-                f"aylar sürer, ben ilk {bf_limit} şifreyi deniyorum. "
-                f"Daha fazlası için stegseek'e bak!"
+                ui_message("outguess.bf_limit", bf_limit=bf_limit)
             )
     else:
         msg = (
@@ -254,7 +249,7 @@ async def run_outguess_bruteforce(
         logger.error(f"[outguess_bf] {msg}")
         return make_skipped_result(BF_TOOL_NAME, msg, cmd_template)
 
-    logger.info(TOOL_INTROS[BF_TOOL_NAME])
+    logger.info(tool_message("intro", BF_TOOL_NAME))
 
     found_password: str | None = None
     extraction_confidence = None
@@ -393,7 +388,7 @@ async def run_outguess_bruteforce(
                     found_flags.extend(evidence.flags_found)
                     logger.log(
                         25,
-                        f"[outguess_bf] 🎯 Şifre bulundu: '{pw}' — Yeğenim bu işi hallettik!",
+                        ui_message("outguess.password", pw=pw),
                     )
                 elif evidence.non_empty:
                     unverified_outputs += 1
@@ -402,7 +397,7 @@ async def run_outguess_bruteforce(
                 break
 
             if not using_mini_wordlist and total_tested % 500 == 0:
-                logger.info(f"[outguess_bf] {total_tested} şifre denendi...")
+                logger.info(ui_message("outguess.attempts", total_tested=total_tested))
 
         # Flush the last partial batch
         if batch and not found_password:
@@ -421,7 +416,7 @@ async def run_outguess_bruteforce(
                     found_flags.extend(evidence.flags_found)
                     logger.log(
                         25,
-                        f"[outguess_bf] 🎯 Şifre bulundu: '{pw}' — Yeğenim bu işi hallettik!",
+                        ui_message("outguess.password", pw=pw),
                     )
                 elif evidence.non_empty:
                     unverified_outputs += 1

@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Iterator
 
+from dayi.messages import message as ui_message
 from dayi.cancellation import run_cancellable_thread
 from dayi.forensics import FileIdentity, file_identity
 from dayi.persona import log_artifact
@@ -501,8 +502,7 @@ async def run_zip_cracker(
     stdout_lines: list[str] = []
     for archive_path in unencrypted:
         message = (
-            "[zip_cracker] Binwalk'un çıkaramadığı şifresiz ZIP dosyasını "
-            "Dayı özel olarak çıkartıyor..."
+            ui_message("zip.unencrypted")
         )
         if artifact_callback is None:
             log_artifact(logger, message)
@@ -515,8 +515,7 @@ async def run_zip_cracker(
     for archive_path, password in cracked:
         safe_password = ascii(password)
         message = (
-            "[!] Yeğenim, zulanın kilidini kırdım! "
-            f"Arşiv şifresi: {safe_password}"
+            ui_message("zip.password", safe_password=safe_password)
         )
         if artifact_callback is None:
             log_artifact(logger, message)
@@ -528,7 +527,7 @@ async def run_zip_cracker(
 
     if protected_count and not cracked:
         logger.info(
-            f"[zip_cracker] {protected_count} kilitli ZIP buldum ama anahtar uymadı yeğenim."
+            ui_message("zip.no_password", protected_count=protected_count)
         )
 
     return ToolResult(

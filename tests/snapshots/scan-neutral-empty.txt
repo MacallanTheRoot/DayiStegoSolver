@@ -1,0 +1,21 @@
+[96mDayı Stego Solver v4.5.2[0m
+[96mTaranacak dosya hazırlanıyor.
+[0m
+[96mHedef dosya: <sample-dir>/sample.txt[0m
+[96mFlag deseni: built-in common CTF patterns[0m
+[96mDesen kaynağı: builtin[0m
+[96mSözcük listesi: Belirtilmedi[0m
+[96mAraç başına süre sınırı: 60.0 sn[0m
+[96mParola denemesi işçisi: 8[0m
+[96mParola denemesi sınırı: 1000[0m
+[96mÇalışma alanı üst dizini: Sistem geçici dizini[0m
+[96m[0m
+[96mTarama başladı.
+[0m
+[96mEş zamanlı çalışan eklenti sayısı: 1.[0m
+[96mCONCURRENT aşaması tamamlandı.[0m
+[96mÜstveride parola adayı bulunamadı. Kısa liste turu atlandı.[0m
+[93mFlag bulunamadı. Bulgular için raporu inceleyin.[0m
+[96m[reporter] TXT raporu yazıldı: <sample-dir>/report.txt[0m
+[96m
+Rapor yazıldı: <sample-dir>/report.txt[0m
