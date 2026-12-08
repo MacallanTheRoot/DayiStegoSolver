@@ -61,6 +61,7 @@ _TR: dict[str, str] = {
     ),
     "cli.help.doctor_json": "Tanı sonucunu kararlı JSON olarak stdout'a yaz",
     "cli.help.flag": "Aranacak özel flag regex deseni. Verilmezse yerleşik yaygın CTF desenleri kullanılır",
+    "cli.help.flag_exit_code": "Tarama tamamlandığında flag varsa 0, yoksa 2 koduyla çık.",
     "cli.help.format": "Rapor formatı: txt (varsayılan), json veya html",
     "cli.help.full_scan": (
         "Onaylı flag bulunduktan sonra durma; uygun tüm eklentileri çalıştır. Atlama kuralları, süre ve "

@@ -170,6 +170,11 @@ dayi scan challenge.png --format json --output - > report.json
 With `--quiet` and JSON stdout together, stdout carries the JSON report and
 stderr carries warnings and errors.
 
+Use `--flag-exit-code` to distinguish a successful scan that found a flag
+(exit 0) from a successful scan that found none (exit 2). Scan or output
+failures still exit 1 and cancellation exits 130. Without this option, either
+successful scan exits 0. This also works with quiet mode and JSON stdout.
+
 ## What it analyzes
 
 | Area | Coverage |
@@ -1066,6 +1071,11 @@ dayi scan challenge.png --format json --output - > rapor.json
 
 `--quiet` ve JSON standart çıktısı birlikte kullanılırsa standart çıktıda
 JSON raporu, stderr'de uyarılar ve hatalar yer alır.
+
+`--flag-exit-code` ile başarılı tarama flag bulunduğunda 0, bulunmadığında 2
+koduyla çıkar. Tarama veya çıktı hatasında çıkış kodu 1, iptalde 130'dur.
+Seçenek verilmediğinde başarılı taramalar 0 koduyla çıkar. Bu seçenek sade
+çıktı ve JSON standart çıktısıyla birlikte kullanılabilir.
 
 ## Neleri analiz eder?
 

@@ -198,6 +198,7 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         help=message("cli.help.verbose"),
     )
     parser.add_argument("--quiet", action="store_true", help=message("cli.help.quiet"))
+    parser.add_argument("--flag-exit-code", action="store_true", help=message("cli.help.flag_exit_code"))
     parser.add_argument(
         "--ocr-lang",
         metavar="LANG",
@@ -627,6 +628,8 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
                 )
                 return exit_code or 1
 
+    if exit_code == 0 and args.flag_exit_code and report is not None and not report.all_flags:
+        return 2
     return exit_code
 
 

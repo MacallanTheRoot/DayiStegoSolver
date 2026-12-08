@@ -14,6 +14,7 @@ from dayi import cli
 
 
 _SCAN_FIXTURE = """
+import asyncio
 import logging
 import sys
 from functools import partial
@@ -28,6 +29,8 @@ async def scan(context):
     logger.info("fixture progress")
     context.report_progress(1, 2)
     logger.warning("fixture warning")
+    if context.target.name == "cancel.txt":
+        raise asyncio.CancelledError
     flags = ["CTF{sample}"] if "find" in context.target.name else []
     return ToolResult("fixture", [], 0, "", "", flags, 0.0)
 
@@ -88,3 +91,41 @@ def test_stream_mode_errors_leave_stdout_empty(run_scan, options):
     assert result.returncode == 1
     assert result.stdout == ""
     assert "dosya yok ortada" in result.stderr
+
+
+@pytest.mark.parametrize("mode", ["default", "quiet", "json", "quiet-json"])
+@pytest.mark.parametrize(("target", "ordinary", "opt_in"), [
+    ("find.txt", 0, 0),
+    ("empty.txt", 0, 2),
+    ("missing.txt", 1, 1),
+    ("cancel.txt", 130, 130),
+])
+def test_flag_exit_code_and_stream_modes(run_scan, mode, target, ordinary, opt_in):
+    options = ["--output", "-"] if "json" in mode else ["--output", "scan"]
+    if "json" in mode:
+        options += ["--format", "json"]
+    if "quiet" in mode:
+        options.append("--quiet")
+
+    for extra, expected in [((), ordinary), (("--flag-exit-code",), opt_in)]:
+        result = run_scan(target, *options, *extra)
+        assert result.returncode == expected
+        flags = ["CTF{sample}"] if target == "find.txt" else []
+        if "json" in mode:
+            if target == "missing.txt":
+                assert result.stdout == ""
+            else:
+                report = json.loads(result.stdout)
+                assert report["all_flags_found"] == flags
+                if target == "cancel.txt":
+                    assert report["scan_status"] == "cancelled"
+        elif mode == "quiet":
+            assert result.stdout == "".join(flag + "\n" for flag in flags)
+
+
+def test_flag_exit_code_does_not_mask_output_failure(run_scan, tmp_path):
+    (tmp_path / "scan.txt").symlink_to("absent")
+    result = run_scan("empty.txt", "--quiet", "--flag-exit-code", "--output", "scan")
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "sembolik bağlantı" in result.stderr

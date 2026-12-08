@@ -48,6 +48,10 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
                              "Write stable diagnostics JSON to stdout."),
     "cli.help.flag": ("Özel flag düzenli ifadesi. Varsayılan olarak yaygın CTF desenleri kullanılır.",
                       "Custom flag regex. Built-in common CTF patterns are used by default."),
+    "cli.help.flag_exit_code": (
+        "Tarama tamamlandığında flag varsa 0, yoksa 2 koduyla çık.",
+        "After a completed scan, exit with 0 when a flag was found or 2 when none was found.",
+    ),
     "cli.help.format": ("Rapor biçimi: txt (varsayılan), json veya html.",
                         "Report format: txt (default), json or html."),
     "cli.help.full_scan": (
