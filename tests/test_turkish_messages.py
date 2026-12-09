@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dayi import cli
+from dayi import __version__, cli
 from dayi.reporter import ToolResult
 from dayi.runner import DayiRunner
 from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolPlugin
@@ -60,4 +60,5 @@ def test_scan_stdout_snapshot(
     assert exc.value.code == (1 if scenario == "missing" else 0)
     assert output.err == ""
     actual = output.out.replace(str(tmp_path.resolve()), "<sample-dir>")
-    assert actual.encode("utf-8") == (_SNAPSHOTS / f"scan-{mode}-{scenario}.txt").read_bytes()
+    expected = (_SNAPSHOTS / f"scan-{mode}-{scenario}.txt").read_bytes()
+    assert actual.encode("utf-8") == expected.replace(b"<version>", __version__.encode("ascii"))

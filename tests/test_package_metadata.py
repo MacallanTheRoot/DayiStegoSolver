@@ -9,15 +9,16 @@ from unittest.mock import patch
 
 import dayi
 from dayi import cli
+from scripts.validate_distribution import EXPECTED_VERSION
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
 REPOSITORY_URL = "https://github.com/MacallanTheRoot/DayiStegoSolver"
-VERSION = "4.5.2"
+VERSION = dayi.__version__
 
 
-def _load_project_metadata() -> dict:
+def _load_project_metadata() -> tuple[dict, dict]:
     """Load the project table with a dependency-free Python 3.10 fallback."""
     raw = PYPROJECT.read_bytes()
     try:
@@ -46,7 +47,9 @@ def _load_project_metadata() -> dict:
             r"(?s)\[project\.urls\](.*?)(?:\n\[|\Z)",
             text,
         )
-        if author_match is None or classifiers_match is None or urls_match is None:
+        project = re.search(r"(?ms)^\[project\]\s*\n(.*?)(?=^\[|\Z)", text)
+        dynamic = re.search(r"(?ms)^\[tool\.setuptools\.dynamic\]\s*\n(.*?)(?=^\[|\Z)", text)
+        if None in (author_match, classifiers_match, urls_match, project, dynamic):
             raise AssertionError("incomplete project metadata")
         classifiers = re.findall(r'\"([^\"]+)\"', classifiers_match.group(1))
         urls = dict(
@@ -55,22 +58,26 @@ def _load_project_metadata() -> dict:
                 urls_match.group(1),
             )
         )
+        project_dynamic = re.search(r'(?m)^dynamic\s*=\s*\[([^\n]*)\]', project.group(1))
+        version_attr = re.search(r'(?m)^version\s*=\s*\{\s*attr\s*=\s*"([^"]+)"\s*\}', dynamic.group(1))
         return {
             "name": scalar("name"),
-            "version": scalar("version"),
+            "dynamic": re.findall(r'"([^"]+)"', project_dynamic.group(1)) if project_dynamic else [],
+            **({"version": None} if re.search(r"(?m)^version\s*=", project.group(1)) else {}),
             "requires-python": scalar("requires-python"),
             "authors": [{"name": author_match.group(1)}],
             "classifiers": classifiers,
             "urls": urls,
             "scripts": {"dayi": "dayi.cli:main"},
-        }
-    return tomllib.loads(raw.decode("utf-8"))["project"]
+        }, {"version": {"attr": version_attr.group(1)}} if version_attr else {}
+    config = tomllib.loads(raw.decode("utf-8"))
+    return config["project"], config["tool"]["setuptools"]["dynamic"]
 
 
 class PackageMetadataTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.project = _load_project_metadata()
+        cls.project, cls.dynamic = _load_project_metadata()
 
     def test_project_identity_and_urls(self) -> None:
         self.assertEqual(self.project["name"], "dayi-stego-solver")
@@ -102,9 +109,11 @@ class PackageMetadataTests(unittest.TestCase):
                 self.project["classifiers"],
             )
 
-    def test_runtime_and_package_metadata_versions_match(self) -> None:
-        self.assertEqual(self.project["version"], VERSION)
-        self.assertEqual(dayi.__version__, self.project["version"])
+    def test_build_and_validator_use_the_runtime_version_source(self) -> None:
+        self.assertNotIn("version", self.project)
+        self.assertIn("version", self.project["dynamic"])
+        self.assertEqual(self.dynamic["version"], {"attr": "dayi.__version__"})
+        self.assertEqual(EXPECTED_VERSION, VERSION)
         self.assertEqual(dayi.__author__, "MacallanTheRoot")
 
     def test_release_documents_follow_authoritative_identity(self) -> None:
@@ -120,18 +129,13 @@ class PackageMetadataTests(unittest.TestCase):
 
         self.assertTrue(release_notes.is_file())
         self.assertIn(f"# Dayı Stego Solver {VERSION}", documents[release_notes.name])
-        self.assertIn(f"## [{VERSION}] - 2026-11-26", documents["CHANGELOG.md"])
+        self.assertRegex(documents["CHANGELOG.md"], rf"(?m)^## \[{re.escape(VERSION)}\] - \d{{4}}-\d{{2}}-\d{{2}}$")
         self.assertIn("v<version>", documents["RELEASE_CHECKLIST.md"])
         self.assertNotRegex(documents["RELEASE_CHECKLIST.md"], r"\b\d+\.\d+\.\d+\b")
         self.assertNotIn("- [x]", documents["RELEASE_CHECKLIST.md"].lower())
-        self.assertRegex(
-            documents["README.md"],
-            re.compile(rf"(?i)\b(?:version\s*|v)?{re.escape(VERSION)}\b"),
-        )
         self.assertIn(f"{REPOSITORY_URL}/releases/latest", documents["README.md"])
         self.assertNotIn(f"{REPOSITORY_URL}/releases/tag/", documents["README.md"])
-        self.assertIn(f"Version in this source tree: {VERSION}", documents["README.md"])
-        self.assertIn(f"Bu kaynak ağacındaki sürüm: {VERSION}", documents["README.md"])
+        self.assertIn("dayi --version", documents["README.md"])
         for pending in ("not yet published", "henüz yayımlanmadı", "release candidate"):
             self.assertNotIn(pending, documents["README.md"].lower())
         for text in documents.values():
@@ -156,7 +160,7 @@ class PackageMetadataTests(unittest.TestCase):
         build_integration.assert_not_called()
         discover_plugins.assert_not_called()
 
-    def test_pyproject_runtime_and_module_cli_versions_match(self) -> None:
+    def test_runtime_and_module_cli_versions_match(self) -> None:
         completed = subprocess.run(
             [sys.executable, "-m", "dayi", "--version"],
             cwd=ROOT,
@@ -166,8 +170,7 @@ class PackageMetadataTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(dayi.__version__, self.project["version"])
-        self.assertEqual(completed.stdout, f"dayi {self.project['version']}\n")
+        self.assertEqual(completed.stdout, f"dayi {VERSION}\n")
         self.assertEqual(completed.stderr, "")
 
 

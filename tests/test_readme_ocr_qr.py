@@ -2,6 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
+from dayi import __version__
 from dayi.plugin_inspector import inspect_plugins
 
 
@@ -68,10 +69,7 @@ class OCRQRDocumentationTests(unittest.TestCase):
             "[Unreleased]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.2...HEAD",
             self.changelog,
         )
-        self.assertEqual(
-            Path("dayi/__init__.py").read_text(encoding="utf-8").count('4.5.2'),
-            1,
-        )
+        self.assertEqual(Path("dayi/__init__.py").read_text(encoding="utf-8").count(__version__), 1)
 
 
 if __name__ == "__main__":

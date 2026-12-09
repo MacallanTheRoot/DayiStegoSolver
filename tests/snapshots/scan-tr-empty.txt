@@ -5,7 +5,7 @@
  / /_/ / ___ | / / / /
 /_____/_/ _|_|/_/___/
 
-  Dayı Stego Solver v4.5.2  —  "Hallederiz Yeğenim" Edition
+  Dayı Stego Solver v<version>  —  "Hallederiz Yeğenim" Edition
   ════════════════════════════════════════════════════════
   Dev by MacallanTheRoot · https://github.com/MacallanTheRoot
 [0m

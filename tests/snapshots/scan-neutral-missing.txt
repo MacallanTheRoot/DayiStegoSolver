@@ -1,4 +1,4 @@
-[96mDayı Stego Solver v4.5.2[0m
+[96mDayı Stego Solver v<version>[0m
 [96mTaranacak dosya hazırlanıyor.
 [0m
 [91mGirdi dosyası bulunamadı: <sample-dir>/sample.txt[0m
