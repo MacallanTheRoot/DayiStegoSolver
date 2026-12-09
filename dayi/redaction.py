@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import heapq
+import io
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from dayi.document.model import DocumentFinding
 from dayi.image_analysis import OCRFinding, QRFinding
@@ -98,31 +100,17 @@ class _Redactor:
         self.secrets = secrets
 
     def mask_secrets(self, text: str) -> str:
-        """Replace every occurrence of any secret, merging overlaps into one span."""
-        spans: list[tuple[int, int]] = []
-        for secret in self.secrets:
-            start = text.find(secret)
-            while start != -1:
-                spans.append((start, start + len(secret)))
-                start = text.find(secret, start + 1)
-        merged: list[list[int]] = []
-        for start, stop in sorted(spans):
-            if merged and start <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], stop)
-            else:
-                merged.append([start, stop])
-        parts: list[str] = []
-        position = 0
-        for start, stop in merged:
-            parts += [text[position:start], REDACTED]
-            position = stop
-        parts.append(text[position:])
-        return "".join(parts)
+        return _replace_spans(text, heapq.merge(*(_occurrences(text, s) for s in self.secrets)))
 
     def mask_content(self, text: str) -> str:
-        text = self.mask_secrets(text)
-        text = _URL.sub(lambda match: _mask_url(match.group(0)), text)
-        return _CREDENTIAL.sub(lambda match: match.group(1) + REDACTED, text)
+        # Every span is found on the original text, so masking one value
+        # cannot hide a credential key or URL scheme from the other patterns.
+        spans = heapq.merge(
+            *(_occurrences(text, secret) for secret in self.secrets),
+            _url_spans(text),
+            ((match.start(2), match.end(2)) for match in _CREDENTIAL.finditer(text)),
+        )
+        return _replace_spans(text, spans)
 
     def walk(self, value: Any, mode: str | None = None) -> Any:
         """Copy ``value``; strings are masked only in ``data``/``content`` mode."""
@@ -149,7 +137,15 @@ class _Redactor:
             if key in _FLAG_FIELDS:
                 masked = copy.copy(current)
             elif key in _FLAG_VALUE_DICTS:
-                masked = {self.mask_secrets(name): list(flags) for name, flags in current.items()}
+                masked = {}
+                for name, flags in current.items():
+                    # Masking can make two names equal; keep both entries.
+                    base = candidate = self.mask_secrets(name)
+                    number = 2
+                    while candidate in masked:
+                        candidate = f"{base} ({number})"
+                        number += 1
+                    masked[candidate] = list(flags)
             elif credential and item.name in ("preview", "decoded_preview") and current is not None:
                 masked = _mask_credential(current)
             elif key in _CONTENT_FIELDS:
@@ -168,23 +164,62 @@ def _mask_credential(text: str) -> str:
     return match.group(1) + REDACTED if match else REDACTED
 
 
-def _mask_url(url: str) -> str:
-    """Mask user info, query values and the fragment; keep scheme, host and path."""
-    scheme, _, rest = url.partition("://")
-    rest, hash_mark, fragment = rest.partition("#")
-    rest, question_mark, query = rest.partition("?")
-    authority, slash, path = rest.partition("/")
-    if "@" in authority:
-        authority = f"{REDACTED}@{authority.rpartition('@')[2]}"
-    if question_mark:
-        query = "&".join(_mask_parameter(part) for part in query.split("&"))
-    if hash_mark and fragment:
-        fragment = REDACTED
-    return f"{scheme}://{authority}{slash}{path}{question_mark}{query}{hash_mark}{fragment}"
+def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
+    """Yield every occurrence of ``secret``, overlapping ones included, in order."""
+    start = text.find(secret)
+    while start != -1:
+        yield start, start + len(secret)
+        start = text.find(secret, start + 1)
 
 
-def _mask_parameter(part: str) -> str:
-    name, equals, value = part.partition("=")
-    if equals:
-        return f"{name}={REDACTED}" if value else part
-    return REDACTED if part else part
+def _url_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the user info, query values and fragment of each URL, in order."""
+    for match in _URL.finditer(text):
+        url, offset = match.group(0), match.start()
+        host = url.index("://") + 3
+        fragment = url.find("#", host)
+        main_end = fragment if fragment != -1 else len(url)
+        query = url.find("?", host, main_end)
+        authority_end = url.find("/", host, query if query != -1 else main_end)
+        if authority_end == -1:
+            authority_end = query if query != -1 else main_end
+        at = url.rfind("@", host, authority_end)
+        if at > host:
+            yield offset + host, offset + at
+        if query != -1:
+            position = query + 1
+            for part in url[query + 1:main_end].split("&"):
+                equals = part.find("=")
+                value_start = position + equals + 1 if equals != -1 else position
+                if position + len(part) > value_start:
+                    yield offset + value_start, offset + position + len(part)
+                position += len(part) + 1
+        if fragment != -1 and fragment + 1 < len(url):
+            yield offset + fragment + 1, offset + len(url)
+
+
+def _replace_spans(text: str, spans: Iterable[tuple[int, int]]) -> str:
+    """Replace sorted, possibly overlapping spans, one ``REDACTED`` per merged run.
+
+    Spans are consumed as a stream, so memory stays bounded by the output.
+    """
+    output: io.StringIO | None = None
+    position = 0
+    current: tuple[int, int] | None = None
+    for start, stop in spans:
+        if current is not None and start <= current[1]:
+            current = (current[0], max(current[1], stop))
+            continue
+        if current is not None:
+            output = output or io.StringIO()
+            output.write(text[position:current[0]])
+            output.write(REDACTED)
+            position = current[1]
+        current = (start, stop)
+    if current is None:
+        return text
+    output = output or io.StringIO()
+    output.write(text[position:current[0]])
+    output.write(REDACTED)
+    output.write(text[current[1]:])
+    return output.getvalue()

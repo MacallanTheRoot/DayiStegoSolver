@@ -182,7 +182,9 @@ Masked text is replaced with `[REDACTED]`.
 Credential values and URLs are masked in tool output (stdout, stderr and the
 command), credential and other hints, and document, OCR and QR finding text.
 Configured secrets are masked there and also in file names, sources,
-workspace and artifact paths, and the flag pattern.
+workspace and artifact paths, and the flag pattern. If masking makes two
+stream or extracted-file names equal, the later one gets a numbered suffix
+such as ` (2)`, so no flag list is lost.
 
 What stays the same:
 
@@ -659,7 +661,9 @@ Kimlik bilgisi değerleri ve URL'ler araç çıktısında (stdout, stderr ve
 komut), credential ve diğer ipuçlarında ve belge, OCR ve QR bulgu
 metinlerinde maskelenir. Yapılandırılmış gizli değerler bunlara ek olarak
 dosya adlarında, kaynaklarda, çalışma alanı ve artifact yollarında ve flag
-deseninde de maskelenir.
+deseninde de maskelenir. Maskeleme iki stream veya çıkarılan dosya adını
+aynı hâle getirirse sonraki ada ` (2)` gibi bir sıra eki eklenir; böylece
+hiçbir flag listesi kaybolmaz.
 
 Değişmeyenler:
 

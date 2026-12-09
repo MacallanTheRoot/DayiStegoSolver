@@ -237,6 +237,44 @@ class RedactReportTests(unittest.TestCase):
                 self.assertEqual(masked, f"a {REDACTED} b {REDACTED} c" if "XYZ" in secrets
                                  else f"a {REDACTED} b XYZ c")
 
+    def test_configured_value_inside_a_key_or_scheme_does_not_hide_secrets(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            "password=hunter2-demo\nhttps://u:pw-demo@example.test/?q=query-demo#frag-demo\n"
+        )
+        for configured in (("pass",), ("https",), ("pass", "https")):
+            with self.subTest(configured=configured):
+                stderr = redact_report(report, configured).tool_results[0].stderr
+                for value in ("hunter2-demo", "pw-demo", "query-demo", "frag-demo"):
+                    self.assertNotIn(value, stderr)
+
+    def test_many_short_matches_use_bounded_memory(self) -> None:
+        import tracemalloc
+
+        report = ScanReport("t", "p", None, "s", "e", [], [
+            ToolResult("strings", [], 0, "ab" * 1_000_000, "", [], 0.1),
+        ])
+        tracemalloc.start()
+        try:
+            redacted = redact_report(report, ("a",))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(redacted.tool_results[0].stdout, f"{REDACTED}b" * 1_000_000)
+        # The masked output alone is about 11 MB; one stored span per match
+        # would add well over 100 MB.
+        self.assertLess(peak, 64 * 1024 * 1024)
+
+    def test_masked_source_names_that_collide_keep_every_entry(self) -> None:
+        report = _report()
+        report.tool_results[0].extracted_flags = {
+            "archive.zip!/q7.txt": ["FLAG{one}"], "archive.zip!/q7q7.txt": ["FLAG{two}"],
+        }
+        flags = redact_report(report, ("q7",)).tool_results[0].extracted_flags
+        self.assertEqual(sorted(flags.values()), [["FLAG{one}"], ["FLAG{two}"]])
+        self.assertEqual(len(flags), 2)
+        self.assertTrue(all("q7" not in name for name in flags))
+
     def test_configured_value_equal_to_the_flag_stays_in_flag_fields(self) -> None:
         data = json.loads(serialize_json_report(redact_report(_report(), (FLAG,))))
         self.assertEqual(data["all_flags_found"], [FLAG])
