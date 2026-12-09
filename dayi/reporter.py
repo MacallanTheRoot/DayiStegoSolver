@@ -667,6 +667,7 @@ def export_markdown_writeup(
     output_md_path: Path,
     *,
     ctfshit_path: Path | str | None = None,
+    builtin_only: bool = False,
 ) -> None:
     """
     Convert a ScanReport into a professional Markdown writeup document.
@@ -686,7 +687,12 @@ def export_markdown_writeup(
         output_md_path: Destination path for the Markdown file (e.g. writeup.md).
                         Parent directories are created automatically.
         ctfshit_path:  Optional authoritative ctfshitcli checkout path.
+        builtin_only: Use the built-in renderer without resolving external code.
     """
+    if builtin_only:
+        _fallback_markdown(report, output_md_path)
+        return
+
     try:
         resolution = resolve_writeup_exporter(explicit_path=ctfshit_path)
     except Exception as exc:

@@ -15,6 +15,7 @@ from dayi import cli
 
 _SCAN_FIXTURE = r"""
 import asyncio
+import ctypes
 import logging
 import os
 import sys
@@ -25,9 +26,6 @@ from dayi.ctfshit_resolver import CtfshitResolution
 from dayi.reporter import ToolResult
 from dayi.runner import DayiRunner
 from dayi.tools._plugin import PluginPhase, PluginRegistry, ToolPlugin
-
-original_stdout = sys.stdout
-buffered_only = sys.argv[2] == "find-buffer-failure.txt"
 
 async def scan(context):
     logger = logging.getLogger("dayi")
@@ -43,17 +41,14 @@ async def scan(context):
     return ToolResult("fixture", [], 0, "", "", flags, 0.0)
 
 def export_writeups(*, workspace_root, output_file):
-    if not buffered_only:
-        print("fixture exporter output", flush=True)
-        os.write(1, b"fixture exporter fd output\n")
-    if original_stdout is not None:
-        original_stdout.write("fixture exporter cached stdout\n")
+    if sys.argv[2] == "find-native-exporter.txt":
+        ctypes.CDLL(None).puts(b"fixture buffered native diagnostic")
+    print("fixture exporter output", flush=True)
     output_file.write_text("# Fixture writeup\n", encoding="utf-8")
     return True, 1, {}
 
 def resolve_writeup_exporter(**kwargs):
-    if not buffered_only:
-        print("fixture exporter import", flush=True)
+    print("fixture exporter import", flush=True)
     return CtfshitResolution(True, "installed", "ok", export_writeups, "fixture")
 
 # Exercise the interactive stream path even though the parent captures stdout.
@@ -171,20 +166,30 @@ def test_stdout_failure_keeps_scan_error_and_cancellation_codes(
         assert (tmp_path / "scan.txt").is_file()
 
 
-@pytest.mark.parametrize("mode", ["quiet", "json"])
-def test_writeup_exporter_diagnostics_stay_on_stderr_in_stream_modes(run_scan, tmp_path, mode):
-    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
-    result = run_scan("find.txt", "--writeup", "case.md", *options)
+def test_named_report_still_uses_the_optional_writeup_exporter(run_scan, tmp_path):
+    result = run_scan("find-native-exporter.txt", "--writeup", "case.md", "--format", "json", "-o", "scan")
     assert result.returncode == 0
-    assert "fixture exporter import" in result.stderr
-    assert "fixture exporter output" in result.stderr
-    assert "fixture exporter fd output" in result.stderr
-    assert "fixture exporter cached stdout" in result.stderr
+    assert "fixture exporter import" in result.stdout
+    assert "fixture exporter output" in result.stdout
+    assert "fixture buffered native diagnostic" in result.stdout
+    assert json.loads((tmp_path / "scan.json").read_text(encoding="utf-8"))["all_flags_found"] == ["CTF{sample}"]
+    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+
+
+@pytest.mark.parametrize("mode", ["quiet", "json"])
+def test_stream_writeup_keeps_native_exporter_out_of_result_stdout(run_scan, tmp_path, mode):
+    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
+    result = run_scan(
+        "find-native-exporter.txt", "--lang", "en", "--writeup", "case.md", "--ctfshit-path", "optional", *options,
+    )
+    assert result.returncode == 0
+    assert "uses the built-in Markdown renderer" in result.stderr
+    assert "fixture exporter import" not in result.stderr
     if mode == "quiet":
         assert result.stdout == "CTF{sample}\n"
     else:
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
-    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+    assert "CTF{sample}" in (tmp_path / "case.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("mode", ["quiet", "json"])
@@ -202,19 +207,18 @@ def test_closed_stderr_does_not_send_diagnostics_to_scan_stdout(run_scan, tmp_pa
     else:
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
     if writeup:
-        assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+        assert "CTF{sample}" in (tmp_path / "case.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("mode", ["quiet", "json"])
-def test_failed_exporter_diagnostic_flush_keeps_stdout_clean(run_scan, tmp_path, mode):
+def test_broken_stderr_keeps_stdout_clean_with_a_writeup(run_scan, tmp_path, mode):
     options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
-    result = run_scan("find-buffer-failure.txt", "--writeup", "case.md", *options, stderr_state="broken-pipe")
-    assert result.returncode != 0
+    result = run_scan("find-native-exporter.txt", "--writeup", "case.md", *options, stderr_state="broken-pipe")
     if mode == "quiet":
         assert result.stdout == "CTF{sample}\n"
     else:
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
-    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+    assert "CTF{sample}" in (tmp_path / "case.md").read_text(encoding="utf-8")
 
 
 def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):
@@ -225,7 +229,7 @@ def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):
     assert result.returncode == 1
     assert "Could not write to stdout" in result.stderr
     assert (tmp_path / "scan.txt").is_file()
-    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+    assert "CTF{sample}" in (tmp_path / "case.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("options", [("--quiet",), ("--format", "json", "--output", "-")])

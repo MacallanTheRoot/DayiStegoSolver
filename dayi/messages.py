@@ -135,6 +135,7 @@ _TR: dict[str, str] = {
     "cli.output.stdout_error": "[✗] Yeğenim standart çıktıya yazamadım: {reason}",
     "cli.output.report_ready": "\n[✓] Rapor hazır yeğenim! → {path}",
     "cli.output.writeup_error": "[✗] Yeğenim write-up dosyasını yazamadım: {details}",
+    "cli.output.writeup_builtin_stream": "Standart çıktı ayrıldığında Markdown için yerleşik yazıcı kullanılır.",
     "cli.output.writeup_started": "[*] Write-up hazırlanıyor... Dayı kalemini eline aldı yeğenim!",
     "cli.plugins.inspection_failed": "[✗] Yeğenim eklenti registry'si incelenemedi: {error}",
     "cli.scan.active": "Aktif",

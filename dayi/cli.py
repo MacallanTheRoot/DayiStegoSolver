@@ -32,10 +32,7 @@ import io
 import logging
 import os
 import sys
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout, suppress
 from pathlib import Path
-from typing import TextIO
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
@@ -587,49 +584,6 @@ def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
     return True
 
 
-def _flush_writeup_stdout(output: TextIO) -> None:
-    try:
-        output.flush()
-    except OSError:
-        # Drain anything still buffered before the result descriptor is restored.
-        try:
-            with open(os.devnull, "wb") as discard:
-                fd = output.fileno()
-                os.dup2(discard.fileno(), fd, inheritable=os.get_inheritable(fd))
-                output.flush()
-        except (OSError, ValueError):
-            with suppress(OSError, ValueError):
-                output.close()
-        raise
-
-
-@contextmanager
-def _redirect_writeup_diagnostics() -> Iterator[None]:
-    """Reserve scan stdout while resolving and calling a synchronous exporter."""
-    output = sys.stdout
-    with ExitStack() as stack:
-        diagnostics = sys.stderr
-        if diagnostics is None:
-            diagnostics = stack.enter_context(open(os.devnull, "w", encoding="utf-8"))
-        stack.enter_context(redirect_stdout(diagnostics))
-        if output is not None:
-            try:
-                output_fd, diagnostic_fd = output.fileno(), diagnostics.fileno()
-            except (AttributeError, OSError, ValueError):
-                pass
-            else:
-                if output_fd != diagnostic_fd:
-                    # Catch output from native code and child processes as well as print().
-                    output.flush()
-                    inheritable = os.get_inheritable(output_fd)
-                    saved = os.dup(output_fd)
-                    stack.callback(os.close, saved)
-                    os.dup2(diagnostic_fd, output_fd, inheritable=inheritable)
-                    stack.callback(os.dup2, saved, output_fd, inheritable=inheritable)
-                    stack.callback(_flush_writeup_stdout, output)
-        yield
-
-
 async def async_main(args: argparse.Namespace) -> int:
     """Run a scan in the presentation mode chosen by the parser."""
     with use_message_mode(getattr(args, "message_mode", "tr")):
@@ -700,19 +654,19 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
             if writeup_path.suffix.lower() != ".md":
                 writeup_path = writeup_path.with_suffix(".md")
             ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
-            if ctfshit_source == "cli":
-                logger.debug("[*] Açık ctfshit yolu seçildi.")
-            elif ctfshit_source == "environment":
-                logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
+            if not stream_mode:
+                if ctfshit_source == "cli":
+                    logger.debug("[*] Açık ctfshit yolu seçildi.")
+                elif ctfshit_source == "environment":
+                    logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
             logger.info(message("cli.output.writeup_started"))
             try:
-                diagnostics = _redirect_writeup_diagnostics() if stream_mode else nullcontext()
-                with diagnostics:
-                    export_markdown_writeup(
-                        report,
-                        writeup_path,
-                        ctfshit_path=ctfshit_path,
-                    )
+                if stream_mode:
+                    if ctfshit_source is not None:
+                        logger.warning(message("cli.output.writeup_builtin_stream"))
+                    export_markdown_writeup(report, writeup_path, builtin_only=True)
+                else:
+                    export_markdown_writeup(report, writeup_path, ctfshit_path=ctfshit_path)
             except OSError as exc:
                 logger.error(
                     message("cli.output.writeup_error", details=_describe_output_error(exc, writeup_path))

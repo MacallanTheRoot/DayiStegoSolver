@@ -127,6 +127,10 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
     "cli.output.stdout_error": ("Standart çıktıya yazılamadı: {reason}", "Could not write to stdout: {reason}"),
     "cli.output.report_ready": ("\nRapor yazıldı: {path}", "\nReport written: {path}"),
     "cli.output.writeup_error": ("Markdown raporu yazılamadı: {details}", "Could not write the Markdown report: {details}"),
+    "cli.output.writeup_builtin_stream": (
+        "Standart çıktı ayrıldığında Markdown için yerleşik yazıcı kullanılır.",
+        "This scan reserves stdout and uses the built-in Markdown renderer.",
+    ),
     "cli.output.writeup_started": ("Markdown raporu hazırlanıyor.", "Preparing the Markdown write-up."),
     "cli.plugins.inspection_failed": ("Eklenti kayıtları incelenemedi: {error}", "Could not inspect the plugin registry: {error}"),
     "cli.scan.active": ("Etkin", "Enabled"),
