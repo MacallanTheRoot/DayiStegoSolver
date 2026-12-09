@@ -19,7 +19,7 @@ import dataclasses
 import heapq
 import io
 import re
-from typing import Any, Iterable, Iterator, cast
+from typing import Any, Callable, Iterable, Iterator, cast
 
 from dayi.document.model import DocumentFinding
 from dayi.image_analysis import OCRFinding, QRFinding
@@ -31,20 +31,17 @@ __all__ = ["REDACTED", "redact_report"]
 
 REDACTED = "[REDACTED]"
 
-# A URL starts at a scheme and runs to whitespace, "<", ">" or '"'; it may
-# contain apostrophes (RFC 3986). It ends earlier before ",", ";" or "'"
-# directly followed by another scheme, so adjacent URLs stay separate.
-# ``_url_bounds`` combines these patterns in one linear pass.
+# URL text starts at a scheme and runs to whitespace, "<", ">" or '"'. It
+# may hold apostrophes (RFC 3986), several URLs and URLs inside other URLs,
+# so ``_url_spans`` masks conservatively instead of finding exact ends.
 _SCHEME = re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://", re.IGNORECASE)
 _URL_RUN = re.compile(r"[^\s<>\"]*")
-_NEXT_URL = re.compile(r"[,;'](?=[a-z][a-z0-9+.-]{0,31}://)", re.IGNORECASE)
-# The closing quote of a URL quoted with an apostrophe: one followed by a
-# separator, another apostrophe or the end of the match.
-_CLOSING_QUOTE = re.compile(r"'(?=[,;)\]}']|$)")
+_AUTHORITY_END = re.compile(r"[/?#]")
+_QUERY_START = re.compile(r"[?#]")
+# Closing punctuation at the end of URL text that stays visible.
+_TRAILING = "')},;."
 # A valid authority without user info: host or bracketed IP, optional port.
 _HOST_PORT = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[^:\[\]]*)(?::\d*)?")
-# Characters that can continue cut user info after the URL pattern stops.
-_USERINFO_TAIL = re.compile(r"[^\s<>\"/?#@]*")
 # Appended by ``async_run_command`` when it cuts a stream at its byte limit.
 _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at \d+ bytes\] \.\.\.")
 # Same key names as the scanner's credential artifacts, without its length
@@ -52,7 +49,7 @@ _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at 
 # whitespace, "," or ";", or a quoted value up to its closing quote on the
 # same line, where a backslash-escaped quote is part of the value.
 _CREDENTIAL_KEY = re.compile(
-    r"\b(?:password|passwd|pwd|secret|api[_-]?key|key)\s*[:=]\s*", re.IGNORECASE,
+    r"\b(?:password|passwd|pwd|secret|api[_-]?key|key)[ \t]*[:=][ \t]*", re.IGNORECASE,
 )
 _BARE_VALUE = re.compile(r"[^\s,;]*")
 _QUOTED_RUN = {'"': re.compile(r'[^"\\\r\n]*'), "'": re.compile(r"[^'\\\r\n]*")}
@@ -171,7 +168,7 @@ class _Redactor:
                 label = self.labels.get((value.tool, current))
                 masked = label if label is not None else self.mask_secrets(current)
             elif credential and item.name in ("preview", "decoded_preview") and current is not None:
-                masked = _mask_credential(current)
+                masked = _mask_credential(current, self.mask_secrets)
             elif key in _CONTENT_FIELDS:
                 masked = self.walk(current, "content")
             elif key in _DATA_FIELDS:
@@ -182,10 +179,10 @@ class _Redactor:
         return clone
 
 
-def _mask_credential(text: str) -> str:
+def _mask_credential(text: str, mask_secrets: Callable[[str], str]) -> str:
     """Keep the key name of a credential artifact and mask its value."""
     match = _CREDENTIAL_KEY.match(text)
-    return match.group(0) + REDACTED if match else REDACTED
+    return mask_secrets(match.group(0)) + REDACTED if match else REDACTED
 
 
 def _run_end(pattern: re.Pattern[str], text: str, start: int) -> int:
@@ -225,85 +222,84 @@ def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
         start = text.find(secret, start + 1)
 
 
-def _url_bounds(text: str) -> Iterator[tuple[int, int]]:
-    """Yield the start and end of each URL, in order, in linear time.
-
-    Each pattern runs once over the text: the end of a whitespace-free run is
-    reused by every scheme inside it, and boundaries are read in order. A URL
-    quoted with an apostrophe ends at its closing quote; scanning resumes
-    there, so text after the quote is searched for further URLs.
-    """
-    boundaries = _NEXT_URL.finditer(text)
-    boundary = next(boundaries, None)
-    run_end = scan_from = 0
-    for scheme in _SCHEME.finditer(text):
-        offset = scheme.start()
-        if offset < scan_from:
-            continue
-        if offset >= run_end:
-            run_end = _run_end(_URL_RUN, text, offset)
-        while boundary is not None and boundary.start() <= offset:
-            boundary = next(boundaries, None)
-        end = run_end
-        if boundary is not None and boundary.start() < end:
-            end = boundary.start()
-        if offset and text[offset - 1] == "'":
-            closing = _CLOSING_QUOTE.search(text, offset, end)
-            if closing is not None:
-                end = closing.start()
-        scan_from = end
-        yield offset, end
-
-
 def _url_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Yield the user info, query values and fragment of each URL, in order.
+    """Yield the sensitive parts of URL text, in order, in linear time.
 
-    Without an ``@``, the authority is masked when it is not a valid host
-    and port (``alice:pa``), or when it may have been cut: it ends a text
-    shortened with ``…``, runs into the subprocess output-cut marker, or
-    ends the text with a ``:`` part. Some finding text is shortened without
-    a marker, so ``alice:123456`` at the end may be user info, not a port.
-    The masked span extends over characters the URL pattern stops at, such
-    as an apostrophe.
+    For every scheme before the first ``?`` or ``#`` in a run of URL text,
+    the user info before an ``@`` is masked. Without an ``@``, the authority
+    is masked when it is not a valid host and port (``alice:pa``) or when it
+    may have been cut: it reaches the end of the run and the run ends the
+    text with ``…`` or a ``:`` part, or runs into the subprocess output-cut
+    marker. From the first ``?`` or ``#`` to the end of the run, every query
+    value and the fragment are masked, including any URL inside them.
+    Closing punctuation at the end of the run stays visible.
     """
-    for offset, end in _url_bounds(text):
-        url = text[offset:end]
-        host = url.index("://") + 3
-        fragment = url.find("#", host)
-        main_end = fragment if fragment != -1 else len(url)
-        query = url.find("?", host, main_end)
-        authority_end = url.find("/", host, query if query != -1 else main_end)
-        if authority_end == -1:
-            authority_end = query if query != -1 else main_end
-        at = url.rfind("@", host, authority_end)
-        if at > host:
-            yield offset + host, offset + at
-        elif at == -1 and authority_end == len(url) > host:
-            tail_end = _run_end(_USERINFO_TAIL, text, end)
-            authority = text[offset + host:tail_end]
-            at_end = tail_end == len(text)
-            cut = (
-                (at_end and (authority.endswith("…") or ":" in authority.rpartition("]")[2]))
-                or _OUTPUT_CUT.match(text, tail_end)
-            )
-            if cut or not _HOST_PORT.fullmatch(authority):
-                yield offset + host, tail_end
-        elif at == -1 and not _HOST_PORT.fullmatch(url, host, authority_end):
-            yield offset + host, offset + authority_end
+    schemes = _SCHEME.finditer(text)
+    current = next(schemes, None)
+    while current is not None:
+        run_end = _run_end(_URL_RUN, text, current.start())
+        content_end = run_end
+        while content_end > current.end() and text[content_end - 1] in _TRAILING:
+            content_end -= 1
+        query = -1
+        while current is not None and current.start() < run_end:
+            following = next(schemes, None)
+            if query == -1:
+                host = current.end()
+                limit = run_end
+                if following is not None and following.start() < run_end:
+                    limit = following.start()
+                    if text[limit - 1] in ",;'":
+                        limit -= 1
+                stop = _AUTHORITY_END.search(text, host, limit)
+                authority_end = stop.start() if stop is not None else limit
+                yield from _authority_spans(text, host, authority_end, run_end, content_end)
+                if stop is not None:
+                    found = _QUERY_START.search(text, authority_end, limit)
+                    if found is not None:
+                        query = found.start()
+            current = following
         if query != -1:
-            position = query + 1
-            while position <= main_end:
-                ampersand = url.find("&", position, main_end)
-                part_end = ampersand if ampersand != -1 else main_end
-                equals = url.find("=", position, part_end)
-                value_start = equals + 1 if equals != -1 else position
-                if part_end > value_start:
-                    yield offset + value_start, offset + part_end
-                if ampersand == -1:
-                    break
-                position = ampersand + 1
-        if fragment != -1 and fragment + 1 < len(url):
-            yield offset + fragment + 1, offset + len(url)
+            yield from _query_spans(text, query, content_end)
+
+
+def _authority_spans(
+    text: str, host: int, end: int, run_end: int, content_end: int,
+) -> Iterator[tuple[int, int]]:
+    at = text.rfind("@", host, end)
+    if at != -1:
+        if at > host:
+            yield host, at
+        return
+    cut = False
+    if end == run_end:
+        end = max(host, content_end)
+        bracket = text.rfind("]", host, end)
+        cut = bool(_OUTPUT_CUT.match(text, run_end)) or (
+            run_end == len(text)
+            and (text.endswith("…", host, end) or text.find(":", max(host, bracket), end) != -1)
+        )
+    if end > host and (cut or not _HOST_PORT.fullmatch(text, host, end)):
+        yield host, end
+
+
+def _query_spans(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
+    fragment = start if text[start] == "#" else text.find("#", start, end)
+    if text[start] == "?":
+        main_end = fragment if fragment != -1 else end
+        position = start + 1
+        while position <= main_end:
+            ampersand = text.find("&", position, main_end)
+            part_end = ampersand if ampersand != -1 else main_end
+            equals = text.find("=", position, part_end)
+            value_start = equals + 1 if equals != -1 else position
+            if part_end > value_start:
+                yield value_start, part_end
+            if ampersand == -1:
+                break
+            position = ampersand + 1
+    if fragment != -1 and fragment + 1 < end:
+        yield fragment + 1, end
 
 
 def _replace_spans(text: str, spans: Iterable[tuple[int, int]]) -> str:

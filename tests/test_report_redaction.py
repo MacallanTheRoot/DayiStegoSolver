@@ -323,9 +323,42 @@ class RedactReportTests(unittest.TestCase):
         self.assertEqual(stderr, (
             f"'https://public.test/','https://{REDACTED}@example.test/'\n"
             f"https://public.test/,https://{REDACTED}@example.test/;https://{REDACTED}@x.test\n"
-            f"'https://a.test/?q={REDACTED}&t={REDACTED}')https://{REDACTED}@x.test\n"
+            f"'https://a.test/?q={REDACTED}&t={REDACTED}\n"
             f"https://x.test/?u={REDACTED}&k={REDACTED}\n"
         ))
+
+    def test_query_masking_runs_to_the_end_of_the_url_text(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            "'https://example.test/?q=rock')roll&token=tok-demo#frag-demo'\n"
+            "'https://example.test/?q=a,https://cdn.test/item&token=tok2-demo'\n"
+            "'https://example.test/?q=a,https://alice:pw-demo@cdn.test/i&t=t-demo'\n"
+            "'https://a.test/?x=x-demo','https://b.test/?y=y-demo'\n"
+            "https://public.test:8443,https://example.test/ ok\n"
+        )
+        stderr = redact_report(report).tool_results[0].stderr
+        self.assertEqual(stderr, (
+            f"'https://example.test/?q={REDACTED}&token={REDACTED}#{REDACTED}'\n"
+            f"'https://example.test/?q={REDACTED}&token={REDACTED}'\n"
+            f"'https://example.test/?q={REDACTED}&t={REDACTED}'\n"
+            f"'https://a.test/?x={REDACTED}'\n"
+            "https://public.test:8443,https://example.test/ ok\n"
+        ))
+
+    def test_empty_credential_value_leaves_the_next_key_detectable(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = 'password=\napi_key: "k-demo"\nsecret = \n'
+        stderr = redact_report(report).tool_results[0].stderr
+        self.assertEqual(stderr, f"password=\napi_key: {REDACTED}\nsecret = \n")
+
+    def test_configured_secret_in_a_credential_hint_key_is_masked(self) -> None:
+        report = _report()
+        tool = report.tool_results[0]
+        tool.artifacts_found[0] = dataclasses.replace(tool.artifacts_found[0], preview="secret=v-demo")
+        masked = redact_report(report, ("secret",)).tool_results[0].artifacts_found[0].preview
+        self.assertEqual(masked, f"{REDACTED}={REDACTED}")
+        masked = redact_report(report).tool_results[0].artifacts_found[0].preview
+        self.assertEqual(masked, f"secret={REDACTED}")
 
     def test_escaped_quotes_stay_inside_credential_values(self) -> None:
         report = _report()

@@ -181,7 +181,11 @@ Masked text is replaced with `[REDACTED]`.
   or the URL was cut where a preview ends with `…` or tool output reached its
   size limit, that whole part is masked. It is also masked when such a URL
   ends the text and has a `:` part, since a shortened finding can end inside
-  a password.
+  a password. Dayı does not try to find exactly where a URL ends: from the
+  first `?` or `#` up to the next space, `<`, `>` or `"`, every value after
+  `=` and the fragment are masked, and only a closing `'`, `)`, `}`, `,`, `;`
+  or `.` at the end stays. The user info of a URL inside another URL is
+  masked too.
 - **Configured secrets.** The CTFd token and Discord webhook URL given with
   `--ctfd-token`, `--webhook`, `DAYI_CTFD_TOKEN` or
   `DAYI_DISCORD_WEBHOOK_URL`, of any nonempty length. Overlapping
@@ -235,13 +239,16 @@ Possible over-masking:
 | `FLAG{key=demo}` | | `FLAG{key=[REDACTED]` |
 | `timetable` | `tab` | `time[REDACTED]le` |
 | `https://example.test:admin` | | `https://[REDACTED]` |
+| `'https://a.example.test/?x=1','https://b.example.test/?y=2'` | | `'https://a.example.test/?x=[REDACTED]'` |
 
 In the second row the flag `FLAG{key=demo}` stays intact in the flag fields;
 only the copy inside tool output is masked. In the third row a short
 configured value also matches inside ordinary words. In the fourth row
 `:admin` is not a port, so the host is masked with it. For the same reason,
 a URL with a port and nothing after it at the very end of a finding, such as
-the QR payload `http://localhost:8080`, appears as `http://[REDACTED]`.
+the QR payload `http://localhost:8080`, appears as `http://[REDACTED]`. In
+the fifth row the second URL follows the first one's query without a space,
+so it is masked as part of the query value.
 
 Not recognised (left as is):
 
@@ -676,7 +683,13 @@ Maskelenen metin `[REDACTED]` ile değiştirilir.
   (`alice:pw-demo`) ya da URL, `…` ile biten bir önizlemede veya boyut
   sınırına ulaşan araç çıktısında kesildiyse o kısmın tamamı maskelenir.
   Böyle bir URL metnin sonunda yer alıyor ve `:` içeriyorsa da maskelenir;
-  çünkü kısaltılmış bir bulgu bir parolanın ortasında bitebilir.
+  çünkü kısaltılmış bir bulgu bir parolanın ortasında bitebilir. Dayı bir
+  URL'nin tam olarak nerede bittiğini bulmaya çalışmaz: ilk `?` veya `#`
+  karakterinden sonraki boşluğa, `<`, `>` veya `"` karakterine kadar `=`
+  sonrasındaki her değer ve parça kısmı maskelenir; yalnızca sondaki kapanış
+  `'`, `)`, `}`, `,`, `;` veya `.` karakteri kalır. Başka bir URL'nin içindeki
+  URL'nin kullanıcı bilgisi de maskelenir. Bu yüzden bir sorgunun ardından
+  boşluksuz gelen ikinci bir URL, sorgu değerinin parçası olarak maskelenir.
 - **Yapılandırılmış gizli değerler.** `--ctfd-token`, `--webhook`,
   `DAYI_CTFD_TOKEN` veya `DAYI_DISCORD_WEBHOOK_URL` ile verilen CTFd token'ı
   ve Discord webhook URL'si, boş olmayan her uzunlukta. Çakışan geçişler tek
