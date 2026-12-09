@@ -104,9 +104,12 @@ All notable changes to Dayı Stego Solver are documented here.
   the `dayi doctor` version and Tesseract language checks. On POSIX systems,
   isolated workers (the parser workers and the `--flag` pattern worker) also
   start without them, so neither a worker nor a program it starts, such as
-  Tesseract for OCR, receives them. Each worker start goes through a short
-  isolated Python step that removes both variables and then becomes the
-  worker; this adds about 10 ms per worker start. All other variables,
+  Tesseract for OCR, receives them; this was verified on Linux. Each worker
+  start goes through a short isolated Python step (`-I -S`) that itself
+  starts with both variables, removes them and replaces itself with the
+  worker before any worker code runs; this adds about 10 ms per worker start.
+  On Windows, workers still start with both variables and only remove them
+  before parsing. All other variables,
   including `PATH`, `HOME`, locale, proxy settings and the other `DAYI_*`
   settings, are passed on unchanged. Dayı's own environment is not modified,
   and its CTFd and Discord clients still read both variables.
@@ -115,11 +118,17 @@ All notable changes to Dayı Stego Solver are documented here.
   paths and plain values; a response containing any other object is rejected
   with an error before anything in it is constructed or called. Exceptions are
   sent as data (class names, plain arguments and message) instead of pickled
-  objects. Dayı raises the same class for built-in and Dayı exceptions and
-  for `urllib` errors; an exception from a third-party parser is raised as
-  its nearest built-in or Dayı base class and keeps its original class name
-  and message, so skip reasons in reports read as before. Malformed,
-  truncated or missing responses are reported as worker errors.
+  objects, and Dayı raises only an explicit list of built-in, Dayı and
+  `urllib` exception classes. Any other exception, for example from a
+  third-party parser, is raised as the nearest listed base class with the
+  original class name before its message, so a pypdf skip reason reads
+  `Exception: PdfReadError: ...` instead of `PdfReadError: ...`. CTFd and
+  Discord delivery errors keep their timeout and network categories. Only
+  `KeyboardInterrupt` and `SystemExit` from a worker still end a scan; other
+  errors outside `Exception` become worker errors. Malformed, truncated or
+  missing responses are reported as worker errors. A compromised worker can
+  still return Dayı result types with unexpected field values or end a scan
+  with one of those two interrupts; neither runs code in Dayı.
 - **Breaking:** the optional ctfshit writeup exporter is no longer found
   automatically next to a Dayı source checkout. Previously a `ctfshitcli` or
   `ctfshit` directory beside or inside the checkout, for example one extracted

@@ -307,8 +307,10 @@ already apply to Dayı are kept. `dayi doctor` version checks run without these
 limits.
 
 External tools and the programs they start do not receive `DAYI_CTFD_TOKEN`
-or `DAYI_DISCORD_WEBHOOK_URL`. On POSIX systems Dayı's isolated workers and
-the programs they start do not receive them either. Every other environment
+or `DAYI_DISCORD_WEBHOOK_URL`. On POSIX systems (verified on Linux) Dayı's
+isolated workers and the programs they start do not receive them either; a
+short start-up step that replaces itself with the worker briefly holds them.
+On Windows, workers still start with both variables. Every other environment
 variable is passed on unchanged, so other secrets in your environment still
 reach tools and workers; do not run Dayı with credentials you do not want a
 compromised tool to read.
@@ -1224,8 +1226,11 @@ ekler. Dayı için zaten geçerli olan daha düşük sınırlar korunur. `dayi d
 sürüm kontrolleri bu sınırlar olmadan çalışır.
 
 Harici araçlar ve onların başlattığı programlar `DAYI_CTFD_TOKEN` ve
-`DAYI_DISCORD_WEBHOOK_URL` değişkenlerini almaz. POSIX sistemlerde Dayı'nın
-izole worker'ları ve onların başlattığı programlar da bu değişkenleri almaz.
+`DAYI_DISCORD_WEBHOOK_URL` değişkenlerini almaz. POSIX sistemlerde (Linux'ta
+doğrulandı) Dayı'nın izole worker'ları ve onların başlattığı programlar da bu
+değişkenleri almaz; kendini worker ile değiştiren kısa bir başlangıç adımı
+bunları kısa süreliğine tutar. Windows'ta worker'lar bu iki değişkenle
+başlamaya devam eder.
 Diğer tüm ortam değişkenleri olduğu gibi aktarılır; bu yüzden ortamındaki diğer
 gizli bilgiler araçlara ve worker'lara ulaşmaya devam eder. Ele geçirilmiş bir
 aracın okumasını istemediğin kimlik bilgileriyle Dayı'yı çalıştırma.

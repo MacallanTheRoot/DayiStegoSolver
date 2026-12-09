@@ -24,7 +24,6 @@ ROBUSTNESS (Token Sanitization):
     binary garbage from strings/binwalk output from crashing those tools.
 """
 import asyncio
-import builtins
 import gzip
 import io
 import logging
@@ -132,14 +131,29 @@ _ISOLATED_RESULT_CLASSES: frozenset[tuple[str, str]] = frozenset({
 
 # Exceptions cross the boundary as plain data: the class names of the
 # exception's MRO, its arguments when they are plain values, its message, and
-# for URLError-style exceptions the same record for ``reason``. The parent
-# raises the first class it allows, under the original class name when that
-# differs, so ``except`` clauses and report text keep working.
+# for URLError the same record for ``reason``. The parent raises only the
+# classes listed here. For any other class it raises the first listed class
+# in the MRO with the worker's class name as text ("Name: message") and in
+# ``worker_exception_type``; worker-supplied names are never used to create or
+# look up anything else. KeyboardInterrupt and SystemExit are the only listed
+# classes outside Exception, so other worker errors cannot end a scan.
 _ISOLATED_EXCEPTION_CLASSES: frozenset[str] = frozenset(
     {
         f"builtins:{name}"
-        for name, value in vars(builtins).items()
-        if isinstance(value, type) and issubclass(value, BaseException)
+        for name in (
+            "Exception", "KeyboardInterrupt", "SystemExit",
+            "ArithmeticError", "AssertionError", "AttributeError", "BufferError",
+            "EOFError", "FloatingPointError", "ImportError", "IndexError",
+            "KeyError", "LookupError", "MemoryError", "ModuleNotFoundError",
+            "NameError", "NotImplementedError", "OverflowError", "RecursionError",
+            "ReferenceError", "RuntimeError", "SystemError", "TypeError",
+            "UnicodeError", "ValueError", "ZeroDivisionError",
+            "OSError", "BlockingIOError", "BrokenPipeError", "ChildProcessError",
+            "ConnectionAbortedError", "ConnectionError", "ConnectionRefusedError",
+            "ConnectionResetError", "FileExistsError", "FileNotFoundError",
+            "InterruptedError", "IsADirectoryError", "NotADirectoryError",
+            "PermissionError", "ProcessLookupError", "TimeoutError",
+        )
     }
     | {
         "asyncio.exceptions:TimeoutError",  # distinct from TimeoutError on 3.10
@@ -156,6 +170,7 @@ _ISOLATED_EXCEPTION_CLASSES: frozenset[str] = frozenset(
 )
 _PLAIN_TYPES = (str, int, float, bool, type(None))
 _MAX_EXCEPTION_MRO = 32
+_MAX_EXCEPTION_NAME = 256
 _T = TypeVar("_T")
 
 
@@ -257,7 +272,10 @@ def _exception_from_record(record: object, depth: int = 0) -> BaseException:
     if not (
         isinstance(record, tuple) and len(record) == 4
         and isinstance(record[0], tuple) and 0 < len(record[0]) <= _MAX_EXCEPTION_MRO
-        and all(isinstance(name, str) for name in record[0])
+        and all(
+            isinstance(name, str) and len(name) <= _MAX_EXCEPTION_NAME
+            for name in record[0]
+        )
         and (record[1] is None or (
             isinstance(record[1], tuple)
             and all(isinstance(a, _PLAIN_TYPES) for a in record[1])
@@ -271,25 +289,33 @@ def _exception_from_record(record: object, depth: int = 0) -> BaseException:
         if depth == 0 and reason_record is not None
         else None
     )
-    original = names[0].rpartition(":")[2].rpartition(".")[2]
-    for name in names:
+    # Shown in messages only; never used to look anything up.
+    shown = names[0].rpartition(":")[2].rpartition(".")[2]
+    if not (shown.isascii() and shown.isidentifier()):
+        shown = "unknown"
+    for index, name in enumerate(names):
         cls = _allowed_exception_class(name)
         if cls is None:
             continue
-        if name != names[0] and original.isidentifier() and len(original) <= 128:
-            cls = type(original, (cls,), {"__module__": __name__})
-        for attempt in (
-            (reason,) if reason is not None else None,
-            args,
-            (text,),
-        ):
+        if index == 0:
+            attempts: tuple[tuple[Any, ...] | None, ...] = (
+                (reason,) if reason is not None else None, args, (text,),
+            )
+        else:
+            attempts = ((f"{shown}: {text}",),)
+        for attempt in attempts:
             if attempt is None:
                 continue
             try:
-                return cls(*attempt)
+                exception = cls(*attempt)
             except Exception:
                 continue
-    return RuntimeError(f"isolated worker failed: {text}")
+            if index:
+                exception.worker_exception_type = names[0]  # type: ignore[attr-defined]
+            return exception
+    exception = RuntimeError(f"isolated worker failed: {shown}: {text}")
+    exception.worker_exception_type = names[0]  # type: ignore[attr-defined]
+    return exception
 
 
 class _ResultUnpickler(pickle.Unpickler):

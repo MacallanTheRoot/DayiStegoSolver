@@ -79,6 +79,10 @@ class _CanaryError(Exception):
         return (os.mkdir, (self.path,))
 
 
+class _HaltParser(BaseException):
+    """A non-Exception error class from a third-party parser."""
+
+
 class _UnprintableError(Exception):
     def __str__(self) -> str:
         raise RuntimeError("no text")
@@ -117,7 +121,15 @@ def _raise(kind: str, path: str = ""):
         raise KeyboardInterrupt
     if kind == "unprintable":
         raise _UnprintableError()
+    if kind == "base-exception":
+        raise _HaltParser("stop")
+    if kind == "cancelled":
+        raise asyncio.CancelledError()
     raise AssertionError(kind)
+
+
+def _error_record(names, args=None, text="m", reason=None):
+    return pickle.dumps((False, (tuple(names), args, text, reason)))
 
 
 def _raw_entry(connection, worker, args, *_rest) -> None:
@@ -136,6 +148,22 @@ def _raw_entry(connection, worker, args, *_rest) -> None:
             connection.send_bytes(pickle.dumps((True, os.system)))
         elif kind == "silent-exit":
             os._exit(3)
+        elif kind == "crafted-name":
+            connection.send_bytes(_error_record(
+                ["evil\nmodule:Bad\x1b[31mName", "builtins:ValueError"],
+            ))
+        elif kind == "unsupported-names":
+            connection.send_bytes(_error_record(
+                ["os:system", "pickle:Unpickler", "builtins:EnvironmentError"],
+            ))
+        elif kind == "huge-name":
+            connection.send_bytes(_error_record(
+                ["m:" + "A" * 100_000, "builtins:ValueError"],
+            ))
+        elif kind == "non-plain-args":
+            connection.send_bytes(_error_record(
+                ["builtins:ValueError"], args=([1, 2],),
+            ))
     finally:
         connection.close()
 
@@ -306,12 +334,46 @@ class WorkerResultTransportTests(_ParentEnvironmentCase):
             await _base.async_run_isolated(_raise, "system-exit", timeout=60.0)
         self.assertEqual(raised.exception.code, 3)
 
-    async def test_unknown_exception_keeps_name_and_nearest_allowed_base(self) -> None:
+    async def test_unknown_exception_raises_supported_base_with_name_as_data(self) -> None:
         with self.assertRaises(ValueError) as raised:
             await _base.async_run_isolated(_raise, "third-party", timeout=60.0)
-        self.assertEqual(type(raised.exception).__name__, "ThirdPartyParserError")
-        self.assertIsNot(type(raised.exception), ThirdPartyParserError)
-        self.assertEqual(str(raised.exception), "parser said no")
+        self.assertIs(type(raised.exception), ValueError)
+        self.assertEqual(str(raised.exception), "ThirdPartyParserError: parser said no")
+        self.assertEqual(
+            raised.exception.worker_exception_type,  # type: ignore[attr-defined]
+            "tests.test_worker_ipc:ThirdPartyParserError",
+        )
+
+    async def test_only_interrupts_from_a_worker_can_end_a_scan(self) -> None:
+        # A non-Exception error that is not explicitly supported must not
+        # escape ``except Exception`` handlers or cancel the caller.
+        for kind, name in (("base-exception", "_HaltParser"), ("cancelled", "CancelledError")):
+            with self.subTest(kind=kind):
+                with self.assertRaises(RuntimeError) as raised:
+                    await _base.async_run_isolated(_raise, kind, timeout=60.0)
+                self.assertIn(name, str(raised.exception))
+        self.assertFalse(
+            {"builtins:BaseException", "builtins:GeneratorExit"}
+            & _base._ISOLATED_EXCEPTION_CLASSES
+        )
+
+    async def test_worker_supplied_names_are_treated_as_data(self) -> None:
+        classes_before = len(ValueError.__subclasses__())
+        with patch.object(_base, "_isolated_worker_entry", _raw_entry):
+            with self.assertRaises(ValueError) as raised:
+                await _base.async_run_isolated(lambda_free_identity, "crafted-name", timeout=60.0)
+            self.assertIs(type(raised.exception), ValueError)
+            self.assertEqual(str(raised.exception), "unknown: m")
+            with self.assertRaises(RuntimeError) as raised:
+                await _base.async_run_isolated(
+                    lambda_free_identity, "unsupported-names", timeout=60.0
+                )
+            self.assertEqual(str(raised.exception), "isolated worker failed: system: m")
+            for kind in ("huge-name", "non-plain-args"):
+                with self.subTest(kind=kind), self.assertRaises(RuntimeError):
+                    await _base.async_run_isolated(lambda_free_identity, kind, timeout=60.0)
+        self.assertEqual(len(ValueError.__subclasses__()), classes_before)
+        self.assert_no_leftover_workers()
 
     async def test_exception_reduce_is_never_called_in_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -320,14 +382,15 @@ class WorkerResultTransportTests(_ParentEnvironmentCase):
                 await _base.async_run_isolated(
                     _raise, "canary", str(canary), timeout=60.0
                 )
-            self.assertEqual(type(raised.exception).__name__, "_CanaryError")
-            self.assertEqual(str(raised.exception), "canary error")
+            self.assertIs(type(raised.exception), Exception)
+            self.assertEqual(str(raised.exception), "_CanaryError: canary error")
             self.assertFalse(canary.exists())
 
     async def test_unprintable_exception_is_reported_safely(self) -> None:
         with self.assertRaises(Exception) as raised:
             await _base.async_run_isolated(_raise, "unprintable", timeout=60.0)
-        self.assertEqual(type(raised.exception).__name__, "_UnprintableError")
+        self.assertIs(type(raised.exception), Exception)
+        self.assertEqual(str(raised.exception), "_UnprintableError: ")
 
     async def test_url_errors_keep_integration_error_categories(self) -> None:
         for kind, category in (("url-timeout", "timeout"), ("url-refused", "network")):
