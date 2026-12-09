@@ -48,8 +48,12 @@ _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at 
 # cap. The value is read by ``_credential_spans``: a bare value up to
 # whitespace, "," or ";", or a quoted value up to its closing quote on the
 # same line, where a backslash-escaped quote is part of the value.
+# Spacing around the separator is any whitespace except a line break
+# (the characters ``str.splitlines`` splits on).
+_SAME_LINE_SPACE = r"[^\S\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]*"
 _CREDENTIAL_KEY = re.compile(
-    r"\b(?:password|passwd|pwd|secret|api[_-]?key|key)[ \t]*[:=][ \t]*", re.IGNORECASE,
+    rf"\b(?:password|passwd|pwd|secret|api[_-]?key|key){_SAME_LINE_SPACE}[:=]{_SAME_LINE_SPACE}",
+    re.IGNORECASE,
 )
 _BARE_VALUE = re.compile(r"[^\s,;]*")
 _QUOTED_RUN = {'"': re.compile(r'[^"\\\r\n]*'), "'": re.compile(r"[^'\\\r\n]*")}
@@ -273,12 +277,15 @@ def _authority_spans(
         return
     cut = False
     if end == run_end:
-        end = max(host, content_end)
-        bracket = text.rfind("]", host, end)
-        cut = bool(_OUTPUT_CUT.match(text, run_end)) or (
-            run_end == len(text)
-            and (text.endswith("…", host, end) or text.find(":", max(host, bracket), end) != -1)
-        )
+        # At a confirmed output cut, trailing punctuation may be part of the
+        # user info, so the untrimmed end is used.
+        cut = bool(_OUTPUT_CUT.match(text, run_end))
+        if not cut:
+            end = max(host, content_end)
+            bracket = text.rfind("]", host, end)
+            cut = run_end == len(text) and (
+                text.endswith("…", host, end) or text.find(":", max(host, bracket), end) != -1
+            )
     if end > host and (cut or not _HOST_PORT.fullmatch(text, host, end)):
         yield host, end
 

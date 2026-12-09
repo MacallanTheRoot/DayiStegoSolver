@@ -347,9 +347,14 @@ class RedactReportTests(unittest.TestCase):
 
     def test_empty_credential_value_leaves_the_next_key_detectable(self) -> None:
         report = _report()
-        report.tool_results[0].stderr = 'password=\napi_key: "k-demo"\nsecret = \n'
+        report.tool_results[0].stderr = (
+            'password=\napi_key: "k-demo"\nsecret = \npwd:\u00a0nbsp-demo\nkey=\u2028key=ls-demo\n'
+        )
         stderr = redact_report(report).tool_results[0].stderr
-        self.assertEqual(stderr, f"password=\napi_key: {REDACTED}\nsecret = \n")
+        self.assertEqual(stderr, (
+            f"password=\napi_key: {REDACTED}\nsecret = \npwd:\u00a0{REDACTED}\n"
+            f"key=\u2028key={REDACTED}\n"
+        ))
 
     def test_configured_secret_in_a_credential_hint_key_is_masked(self) -> None:
         report = _report()
@@ -380,6 +385,10 @@ class RedactReportTests(unittest.TestCase):
         self.assertEqual(tool.stdout, f"x https://{REDACTED}" + marker)
         self.assertEqual(tool.stderr, "x https://example.test\nend https://example.test")
         report.tool_results[0].stdout = "x https://alice:pa'se" + marker
+        self.assertEqual(
+            redact_report(report).tool_results[0].stdout, f"x https://{REDACTED}" + marker,
+        )
+        report.tool_results[0].stdout = "x https://alice:pw)))" + marker
         self.assertEqual(
             redact_report(report).tool_results[0].stdout, f"x https://{REDACTED}" + marker,
         )
@@ -490,7 +499,12 @@ class RedactReportTests(unittest.TestCase):
 
     def test_secret_spanning_the_truncation_limit_is_masked(self) -> None:
         report = _report()
-        report.tool_results[0].stdout = "x" * 4090 + CTFD_TOKEN
+        # The reporter keeps the first and last 2,048 characters; the token
+        # starts six characters before the end of the kept head.
+        report.tool_results[0].stdout = "x" * 2042 + CTFD_TOKEN + "y" * 5000
+        plain = json.loads(serialize_json_report(report))
+        self.assertIn(CTFD_TOKEN[:6], plain["tool_results"][0]["stdout"])
+        self.assertNotIn(CTFD_TOKEN, plain["tool_results"][0]["stdout"])
         data = json.loads(serialize_json_report(redact_report(report, (CTFD_TOKEN,))))
         self.assertNotIn(CTFD_TOKEN[:6], data["tool_results"][0]["stdout"])
 
@@ -522,19 +536,23 @@ class RedactCliTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         logger = logging.getLogger("dayi")
-        saved = list(logger.handlers)
-        self.addCleanup(self._restore, saved)
+        saved = (list(logger.handlers), logger.level, logger.propagate)
+        # Detach handlers owned by other fixtures so the CLI's logger setup
+        # cannot close them; they are reattached afterwards.
+        for handler in saved[0]:
+            logger.removeHandler(handler)
+        self.addCleanup(self._restore, *saved)
 
     @staticmethod
-    def _restore(saved) -> None:
+    def _restore(handlers, level, propagate) -> None:
         logger = logging.getLogger("dayi")
         for handler in list(logger.handlers):
-            if handler not in saved:
-                logger.removeHandler(handler)
-                handler.close()
-        for handler in saved:
-            if handler not in logger.handlers:
-                logger.addHandler(handler)
+            logger.removeHandler(handler)
+            handler.close()
+        for handler in handlers:
+            logger.addHandler(handler)
+        logger.setLevel(level)
+        logger.propagate = propagate
 
     def _run(self, *argv: str, report: ScanReport | None = None) -> tuple[int, str, ScanReport]:
         report = report or _report()
