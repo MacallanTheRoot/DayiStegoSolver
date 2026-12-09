@@ -63,6 +63,7 @@ SDIST_REQUIRED = {
     "MANIFEST.in",
     "README.md",
     "RELEASE_CHECKLIST.md",
+    "docs/REPORTING.md",
     "RELEASE_NOTES_v4.0.0.md",
     "RELEASE_NOTES_v4.5.0.md",
     "RELEASE_NOTES_v4.5.1.md",

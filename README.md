@@ -659,6 +659,24 @@ A plugin that was never reached is reported with a skip reason only when that
 rule would certainly have applied; otherwise it carries the `not_started_*`
 reason. Both fields are `null` for reports that were not produced by a scan.
 
+### Redacted reports (`--redact`)
+
+```bash
+dayi scan challenge.png --redact --output report.txt
+dayi scan challenge.png --redact --format json --output - > report.json
+```
+
+By default, reports contain what the scanned data and the tools produced,
+including passwords, tokens and URLs. `--redact` masks credential values, URL
+user info, query values and fragments, and the configured CTFd token and
+Discord webhook URL as `[REDACTED]` in TXT and JSON reports, including JSON
+written to stdout. Flags in flag fields are never masked, and the JSON schema
+stays at version 3. `--redact` cannot be combined with `--format html` or
+`--writeup`. Terminal output, stderr and `--log-file` are not redacted and can
+contain sensitive data. Masking is pattern-based; see
+[docs/REPORTING.md](docs/REPORTING.md) for what is covered, examples of
+over-masking and formats that are not recognised.
+
 ### Offline HTML reports
 
 ```bash
@@ -1572,6 +1590,24 @@ Nedenler:
 Hiç ulaşılmayan bir eklenti, yalnızca ilgili atlama kuralı kesin olarak
 geçerliyse atlama nedeniyle raporlanır; aksi halde `not_started_*` nedenini
 taşır. Tarama tarafından üretilmeyen raporlarda iki alan da `null` olur.
+
+### Maskelenmiş raporlar (`--redact`)
+
+```bash
+dayi scan challenge.png --redact --output rapor.txt
+dayi scan challenge.png --redact --format json --output - > rapor.json
+```
+
+Raporlar varsayılan olarak taranan verinin ve araçların ürettiği parola, token
+ve URL'leri içerir. `--redact`, TXT ve JSON raporlarında (stdout'a yazılan JSON
+dahil) kimlik bilgisi değerlerini, URL kullanıcı bilgisi, sorgu değerleri ve
+parça kısmını ve yapılandırılmış CTFd token'ı ile Discord webhook URL'sini
+`[REDACTED]` ile maskeler. Flag alanlarındaki flag'ler maskelenmez ve JSON
+şeması sürüm 3'te kalır. `--redact`, `--format html` veya `--writeup` ile
+birlikte kullanılamaz. Terminal çıktısı, stderr ve `--log-file` maskelenmez ve
+hassas veri içerebilir. Maskeleme desen tabanlıdır; kapsam, fazla maskeleme
+örnekleri ve tanınmayan biçimler için
+[docs/REPORTING.md](docs/REPORTING.md) belgesine bak.
 
 ### Çevrimdışı HTML raporları
 
