@@ -27,6 +27,7 @@ from dayi.runner import DayiRunner
 from dayi.tools._plugin import PluginPhase, PluginRegistry, ToolPlugin
 
 original_stdout = sys.stdout
+buffered_only = sys.argv[2] == "find-buffer-failure.txt"
 
 async def scan(context):
     logger = logging.getLogger("dayi")
@@ -42,15 +43,17 @@ async def scan(context):
     return ToolResult("fixture", [], 0, "", "", flags, 0.0)
 
 def export_writeups(*, workspace_root, output_file):
-    print("fixture exporter output", flush=True)
-    os.write(1, b"fixture exporter fd output\n")
+    if not buffered_only:
+        print("fixture exporter output", flush=True)
+        os.write(1, b"fixture exporter fd output\n")
     if original_stdout is not None:
         original_stdout.write("fixture exporter cached stdout\n")
     output_file.write_text("# Fixture writeup\n", encoding="utf-8")
     return True, 1, {}
 
 def resolve_writeup_exporter(**kwargs):
-    print("fixture exporter import", flush=True)
+    if not buffered_only:
+        print("fixture exporter import", flush=True)
     return CtfshitResolution(True, "installed", "ok", export_writeups, "fixture")
 
 # Exercise the interactive stream path even though the parent captures stdout.
@@ -71,33 +74,39 @@ def run_scan(tmp_path):
     script.write_text(_SCAN_FIXTURE, encoding="utf-8")
     package_root = Path(cli.__file__).resolve().parents[1]
 
-    def run(target, *options, stdout_encoding=None, stdout_state="open", stderr_closed=False):
+    def run(target, *options, stdout_encoding=None, stdout_state="open", stderr_state="open"):
         if target != "missing.txt":
             (tmp_path / target).write_text("synthetic", encoding="utf-8")
         env = {"PATH": os.defpath, "PYTHONPATH": str(package_root), "PYTHONUTF8": "1"}
         if stdout_encoding is not None:
             env["PYTHONIOENCODING"] = stdout_encoding
-        output = subprocess.PIPE
         command = [sys.executable, str(script), "scan", target, *options]
-        if stdout_state == "broken-pipe":
-            read_end, output = os.pipe()
-            os.close(read_end)
-        closed_fds = [str(fd) for fd, closed in [(1, stdout_state == "closed"), (2, stderr_closed)] if closed]
+        states = (stdout_state, stderr_state)
+        closed_fds = [str(fd) for fd, state in enumerate(states, start=1) if state == "closed"]
         if closed_fds:
             command = [
                 sys.executable, "-c",
                 "import os, sys\nfor fd in sys.argv[1]:\n    os.close(int(fd))\nos.execv(sys.argv[2], sys.argv[2:])",
                 "".join(closed_fds), *command,
             ]
+        streams = []
         try:
+            for state in states:
+                if state == "broken-pipe":
+                    read_end, write_end = os.pipe()
+                    streams.append(write_end)
+                    os.close(read_end)
+                else:
+                    streams.append(subprocess.PIPE)
             return subprocess.run(
                 command,
-                cwd=tmp_path, env=env, stdout=output, stderr=subprocess.PIPE,
+                cwd=tmp_path, env=env, stdout=streams[0], stderr=streams[1],
                 text=True, encoding="utf-8", timeout=20,
             )
         finally:
-            if stdout_state == "broken-pipe":
-                os.close(output)
+            for stream in streams:
+                if stream != subprocess.PIPE:
+                    os.close(stream)
 
     return run
 
@@ -184,7 +193,7 @@ def test_closed_stderr_does_not_send_diagnostics_to_scan_stdout(run_scan, tmp_pa
     options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
     if writeup:
         options += ["--writeup", "case.md"]
-    result = run_scan("find.txt", "--log-file", "scan.log", *options, stderr_closed=True)
+    result = run_scan("find.txt", "--log-file", "scan.log", *options, stderr_state="closed")
     assert result.returncode == 0
     assert not result.stderr
     assert "fixture warning" in (tmp_path / "scan.log").read_text(encoding="utf-8")
@@ -194,6 +203,18 @@ def test_closed_stderr_does_not_send_diagnostics_to_scan_stdout(run_scan, tmp_pa
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
     if writeup:
         assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+
+
+@pytest.mark.parametrize("mode", ["quiet", "json"])
+def test_failed_exporter_diagnostic_flush_keeps_stdout_clean(run_scan, tmp_path, mode):
+    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
+    result = run_scan("find-buffer-failure.txt", "--writeup", "case.md", *options, stderr_state="broken-pipe")
+    assert result.returncode != 0
+    if mode == "quiet":
+        assert result.stdout == "CTF{sample}\n"
+    else:
+        assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
+    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
 
 
 def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):

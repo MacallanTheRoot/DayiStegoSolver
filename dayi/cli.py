@@ -33,8 +33,9 @@ import logging
 import os
 import sys
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout, suppress
 from pathlib import Path
+from typing import TextIO
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
@@ -586,6 +587,22 @@ def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
     return True
 
 
+def _flush_writeup_stdout(output: TextIO) -> None:
+    try:
+        output.flush()
+    except OSError:
+        # Drain anything still buffered before the result descriptor is restored.
+        try:
+            with open(os.devnull, "wb") as discard:
+                fd = output.fileno()
+                os.dup2(discard.fileno(), fd, inheritable=os.get_inheritable(fd))
+                output.flush()
+        except (OSError, ValueError):
+            with suppress(OSError, ValueError):
+                output.close()
+        raise
+
+
 @contextmanager
 def _redirect_writeup_diagnostics() -> Iterator[None]:
     """Reserve scan stdout while resolving and calling a synchronous exporter."""
@@ -609,7 +626,7 @@ def _redirect_writeup_diagnostics() -> Iterator[None]:
                     stack.callback(os.close, saved)
                     os.dup2(diagnostic_fd, output_fd, inheritable=inheritable)
                     stack.callback(os.dup2, saved, output_fd, inheritable=inheritable)
-                    stack.callback(output.flush)
+                    stack.callback(_flush_writeup_stdout, output)
         yield
 
 
