@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Validate Dayı wheel and source-distribution contents without extraction."""
+"""Validate Dayı distribution archives and manage their SHA-256 checksums."""
 from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
+import re
+import stat
 import sys
 import tarfile
 import zipfile
@@ -30,6 +33,7 @@ EXPECTED_VERSION = _literal_package_version((SOURCE_ROOT / "dayi/__init__.py").r
 EXPECTED_AUTHOR = "MacallanTheRoot"
 EXPECTED_REQUIRES_PYTHON = "<3.14,>=3.10"
 EXPECTED_ENTRY_POINT = "dayi = dayi.cli:main"
+CHECKSUM_FILENAME = "SHA256SUMS"
 EXPECTED_URLS = {
     "Repository": "https://github.com/MacallanTheRoot/DayiStegoSolver",
     "Bug Tracker": "https://github.com/MacallanTheRoot/DayiStegoSolver/issues",
@@ -294,8 +298,7 @@ def validate_sdist(path: Path) -> tuple[str, ...]:
     return relative
 
 
-def validate_dist_directory(dist_dir: Path) -> tuple[Path, Path]:
-    """Validate the one expected wheel and sdist in a build directory."""
+def _distribution_paths(dist_dir: Path) -> tuple[Path, Path]:
     wheel_pattern = f"dayi_stego_solver-{EXPECTED_VERSION}-*.whl"
     sdist_pattern = f"dayi_stego_solver-{EXPECTED_VERSION}.tar.gz"
     wheels = sorted(dist_dir.glob("*.whl"))
@@ -310,9 +313,43 @@ def validate_dist_directory(dist_dir: Path) -> tuple[Path, Path]:
             f"{dist_dir} must contain exactly one {wheel_pattern!r} and one "
             f"{sdist_pattern!r}"
         )
-    validate_wheel(wheels[0])
-    validate_sdist(sdists[0])
-    return wheels[0], sdists[0]
+    artifacts = wheels[0], sdists[0]
+    for path in artifacts:
+        if not re.fullmatch(r"[A-Za-z0-9_.+!\-]+", path.name):
+            raise DistributionValidationError(f"unsupported distribution filename: {path.name!r}")
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise DistributionValidationError(f"distribution is not a regular file: {path.name}")
+    return artifacts
+
+
+def validate_dist_directory(dist_dir: Path) -> tuple[Path, Path]:
+    """Validate the one expected wheel and sdist in a build directory."""
+    wheel, sdist = _distribution_paths(dist_dir)
+    validate_wheel(wheel)
+    validate_sdist(sdist)
+    return wheel, sdist
+
+
+def _checksum_manifest(artifacts: tuple[Path, Path]) -> bytes:
+    lines = []
+    for path in artifacts:
+        digest = hashlib.sha256()
+        with path.open("rb") as artifact:
+            for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {path.name}\n")
+    return "".join(lines).encode("ascii")
+
+
+def _verify_checksums(path: Path, artifacts: tuple[Path, Path]) -> None:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise DistributionValidationError(f"{path.name} is not a regular file")
+    expected = _checksum_manifest(artifacts)
+    # Names come from the validated artifact selection, never from the manifest.
+    with path.open("rb") as manifest:
+        actual = manifest.read(len(expected) + 1)
+    if actual != expected:
+        raise DistributionValidationError(f"{path.name} does not match the wheel and sdist")
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -323,14 +360,33 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=Path("dist"),
         help="directory containing exactly one Dayı wheel and sdist",
     )
+    checksums = parser.add_mutually_exclusive_group()
+    checksums.add_argument(
+        "--write-checksums", action="store_true",
+        help=f"validate both archives and create a new {CHECKSUM_FILENAME} in the build directory",
+    )
+    checksums.add_argument(
+        "--verify-checksums", action="store_true",
+        help=f"verify both artifact files against {CHECKSUM_FILENAME} in the build directory",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
+    checksum_path = args.dist_dir / CHECKSUM_FILENAME
     try:
+        if args.verify_checksums:
+            _verify_checksums(checksum_path, _distribution_paths(args.dist_dir))
+            print(f"Verified wheel and sdist checksums: {checksum_path}")
+            return 0
         wheel, sdist = validate_dist_directory(args.dist_dir)
-    except DistributionValidationError as exc:
+        if args.write_checksums:
+            contents = _checksum_manifest((wheel, sdist))
+            with checksum_path.open("xb") as manifest:
+                manifest.write(contents)
+            print(f"Wrote checksums: {checksum_path}")
+    except (DistributionValidationError, OSError) as exc:
         print(f"distribution validation failed: {exc}", file=sys.stderr)
         return 1
     print(f"Validated wheel: {wheel}")

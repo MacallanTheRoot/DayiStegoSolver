@@ -408,12 +408,18 @@ jobs:
           print(package_path)
           PY
 
-      - name: Upload built distributions
+      - name: Generate and verify distribution checksums
+        run: |
+          python scripts/validate_distribution.py --dist-dir dist --write-checksums
+          python scripts/validate_distribution.py --dist-dir dist --verify-checksums
+
+      - name: Upload built distributions and checksums
         uses: actions/upload-artifact@v4
         with:
           name: dayi-stego-solver-${{ github.sha }}
           path: |
             dist/*.whl
             dist/*.tar.gz
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 10

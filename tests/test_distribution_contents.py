@@ -1,4 +1,7 @@
 import io
+import hashlib
+import subprocess
+import sys
 import tarfile
 import unittest
 import warnings
@@ -8,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from dayi import __version__
 from scripts.validate_distribution import (
+    SOURCE_ROOT,
     SDIST_REQUIRED,
     WHEEL_REQUIRED,
     DistributionValidationError,
@@ -177,6 +181,47 @@ class DistributionContentsTests(unittest.TestCase):
                 DistributionValidationError, "exactly one"
             ):
                 validate_dist_directory(dist_dir)
+
+    def test_checksum_cli_verifies_the_actual_pair_and_rejects_modified_files(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            dist = Path(temp_dir)
+            wheel, sdist = dist / WHEEL_NAME, dist / SDIST_NAME
+            _write_wheel(wheel)
+            _write_sdist(sdist)
+            manifest = dist / "SHA256SUMS"
+
+            def invoke(option: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [sys.executable, str(SOURCE_ROOT / "scripts/validate_distribution.py"),
+                     "--dist-dir", str(dist), option],
+                    cwd=dist, capture_output=True, text=True, timeout=10,
+                )
+
+            result = invoke("--write-checksums")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            expected = "".join(
+                f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                for path in (wheel, sdist)
+            ).encode("ascii")
+            self.assertEqual(manifest.read_bytes(), expected)
+            result = invoke("--verify-checksums")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            for path in (wheel, sdist):
+                with self.subTest(artifact=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"modified copy")
+                    result = invoke("--verify-checksums")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("does not match", result.stderr)
+                    path.write_bytes(original)
+
+            result = invoke("--write-checksums")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(manifest.read_bytes(), expected)
+            manifest.write_bytes(expected.splitlines(keepends=True)[0])
+            result = invoke("--verify-checksums")
+            self.assertEqual(result.returncode, 1, result.stderr)
 
 
 if __name__ == "__main__":
