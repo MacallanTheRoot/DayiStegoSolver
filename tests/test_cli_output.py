@@ -13,13 +13,15 @@ from jsonschema import Draft202012Validator
 from dayi import cli
 
 
-_SCAN_FIXTURE = """
+_SCAN_FIXTURE = r"""
 import asyncio
 import logging
+import os
 import sys
 from functools import partial
 
-from dayi import cli
+from dayi import cli, reporter
+from dayi.ctfshit_resolver import CtfshitResolution
 from dayi.reporter import ToolResult
 from dayi.runner import DayiRunner
 from dayi.tools._plugin import PluginPhase, PluginRegistry, ToolPlugin
@@ -37,8 +39,20 @@ async def scan(context):
         flags = ["CTF{sample}"] if "find" in context.target.name else []
     return ToolResult("fixture", [], 0, "", "", flags, 0.0)
 
+def export_writeups(*, workspace_root, output_file):
+    print("fixture exporter output", flush=True)
+    os.write(1, b"fixture exporter fd output\n")
+    output_file.write_text("# Fixture writeup\n", encoding="utf-8")
+    return True, 1, {}
+
+def resolve_writeup_exporter(**kwargs):
+    print("fixture exporter import", flush=True)
+    return CtfshitResolution(True, "installed", "ok", export_writeups, "fixture")
+
 # Exercise the interactive stream path even though the parent captures stdout.
-sys.stdout.isatty = lambda: True
+if sys.stdout is not None:
+    sys.stdout.isatty = lambda: True
+reporter.resolve_writeup_exporter = resolve_writeup_exporter
 registry = PluginRegistry((ToolPlugin("fixture", PluginPhase.CONCURRENT, 1, scan),))
 cli.DayiRunner = partial(DayiRunner, registry=registry)
 cli.build_integration = lambda **kwargs: None
@@ -53,24 +67,29 @@ def run_scan(tmp_path):
     script.write_text(_SCAN_FIXTURE, encoding="utf-8")
     package_root = Path(cli.__file__).resolve().parents[1]
 
-    def run(target, *options, stdout_encoding=None, closed_stdout=False):
+    def run(target, *options, stdout_encoding=None, stdout_state="open"):
         if target != "missing.txt":
             (tmp_path / target).write_text("synthetic", encoding="utf-8")
         env = {"PATH": os.defpath, "PYTHONPATH": str(package_root), "PYTHONUTF8": "1"}
         if stdout_encoding is not None:
             env["PYTHONIOENCODING"] = stdout_encoding
         output = subprocess.PIPE
-        if closed_stdout:
+        command = [sys.executable, str(script), "scan", target, *options]
+        if stdout_state == "broken-pipe":
             read_end, output = os.pipe()
             os.close(read_end)
+        elif stdout_state == "closed":
+            command = [
+                sys.executable, "-c", "import os, sys; os.close(1); os.execv(sys.argv[1], sys.argv[1:])", *command,
+            ]
         try:
             return subprocess.run(
-                [sys.executable, str(script), "scan", target, *options],
+                command,
                 cwd=tmp_path, env=env, stdout=output, stderr=subprocess.PIPE,
                 text=True, encoding="utf-8", timeout=20,
             )
         finally:
-            if closed_stdout:
+            if stdout_state == "broken-pipe":
                 os.close(output)
 
     return run
@@ -117,13 +136,16 @@ def test_scan_streams_use_utf8_even_with_ascii_stdout(run_scan, mode):
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{örnek}"]
 
 
+@pytest.mark.parametrize("stdout_state", ["closed", "broken-pipe"])
 @pytest.mark.parametrize(("target", "options", "expected"), [
     ("find.txt", ["--quiet", "-o", "scan"], 1),
     ("find.txt", ["--format", "json", "--output=-"], 1),
     ("cancel.txt", ["--format", "json", "--output=-"], 130),
 ])
-def test_stdout_failure_keeps_scan_error_and_cancellation_codes(run_scan, tmp_path, target, options, expected):
-    result = run_scan(target, "--lang", "en", "--flag-exit-code", *options, closed_stdout=True)
+def test_stdout_failure_keeps_scan_error_and_cancellation_codes(
+    run_scan, tmp_path, target, options, expected, stdout_state,
+):
+    result = run_scan(target, "--lang", "en", "--flag-exit-code", *options, stdout_state=stdout_state)
     assert result.returncode == expected
     assert not result.stdout
     assert "Could not write to stdout" in result.stderr
@@ -131,6 +153,32 @@ def test_stdout_failure_keeps_scan_error_and_cancellation_codes(run_scan, tmp_pa
     assert "Exception ignored" not in result.stderr
     if "--quiet" in options:
         assert (tmp_path / "scan.txt").is_file()
+
+
+@pytest.mark.parametrize("mode", ["quiet", "json"])
+def test_writeup_exporter_diagnostics_stay_on_stderr_in_stream_modes(run_scan, tmp_path, mode):
+    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
+    result = run_scan("find.txt", "--writeup", "case.md", *options)
+    assert result.returncode == 0
+    assert "fixture exporter import" in result.stderr
+    assert "fixture exporter output" in result.stderr
+    assert "fixture exporter fd output" in result.stderr
+    if mode == "quiet":
+        assert result.stdout == "CTF{sample}\n"
+    else:
+        assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
+    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
+
+
+def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):
+    result = run_scan(
+        "find.txt", "--quiet", "--lang", "en", "--writeup", "case.md", "-o", "scan",
+        stdout_state="broken-pipe",
+    )
+    assert result.returncode == 1
+    assert "Could not write to stdout" in result.stderr
+    assert (tmp_path / "scan.txt").is_file()
+    assert (tmp_path / "case.md").read_text(encoding="utf-8") == "# Fixture writeup\n"
 
 
 @pytest.mark.parametrize("options", [("--quiet",), ("--format", "json", "--output", "-")])

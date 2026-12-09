@@ -27,10 +27,13 @@ GRACEFUL SHUTDOWN: KeyboardInterrupt → asyncio task cancelled → integration
 """
 import argparse
 import asyncio
+import errno
 import io
 import logging
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 
 from dayi import __version__
@@ -558,9 +561,12 @@ def _describe_output_error(exc: OSError, path: object) -> str:
 def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
     """Write a UTF-8 scan result regardless of the selected terminal encoding."""
     try:
-        buffer = getattr(sys.stdout, "buffer", None)
+        output = sys.stdout
+        if output is None:
+            raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+        buffer = getattr(output, "buffer", None)
         if buffer is None:
-            print(text, flush=True)
+            print(text, file=output, flush=True)
         else:
             if isinstance(buffer, io.BufferedWriter):
                 # A broken pipe must not leave pending bytes for interpreter shutdown.
@@ -578,6 +584,32 @@ def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
         logger.error(message("cli.output.stdout_error", reason=reason or type(exc).__name__))
         return False
     return True
+
+
+@contextmanager
+def _redirect_writeup_diagnostics() -> Iterator[None]:
+    """Reserve scan stdout while resolving and calling a synchronous exporter."""
+    output = sys.stdout
+    with ExitStack() as stack:
+        diagnostics = sys.stderr
+        if diagnostics is None:
+            diagnostics = stack.enter_context(open(os.devnull, "w", encoding="utf-8"))
+        stack.enter_context(redirect_stdout(diagnostics))
+        if output is not None:
+            try:
+                output_fd, diagnostic_fd = output.fileno(), diagnostics.fileno()
+            except (AttributeError, OSError, ValueError):
+                pass
+            else:
+                if output_fd != diagnostic_fd:
+                    # Catch output from native code and child processes as well as print().
+                    output.flush()
+                    inheritable = os.get_inheritable(output_fd)
+                    saved = os.dup(output_fd)
+                    stack.callback(os.close, saved)
+                    os.dup2(diagnostic_fd, output_fd, inheritable=inheritable)
+                    stack.callback(os.dup2, saved, output_fd, inheritable=inheritable)
+        yield
 
 
 async def async_main(args: argparse.Namespace) -> int:
@@ -622,7 +654,7 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
         try:
             if json_stdout:
                 if not _write_scan_stdout(serialize_json_report(report), logger):
-                    return exit_code or 1
+                    exit_code = exit_code or 1
             elif args.format == "html":
                 write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
             else:
@@ -639,7 +671,7 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
             logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
             if args.quiet and report.all_flags:
                 if not _write_scan_stdout("\n".join(report.all_flags), logger):
-                    return exit_code or 1
+                    exit_code = exit_code or 1
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
         if args.writeup is not None:
@@ -653,11 +685,13 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
                 logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
             logger.info(message("cli.output.writeup_started"))
             try:
-                export_markdown_writeup(
-                    report,
-                    writeup_path,
-                    ctfshit_path=ctfshit_path,
-                )
+                diagnostics = _redirect_writeup_diagnostics() if args.quiet or json_stdout else nullcontext()
+                with diagnostics:
+                    export_markdown_writeup(
+                        report,
+                        writeup_path,
+                        ctfshit_path=ctfshit_path,
+                    )
             except OSError as exc:
                 logger.error(
                     message("cli.output.writeup_error", details=_describe_output_error(exc, writeup_path))

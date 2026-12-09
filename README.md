@@ -170,6 +170,7 @@ dayi scan challenge.png --format json --output - > report.json
 With `--quiet` and JSON stdout together, stdout carries the JSON report and
 stderr carries warnings and errors. Both stream modes write UTF-8. Only the
 literal `-` selects JSON stdout. A path such as `./-` still writes a file.
+When `--writeup` is also set, the exporter writes its messages to stderr.
 
 Use `--flag-exit-code` to distinguish a successful scan that found a flag
 (exit 0) from a successful scan that found none (exit 2). Scan or output
@@ -1081,6 +1082,7 @@ dayi scan challenge.png --format json --output - > rapor.json
 JSON raporu, stderr'de uyarılar ve hatalar yer alır. Her iki mod da standart
 çıktıyı UTF-8 olarak yazar. JSON standart çıktısını yalnızca tam olarak `-`
 değeri seçer. `./-` gibi bir yol dosyaya yazılır.
+`--writeup` birlikte kullanıldığında dışa aktarıcının mesajları stderr'e gider.
 
 `--flag-exit-code` ile başarılı tarama flag bulunduğunda 0, bulunmadığında 2
 koduyla çıkar. Tarama veya çıktı hatasında çıkış kodu 1, iptalde 130'dur.
