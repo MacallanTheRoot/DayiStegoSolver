@@ -31,11 +31,9 @@ __all__ = ["REDACTED", "redact_report"]
 
 REDACTED = "[REDACTED]"
 
-# User info may contain an apostrophe (RFC 3986); the rest of a URL stops at
-# quotes so a quoted URL keeps its closing quote.
-_URL = re.compile(
-    r"\b[a-z][a-z0-9+.-]{0,31}://(?:[^\s<>\"/?#]*@)?[^\s<>\"']*", re.IGNORECASE,
-)
+# A URL may contain apostrophes (RFC 3986). When it is quoted with one,
+# ``_url_spans`` ends it at the last apostrophe, the closing quote.
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s<>\"]*", re.IGNORECASE)
 # A valid authority without user info: host or bracketed IP, optional port.
 _HOST_PORT = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[^:\[\]]*)(?::\d*)?")
 # Characters that can continue cut user info after the URL pattern stops.
@@ -45,7 +43,7 @@ _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at 
 # Same key names as the scanner's credential artifacts, without its length cap.
 _CREDENTIAL = re.compile(
     r"(\b(?:password|passwd|pwd|secret|api[_-]?key|key)\s*[:=]\s*)"
-    r"(\"[^\"\r\n]*\"?|'[^'\r\n]*'?|[^\s,;]+)",
+    r"(\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|[^\s,;]+)",
     re.IGNORECASE,
 )
 
@@ -200,7 +198,12 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
     as an apostrophe.
     """
     for match in _URL.finditer(text):
-        url, offset = match.group(0), match.start()
+        offset, end = match.span()
+        if offset and text[offset - 1] == "'":
+            closing = text.rfind("'", offset, end)
+            if closing != -1:
+                end = closing
+        url = text[offset:end]
         host = url.index("://") + 3
         fragment = url.find("#", host)
         main_end = fragment if fragment != -1 else len(url)
@@ -212,8 +215,8 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
         if at > host:
             yield offset + host, offset + at
         elif at == -1 and authority_end == len(url) > host:
-            tail = _USERINFO_TAIL.match(text, match.end())
-            tail_end = tail.end() if tail else match.end()
+            tail = _USERINFO_TAIL.match(text, end)
+            tail_end = tail.end() if tail else end
             authority = text[offset + host:tail_end]
             at_end = tail_end == len(text)
             cut = (

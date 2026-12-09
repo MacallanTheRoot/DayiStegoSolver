@@ -298,6 +298,30 @@ class RedactReportTests(unittest.TestCase):
             f"'https://example.test/c?q={REDACTED}'\n"
         ))
 
+    def test_apostrophes_in_query_and_fragment_do_not_end_the_url(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            "https://example.test/?q=it's&token=tok-demo#frag-demo\n"
+            "'https://example.test/?q=it's&token=tok-demo#frag-demo'\n"
+            "'https://example.test/?a=v-demo', next\n"
+        )
+        stderr = redact_report(report).tool_results[0].stderr
+        masked = f"https://example.test/?q={REDACTED}&token={REDACTED}#{REDACTED}"
+        self.assertEqual(stderr, (
+            f"{masked}\n'{masked}'\n'https://example.test/?a={REDACTED}', next\n"
+        ))
+
+    def test_escaped_quotes_stay_inside_credential_values(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            'password="ab\\"cd-demo" next\n'
+            "secret='ef\\'gh-demo' next\n"
+        )
+        stderr = redact_report(report).tool_results[0].stderr
+        self.assertNotIn("cd-demo", stderr)
+        self.assertNotIn("gh-demo", stderr)
+        self.assertEqual(stderr, f"password={REDACTED} next\nsecret={REDACTED} next\n")
+
     def test_url_cut_by_the_subprocess_output_limit_is_masked(self) -> None:
         marker = "\n... [subprocess stdout truncated at 10485760 bytes] ..."
         report = _report()

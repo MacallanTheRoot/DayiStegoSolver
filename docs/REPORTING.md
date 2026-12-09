@@ -170,8 +170,9 @@ Masked text is replaced with `[REDACTED]`.
 
 - **Credential values.** After `password`, `passwd`, `pwd`, `secret`,
   `api_key` (also `api-key`, `apikey`) or `key`, followed by `:` or `=`, the
-  value is masked and the key name stays. A credential hint keeps only its
-  key name.
+  value is masked and the key name stays. A quoted value is masked up to its
+  closing quote; a backslash-escaped quote inside it is part of the value. A
+  credential hint keeps only its key name.
 - **URLs.** User info, every query value and the fragment are masked. The
   scheme, host, path and query parameter names stay. If a URL has no `@`
   but the part after `://` is not a valid host and port (`alice:pw-demo`),
@@ -662,8 +663,9 @@ Maskelenen metin `[REDACTED]` ile değiştirilir.
 
 - **Kimlik bilgisi değerleri.** `password`, `passwd`, `pwd`, `secret`,
   `api_key` (`api-key`, `apikey` dahil) veya `key` ve ardından `:` ya da `=`
-  gelirse değer maskelenir, anahtar adı kalır. Credential ipucunda yalnızca
-  anahtar adı kalır.
+  gelirse değer maskelenir, anahtar adı kalır. Tırnak içindeki bir değer
+  kapanış tırnağına kadar maskelenir; içindeki ters eğik çizgiyle kaçışlanmış
+  tırnak değere dahildir. Credential ipucunda yalnızca anahtar adı kalır.
 - **URL'ler.** Kullanıcı bilgisi, tüm sorgu değerleri ve parça kısmı
   maskelenir. Şema, host, yol ve sorgu parametre adları kalır. URL'de `@`
   yoksa ama `://` sonrasındaki kısım geçerli bir host ve port değilse
