@@ -27,12 +27,13 @@ from functools import partial
 from pathlib import Path
 from typing import Callable
 
+from dayi.messages import message as ui_message
 from dayi.cancellation import check_cancelled, run_cancellable_thread
 from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, SubprocessFlagScanner, scan_directory
 from dayi.tools._base import async_run_command, is_tool_available, make_skipped_result
-from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
+from dayi.persona import tool_message
 from dayi.tools._plugin import PluginContext, PluginPhase, ToolPlugin
 
 logger = logging.getLogger("dayi")
@@ -157,7 +158,7 @@ async def run_binwalk(
         extracted_flags populated.
     """
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[TOOL_NAME])
+        logger.warning(tool_message("skip", TOOL_NAME))
         return make_skipped_result(
             TOOL_NAME,
             f"{BINARY} not found on PATH (sudo apt install binwalk)",
@@ -201,7 +202,7 @@ async def run_binwalk(
             str(target_copy),
         ]
 
-        logger.info(TOOL_INTROS[TOOL_NAME])
+        logger.info(tool_message("intro", TOOL_NAME))
         stream_scanner = SubprocessFlagScanner(flag_pattern)
         limits: list[AnalysisLimit] = []
         rc, stdout, stderr, elapsed, timed_out = await async_run_command(
@@ -222,7 +223,7 @@ async def run_binwalk(
         extracted_dir_str: str | None = None
 
         if not timed_out:
-            logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
+            logger.info(tool_message("success", TOOL_NAME))
 
             try:
                 extract_dir = await run_cancellable_thread(
@@ -242,7 +243,7 @@ async def run_binwalk(
                 if provenance is not None:
                     provenance.mark_incomplete()
                 logger.warning(
-                    f"[binwalk] Çıkarım güvenlik sınırını aştı yeğenim: {exc}"
+                    ui_message("binwalk.limit", exc=exc)
                 )
                 try:
                     resolved_extract = extract_dir.resolve()
@@ -288,8 +289,7 @@ async def run_binwalk(
             if extracted_flags:
                 total_flags = sum(len(v) for v in extracted_flags.values())
                 logger.info(
-                    f"[binwalk] Çıkarılan dosyalarda {total_flags} flag bulundu! "
-                    f"Yeğenim içinden bir şeyler çıktı!"
+                    ui_message("binwalk.flags", total_flags=total_flags)
                 )
             else:
                 logger.debug("[binwalk] Çıkarılan dosyalarda flag görünmedi yeğenim.")

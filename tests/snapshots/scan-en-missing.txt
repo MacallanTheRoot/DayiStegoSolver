@@ -1,0 +1,4 @@
+[96mDayı Stego Solver v4.5.2[0m
+[96mPreparing input for scanning.
+[0m
+[91mInput file not found: <sample-dir>/sample.txt[0m

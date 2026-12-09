@@ -23,6 +23,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Iterator
 
+from dayi.messages import message as ui_message
 from dayi.reporter import ToolResult
 from dayi.scanner import (
     AnalysisLimit,
@@ -39,7 +40,7 @@ from dayi.tools._base import (
     iter_wordlist_lines,
     make_skipped_result,
 )
-from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
+from dayi.persona import tool_message
 from dayi.tools._plugin import (
     PluginContext, PluginPhase, ToolPlugin, extraction_evidence_success,
 )
@@ -90,20 +91,19 @@ async def run_steghide(
             f"steghide requires JPEG/BMP/WAV; detected format: {file_type.name}"
         )
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label} formatında, "
-            f"steghide buna yaramaz, boşuna yormayalım aleti. Atlıyorum..."
+            ui_message("steghide.format", fmt_label=fmt_label)
         )
         return make_skipped_result(TOOL_NAME, skip_reason, cmd)
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[TOOL_NAME])
+        logger.warning(tool_message("skip", TOOL_NAME))
         return make_skipped_result(
             TOOL_NAME,
             f"{BINARY} not found on PATH (sudo apt install steghide)",
             cmd,
         )
 
-    logger.info(TOOL_INTROS[TOOL_NAME])
+    logger.info(tool_message("intro", TOOL_NAME))
     stream_scanner = SubprocessFlagScanner(flag_pattern)
     limits: list[AnalysisLimit] = []
     rc, stdout, stderr, elapsed, timed_out = await async_run_command(
@@ -123,7 +123,7 @@ async def run_steghide(
     extracted_flags: dict[str, list[str]] = {}
 
     if not timed_out:
-        logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
+        logger.info(tool_message("success", TOOL_NAME))
         # Attempt actual extraction with empty passphrase
         with temporary_extraction("dayi_steghide_", provenance) as tmpdir:
             out_path = tmpdir / "steghide_extracted.bin"
@@ -151,7 +151,7 @@ async def run_steghide(
                     extracted_flags["steghide_extracted"] = hits
                     flags = list(dict.fromkeys(flags + hits))
                     logger.info(
-                        f"[steghide] Boş şifreyle dosya çıkarıldı ve {len(hits)} flag bulundu!"
+                        ui_message("steghide.flags", count=len(hits))
                     )
 
     return ToolResult(
@@ -216,12 +216,12 @@ async def run_steghide_bruteforce(
             f"steghide_bf requires JPEG/BMP/WAV; detected format: {file_type.name}"
         )
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label}, steghide brute-force'u atlıyorum..."
+            ui_message("steghide.bf_format", fmt_label=fmt_label)
         )
         return make_skipped_result(BF_TOOL_NAME, skip_reason, cmd_template)
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[BF_TOOL_NAME])
+        logger.warning(tool_message("skip", BF_TOOL_NAME))
         return make_skipped_result(BF_TOOL_NAME, f"{BINARY} not found on PATH", cmd_template)
 
     # ── Determine password source ─────────────────────────────────────────────
@@ -236,16 +236,14 @@ async def run_steghide_bruteforce(
         source_desc = f"wordlist: {wordlist_path.name}"
         if bf_limit:
             logger.warning(
-                f"[steghide_bf] Yeğenim bu Python'la rockyou'yu baştan sona denemek "
-                f"aylar sürer, ben ilk {bf_limit} şifreyi deniyorum. "
-                f"Daha fazlası için stegseek'e bak!"
+                ui_message("steghide.bf_limit", bf_limit=bf_limit)
             )
     else:
         msg = f"No valid wordlist source provided (wordlist_path={wordlist_path}, wordlist_data={'set' if wordlist_data else 'None'})"
         logger.error(f"[steghide_bf] {msg}")
         return make_skipped_result(BF_TOOL_NAME, msg, cmd_template)
 
-    logger.info(TOOL_INTROS[BF_TOOL_NAME])
+    logger.info(tool_message("intro", BF_TOOL_NAME))
 
     found_password: str | None = None
     found_flags: list[str] = []
@@ -317,14 +315,14 @@ async def run_steghide_bruteforce(
                     found_flags.extend(flags)
                     logger.log(
                         25,
-                        f"[steghide_bf] 🎯 Şifre bulundu: '{pw}' — Yeğenim bu işi hallettik!",
+                        ui_message("steghide.password", pw=pw),
                     )
 
             if found_password:
                 break
 
             if not using_mini_wordlist and total_tested % 1000 == 0:
-                logger.info(f"[steghide_bf] {total_tested} şifre denendi...")
+                logger.info(ui_message("steghide.attempts", total_tested=total_tested))
 
         # Flush the last partial batch
         if batch and not found_password:
@@ -342,7 +340,7 @@ async def run_steghide_bruteforce(
                     found_flags.extend(flags)
                     logger.log(
                         25,
-                        f"[steghide_bf] 🎯 Şifre bulundu: '{pw}' — Yeğenim bu işi hallettik!",
+                        ui_message("steghide.password", pw=pw),
                     )
 
     elapsed = time.monotonic() - start

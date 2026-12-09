@@ -1,0 +1,21 @@
+[96mDayı Stego Solver v4.5.2[0m
+[96mPreparing input for scanning.
+[0m
+[96mTarget file: <sample-dir>/sample.txt[0m
+[96mFlag pattern: built-in common CTF patterns[0m
+[96mPattern source: builtin[0m
+[96mWordlist: Not specified[0m
+[96mTimeout per tool: 60.0s[0m
+[96mPassword workers: 8[0m
+[96mPassword attempt limit: 1000[0m
+[96mWorkspace parent: System temporary directory[0m
+[96m[0m
+[96mScan started.
+[0m
+[96mRunning 1 plugins concurrently.[0m
+[96mCONCURRENT phase completed.[0m
+[92m[1mFlag found.[0m
+[92m[1m    CTF{sample} ← fixture [confirmed][0m
+[96m[reporter] TXT report written: <sample-dir>/report.txt[0m
+[96m
+Report written: <sample-dir>/report.txt[0m

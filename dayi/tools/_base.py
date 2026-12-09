@@ -37,6 +37,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Protocol, TypeVar
 
+from dayi.messages import message as ui_message
 from dayi._spawn import start_spawn_process
 from dayi.filetype import FileFormat, detect_format
 from dayi.reporter import ToolResult
@@ -699,8 +700,7 @@ async def async_run_command_bytes(
         except asyncio.TimeoutError:
             timed_out = True
             logger.warning(
-                f"[{tool_name}] Süre doldu! ({timeout}s) — "
-                f"prosesi kademeli olarak öldürüyorum yeğenim..."
+                ui_message("tool_process.timeout", tool_name=tool_name, timeout=timeout)
             )
             await _kill_process_robustly(proc, tool_name)
         except asyncio.CancelledError:
@@ -820,7 +820,7 @@ def iter_wordlist_lines(wordlist_path: Path, limit: int = 0) -> Iterator[str]:
                 if limit and count >= limit:
                     break
     except OSError as exc:
-        logger.error(f"[wordlist] Wordlist açılamadı yeğenim ({wordlist_path}): {exc}")
+        logger.error(ui_message("wordlist.read_failed", wordlist_path=wordlist_path, exc=exc))
 
 
 # ---------------------------------------------------------------------------

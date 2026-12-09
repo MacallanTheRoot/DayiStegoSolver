@@ -27,6 +27,7 @@ from dayi.cancellation import check_cancelled
 from dayi.ctfshit_resolver import inspect_writeup_exporter
 from dayi.forensics import FileIdentity, ToolVersion, file_identity
 from dayi.integrations import inspect_native_notification_configuration
+from dayi.messages import message as ui_message, use_message_mode
 from dayi.tools._base import external_tool_environment
 
 DOCTOR_SCHEMA_VERSION = 1
@@ -91,6 +92,31 @@ class ExternalToolDiagnostic:
     core_required: bool = False
 
 
+_DEBIAN_KALI_PACKAGES = {
+    "exiftool": "libimage-exiftool-perl",
+    "exiv2": "exiv2",
+    "strings": "binutils",
+    "binwalk": "binwalk",
+    "steghide": "steghide",
+    "stegseek": "stegseek",
+    "tesseract": "tesseract-ocr",
+    "zbarimg": "zbar-tools",
+}
+
+
+def _external_install_hint(tool: ExternalToolDiagnostic) -> str | None:
+    if tool.found or tool.probe_status != "missing":
+        return None
+    package = _DEBIAN_KALI_PACKAGES.get(tool.tool_id)
+    if package is not None:
+        return ui_message("doctor.hint.package", package=package)
+    if tool.tool_id == "zsteg":
+        return ui_message("doctor.hint.zsteg")
+    if tool.tool_id == "outguess":
+        return ui_message("doctor.hint.outguess")
+    return None
+
+
 @dataclass(frozen=True)
 class PythonCapabilityDiagnostic:
     """One optional Python module discovery result."""
@@ -121,12 +147,17 @@ class DoctorReport:
 
     def to_dict(self) -> dict[str, Any]:
         """Return the stable JSON-compatible diagnostics schema."""
+        with use_message_mode("en"):
+            tools = [
+                {**asdict(item), "hint": _external_install_hint(item)}
+                for item in self.external_tools
+            ]
         return {
             "schema_version": self.schema_version,
             "overall_status": self.overall_status,
             "core_usable": self.core_usable,
             "core": asdict(self.core),
-            "external_tools": [asdict(item) for item in self.external_tools],
+            "external_tools": tools,
             "python_capabilities": [
                 asdict(item) for item in self.python_capabilities
             ],
@@ -1071,23 +1102,23 @@ def render_plain(report: DoctorReport) -> str:
     """Render precise zero-dependency diagnostics with a restrained Dayı voice."""
     supported = "supported" if report.core.python_supported else "unsupported"
     lines = [
-        "Dayı Doctor",
+        ui_message("doctor.title"),
         "",
-        "Core",
-        f"  Status: {report.core.status}",
-        f"  Dayı: {report.core.dayi_version or 'unavailable'}",
+        ui_message("doctor.core"),
+        ui_message("doctor.core_status", status=report.core.status),
+        ui_message("doctor.version", version=report.core.dayi_version or 'unavailable'),
         (
             f"  Python: {report.core.python_implementation} "
             f"{report.core.python_version} — {supported}"
         ),
-        f"  Minimum Python: {report.core.minimum_python}",
-        f"  Maximum Python: {'.'.join(str(item) for item in MAX_SUPPORTED_PYTHON)}",
+        ui_message("doctor.min_python", version=report.core.minimum_python),
+        ui_message("doctor.max_python", version='.'.join((str(item) for item in MAX_SUPPORTED_PYTHON))),
         f"  Platform: {report.core.platform} {report.core.architecture}",
-        f"  Python executable: {report.core.python_executable}",
-        f"  Package: {report.core.package_path or 'unavailable'}",
-        f"  CLI entry point: {'operational' if report.core.cli_operational else 'broken'}",
+        ui_message("doctor.executable", path=report.core.python_executable),
+        ui_message("doctor.package", path=report.core.package_path or 'unavailable'),
+        ui_message("doctor.cli", status='operational' if report.core.cli_operational else 'broken'),
         "",
-        "External tools",
+        ui_message("doctor.tools"),
     ]
     for item in report.external_tools:
         state = "found" if item.found else "missing"
@@ -1097,7 +1128,10 @@ def render_plain(report: DoctorReport) -> str:
             f"  {item.tool_id:<10} {state:<7} {path} — {version} "
             f"[{item.category}; {item.capability}]"
         )
-    lines.extend(("", "Python capabilities"))
+        hint = _external_install_hint(item)
+        if hint is not None:
+            lines.append(ui_message("doctor.hint.line", hint=hint))
+    lines.extend(("", ui_message("doctor.capabilities")))
     for item in report.python_capabilities:
         state = "available" if item.available else "missing"
         version = item.version or item.metadata_status
@@ -1120,16 +1154,14 @@ def render_plain(report: DoctorReport) -> str:
             f"  {item.display_name:<12} {state:<9} {version} — "
             f"{item.capability}{location_note}"
         )
-    lines.extend(("", f"Overall: {report.overall_status}"))
+    lines.extend(("", ui_message("doctor.overall", status=report.overall_status)))
     if report.core_usable:
         lines.append(
-            "[+] Yeğenim çekirdek CLI çalışır durumda; eksikler yalnızca "
-            "isteğe bağlı kabiliyetleri etkiler."
+            ui_message("doctor.healthy")
         )
     else:
         lines.append(
-            "[✗] Yeğenim çekirdek kurulum sağlıklı değil; Python ve paket "
-            "bilgilerini düzeltmeden taramaya güvenme."
+            ui_message("doctor.unhealthy")
         )
     return "\n".join(lines)
 

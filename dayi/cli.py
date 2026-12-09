@@ -27,19 +27,25 @@ GRACEFUL SHUTDOWN: KeyboardInterrupt → asyncio task cancelled → integration
 """
 import argparse
 import asyncio
+import errno
+import io
+import logging
 import os
+import stat
 import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import TextIO
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
-from dayi.messages import message
+from dayi.messages import MessageMode, message, use_message_mode
 from dayi.plugin_inspector import (
     inspect_plugins,
     render_json as render_plugins_json,
     render_plain as render_plugins_plain,
 )
-from dayi.persona import BANNER, setup_logger
+from dayi.persona import PlainTerminalUI, setup_logger
 from dayi.scanner import build_flag_pattern_config
 from dayi.runner import (
     DayiRunner,
@@ -47,7 +53,8 @@ from dayi.runner import (
     validate_workspace_parent,
 )
 from dayi.reporter import (
-    JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path, write_report,
+    JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path,
+    serialize_json_report, write_report,
 )
 from dayi.safe_output import UnsafeOutputPathError
 from dayi.integrations import build_integration
@@ -85,6 +92,33 @@ def _ocr_language(value: str) -> str:
         return validate_ocr_language(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _add_display_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--lang", choices=("tr", "en"), default=argparse.SUPPRESS, help=message("cli.help.lang"),
+    )
+    parser.add_argument(
+        "--neutral", action="store_true", default=argparse.SUPPRESS, help=message("cli.help.neutral"),
+    )
+
+
+def _select_message_mode(lang: str | None, neutral: bool) -> MessageMode:
+    if lang == "en":
+        return "en"
+    if neutral:
+        return "neutral"
+    if lang is None and os.environ.get("DAYI_LANG", "").strip().lower() == "en":
+        return "en"
+    return "tr"
+
+
+class _ReportOutputPath(argparse.Action):
+    """Keep the exact dash token distinct from ordinary file paths."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.output_dash = values == "-"
+        setattr(namespace, self.dest, Path(values))
 
 
 def _build_scan_parent_parser() -> argparse.ArgumentParser:
@@ -127,7 +161,7 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output", "-o",
         metavar=message("cli.metavar.output"),
-        type=Path,
+        action=_ReportOutputPath,
         default=Path("dayi_rapor"),
         help=message("cli.help.output"),
     )
@@ -177,6 +211,8 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=message("cli.help.verbose"),
     )
+    parser.add_argument("--quiet", action="store_true", help=message("cli.help.quiet"))
+    parser.add_argument("--flag-exit-code", action="store_true", help=message("cli.help.flag_exit_code"))
     parser.add_argument(
         "--ocr-lang",
         metavar="LANG",
@@ -277,6 +313,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
+    _add_display_options(parser)
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
     scan_parser = subparsers.add_parser(
         "scan",
@@ -287,6 +324,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         epilog=message("cli.help.scan_examples"),
     )
     scan_parser.set_defaults(command="scan")
+    _add_display_options(scan_parser)
     doctor_parser = subparsers.add_parser(
         "doctor",
         help=message("cli.help.doctor"),
@@ -306,6 +344,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=message("cli.help.doctor_ctfshit_path"),
     )
     doctor_parser.set_defaults(command="doctor")
+    _add_display_options(doctor_parser)
     plugins_parser = subparsers.add_parser(
         "plugins",
         help=message("cli.help.plugins"),
@@ -316,6 +355,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         metavar="ACTION",
         required=True,
     )
+    _add_display_options(plugins_parser)
     plugins_list_parser = plugin_actions.add_parser(
         "list",
         help=message("cli.help.plugins_list"),
@@ -327,6 +367,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=message("cli.help.plugins_json"),
     )
     plugins_list_parser.set_defaults(command="plugins", plugins_action="list")
+    _add_display_options(plugins_list_parser)
     return parser
 
 
@@ -335,9 +376,17 @@ def normalize_cli_argv(argv: list[str]) -> list[str]:
     tokens = list(argv)
     if not tokens:
         return ["scan"]
-    if tokens[0] in {"-h", "--help", "--version"}:
-        return tokens
-    if tokens[0] in {"scan", "doctor", "plugins"}:
+    # Leading display options can precede a command or belong to a legacy scan.
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "--neutral" or token.startswith("--lang="):
+            index += 1
+        elif token == "--lang" and index + 1 < len(tokens) and not tokens[index + 1].startswith("-"):
+            index += 2
+        else:
+            break
+    if index < len(tokens) and tokens[index] in {"-h", "--help", "--version", "scan", "doctor", "plugins"}:
         return tokens
     return ["scan", *tokens]
 
@@ -347,9 +396,28 @@ def parse_cli_args(
     parser: argparse.ArgumentParser | None = None,
 ) -> argparse.Namespace:
     """Parse explicit or legacy scan arguments into one shared namespace."""
-    active_parser = parser if parser is not None else build_arg_parser()
     raw_args = list(sys.argv[1:] if argv is None else argv)
-    return active_parser.parse_args(normalize_cli_argv(raw_args))
+    tokens = normalize_cli_argv(raw_args)
+    # Help can exit during parsing. Resolve the presentation before constructing
+    # the parser, and let the full parser validate options and report errors.
+    display_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    display_parser.add_argument("--lang")
+    display_parser.add_argument("--neutral", action="store_true")
+    try:
+        display, _ = display_parser.parse_known_args(tokens)
+    except argparse.ArgumentError:
+        mode = _select_message_mode(None, False)
+    else:
+        mode = _select_message_mode(display.lang, display.neutral)
+    with use_message_mode(mode):
+        active_parser = parser if parser is not None else build_arg_parser()
+        args = active_parser.parse_args(tokens)
+    args.message_mode = _select_message_mode(getattr(args, "lang", None), getattr(args, "neutral", False))
+    return args
+
+
+def _json_to_stdout(args: argparse.Namespace) -> bool:
+    return args.format == "json" and getattr(args, "output_dash", False)
 
 
 def _select_ctfshit_path(cli_path: Path | None) -> tuple[Path | None, str | None]:
@@ -464,6 +532,7 @@ async def _run_analysis(args: argparse.Namespace, logger) -> tuple[ScanReport | 
         ocr_language=args.ocr_lang,
         ocr_exhaustive=args.ocr_exhaustive,
         full_scan=args.full_scan,
+        ui=PlainTerminalUI(logger) if args.quiet or _json_to_stdout(args) else None,
     )
 
     logger.info(message("cli.scan.starting"))
@@ -490,7 +559,83 @@ def _describe_output_error(exc: OSError, path: object) -> str:
     return message("cli.output.error_details", reason=reason, filename=filename)
 
 
+def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
+    """Write a UTF-8 scan result regardless of the selected terminal encoding."""
+    try:
+        output = sys.stdout
+        if output is None:
+            raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+        buffer = getattr(output, "buffer", None)
+        if buffer is None:
+            print(text, file=output, flush=True)
+        else:
+            if isinstance(buffer, io.BufferedWriter):
+                # A broken pipe must not leave pending bytes for interpreter shutdown.
+                buffer.flush()
+                buffer = buffer.raw
+            remaining = memoryview((text + "\n").encode("utf-8"))
+            while remaining:
+                written = buffer.write(remaining)
+                if not written:
+                    raise OSError("stdout did not accept the scan output")
+                remaining = remaining[written:]
+            buffer.flush()
+    except (OSError, ValueError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else None
+        logger.error(message("cli.output.stdout_error", reason=reason or type(exc).__name__))
+        return False
+    return True
+
+
+def _finish_diagnostics(stream: TextIO | None, notice: str | None = None) -> None:
+    """Finish CLI diagnostics without changing the command's status on failure."""
+    if stream is None:
+        return
+    try:
+        if notice is not None:
+            stream.write(notice + "\n")
+        stream.flush()
+    except (OSError, ValueError):
+        # A second failed flush at interpreter shutdown would replace the exit status.
+        with suppress(OSError, ValueError):
+            stream.close()
+
+
+def _redirected_stdout_alias(
+    args: argparse.Namespace, json_stdout: bool, writeup_path: Path | None,
+) -> Path | None:
+    if sys.stdout is None:
+        return None
+    try:
+        stdout_info = os.fstat(sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
+    if not stat.S_ISREG(stdout_info.st_mode):
+        return None
+
+    outputs: list[Path] = []
+    if not json_stdout:
+        outputs.append(report_output_path(args.output, args.format))
+    if args.log_file:
+        outputs.append(Path(args.log_file))
+    if writeup_path is not None:
+        outputs.append(writeup_path)
+    for path in outputs:
+        try:
+            if os.path.samestat(stdout_info, path.stat()):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 async def async_main(args: argparse.Namespace) -> int:
+    """Run a scan in the presentation mode chosen by the parser."""
+    with use_message_mode(getattr(args, "message_mode", "tr")):
+        return await _run_scan_command(args)
+
+
+async def _run_scan_command(args: argparse.Namespace) -> int:
     """
     Async entry point: configures logger, dispatches analysis, writes report.
 
@@ -500,20 +645,32 @@ async def async_main(args: argparse.Namespace) -> int:
     Returns:
         Exit code.
     """
+    json_stdout = _json_to_stdout(args)
+    stream_mode = args.quiet or json_stdout
+    writeup_path: Path | None = args.writeup
+    if writeup_path is not None and writeup_path.suffix.lower() != ".md":
+        writeup_path = writeup_path.with_suffix(".md")
+    if stream_mode:
+        alias = _redirected_stdout_alias(args, json_stdout, writeup_path)
+        if alias is not None:
+            _finish_diagnostics(sys.stderr, message("cli.output.stdout_alias", path=alias))
+            return 1
     try:
         logger = setup_logger(
             name="dayi",
             log_file=args.log_file,
             verbose=args.verbose,
+            console_stream=sys.stderr if stream_mode else sys.stdout,
+            console_enabled=not stream_mode or sys.stderr is not None,
+            quiet=args.quiet,
         )
     except OSError as exc:
-        print(
-            message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
-            file=sys.stderr,
+        _finish_diagnostics(
+            sys.stderr, message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
         )
         return 1
 
-    logger.info(BANNER)
+    logger.info(message("persona.banner.start", version=__version__))
     logger.info(message("cli.scan.ready"))
 
     report, exit_code = await _run_analysis(args, logger)
@@ -521,7 +678,10 @@ async def async_main(args: argparse.Namespace) -> int:
     if report is not None:
         output_path: Path = args.output
         try:
-            if args.format == "html":
+            if json_stdout:
+                if not _write_scan_stdout(serialize_json_report(report), logger):
+                    exit_code = exit_code or 1
+            elif args.format == "html":
                 write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
             else:
                 write_report(report, output_path, fmt=args.format)
@@ -533,31 +693,36 @@ async def async_main(args: argparse.Namespace) -> int:
                 message("cli.output.report_error", details=_describe_output_error(exc, output_path))
             )
             return exit_code or 1
-        logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
+        if not json_stdout:
+            logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
+            if args.quiet and report.all_flags:
+                if not _write_scan_stdout("\n".join(report.all_flags), logger):
+                    exit_code = exit_code or 1
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
-        if args.writeup is not None:
-            writeup_path: Path = args.writeup
-            if writeup_path.suffix.lower() != ".md":
-                writeup_path = writeup_path.with_suffix(".md")
+        if writeup_path is not None:
             ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
-            if ctfshit_source == "cli":
-                logger.debug("[*] Açık ctfshit yolu seçildi.")
-            elif ctfshit_source == "environment":
-                logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
+            if not stream_mode:
+                if ctfshit_source == "cli":
+                    logger.debug("[*] Açık ctfshit yolu seçildi.")
+                elif ctfshit_source == "environment":
+                    logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
             logger.info(message("cli.output.writeup_started"))
             try:
-                export_markdown_writeup(
-                    report,
-                    writeup_path,
-                    ctfshit_path=ctfshit_path,
-                )
+                if stream_mode:
+                    if ctfshit_source is not None:
+                        logger.warning(message("cli.output.writeup_builtin_stream"))
+                    export_markdown_writeup(report, writeup_path, builtin_only=True)
+                else:
+                    export_markdown_writeup(report, writeup_path, ctfshit_path=ctfshit_path)
             except OSError as exc:
                 logger.error(
                     message("cli.output.writeup_error", details=_describe_output_error(exc, writeup_path))
                 )
                 return exit_code or 1
 
+    if exit_code == 0 and args.flag_exit_code and report is not None and not report.all_flags:
+        return 2
     return exit_code
 
 
@@ -568,13 +733,12 @@ def main() -> None:
     Normalizes the legacy flat syntax into the explicit scan command before
     parsing so both forms use the same analysis implementation.
     """
-    parser = build_arg_parser()
+    args = parse_cli_args()
+    with use_message_mode(args.message_mode):
+        sys.exit(_dispatch(args))
 
-    try:
-        args = parse_cli_args(parser=parser)
-    except SystemExit:
-        raise  # Let argparse handle --help and genuine errors normally
 
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "doctor":
         ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
         report = run_diagnostics(
@@ -583,7 +747,7 @@ def main() -> None:
         )
         rendered = render_json(report) if args.json_output else render_plain(report)
         print(rendered)
-        sys.exit(doctor_exit_code(report))
+        return doctor_exit_code(report)
 
     if args.command == "plugins":
         try:
@@ -593,22 +757,25 @@ def main() -> None:
                 message("cli.plugins.inspection_failed", error=exc),
                 file=sys.stderr,
             )
-            sys.exit(1)
+            return 1
         rendered = (
             render_plugins_json(report)
             if args.json_output
             else render_plugins_plain(report)
         )
         print(rendered)
-        sys.exit(0)
+        return 0
 
+    stream_mode = args.quiet or _json_to_stdout(args)
     try:
         exit_code = asyncio.run(async_main(args))
     except KeyboardInterrupt:
-        print(message("cli.scan.interrupted"))
-        exit_code = 130
+        _finish_diagnostics(sys.stderr if stream_mode else sys.stdout, message("cli.scan.interrupted"))
+        return 130
 
-    sys.exit(exit_code)
+    if stream_mode:
+        _finish_diagnostics(sys.stderr)
+    return exit_code
 
 
 if __name__ == "__main__":

@@ -5,7 +5,9 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
+from dayi.messages import use_message_mode
 from dayi.reporter import ToolResult
 from dayi.runner import DayiRunner, _extract_mini_wordlist
 from dayi.tools.zip_cracker import run_zip_cracker
@@ -142,6 +144,26 @@ class ZipCrackerTests(unittest.TestCase):
                 ["FLAG{zipcrypto_mini_wordlist_success}"],
             )
             self.assertIn("Cracked 20713", result.stdout)
+
+    def test_extracted_file_budget_warning_uses_scan_locale(self) -> None:
+        warnings = {
+            "tr": "Yeğenim çıkarılan dosya tarama sınırına ulaştı",
+            "neutral": "Çıkarılan dosya tarama sınırına ulaşıldı",
+            "en": "Extracted-file scan limit reached",
+        }
+        for mode, warning in warnings.items():
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmpdir:
+                workspace = Path(tmpdir)
+                with zipfile.ZipFile(workspace / "sample.zip", "w") as archive:
+                    archive.writestr("message.txt", "synthetic")
+                with (
+                    use_message_mode(mode),
+                    patch("dayi.scanner.MAX_SCAN_DIRECTORY_BYTES", 1),
+                    self.assertLogs("dayi", level="WARNING") as logs,
+                ):
+                    result = asyncio.run(run_zip_cracker(workspace, re.compile(r"FLAG\{.*?\}"), []))
+                self.assertTrue(any(warning in entry for entry in logs.output), logs.output)
+                self.assertEqual([limit.reason for limit in result.analysis_limits], ["directory_byte_budget"])
 
     def test_unencrypted_fallback_still_rejects_path_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

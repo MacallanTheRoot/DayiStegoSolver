@@ -30,6 +30,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import BinaryIO, Literal, Optional, Protocol
 
+from dayi.messages import message as ui_message
 from dayi._spawn import start_spawn_process
 from dayi.cancellation import WorkCancelled, check_cancelled
 from dayi.text_stego import (
@@ -503,9 +504,7 @@ class _FlagRegexEngine:
         if not self._budget_warned:
             self._budget_warned = True
             logger.warning(
-                "[scanner] Yeğenim flag desenine ayırdığım süre bütçesi "
-                "bitti; kalan girdileri bu desenle taramıyorum, rapora "
-                "eksik tarama olarak yazıyorum."
+                ui_message("scanner.budget")
             )
         return AnalysisLimit(
             "flag_regex", "flag_regex_budget_exhausted", action,
@@ -567,7 +566,7 @@ class _FlagRegexEngine:
                 self._spent += time.monotonic() - started
                 self._fail(
                     events,
-                    f"[scanner] Yeğenim flag deseni işçisi başlatılamadı: {exc!r}",
+                    ui_message("scanner.worker_start", exc=exc),
                 )
                 return []
             except BaseException:
@@ -595,8 +594,7 @@ class _FlagRegexEngine:
                 self._spent += time.monotonic() - started
             if status == "timeout":
                 logger.warning(
-                    "[scanner] Yeğenim flag deseni bu girdide süre sınırını "
-                    "aştı; eşleştiriciyi durdurdum, girdi eksik tarandı."
+                    ui_message("scanner.input_timeout")
                 )
                 record_analysis_limit(
                     events,
@@ -615,8 +613,7 @@ class _FlagRegexEngine:
             elif status == "error":
                 self._fail(
                     events,
-                    "[scanner] Yeğenim flag deseni işçisi beklenmedik şekilde "
-                    "durdu; bu taramada desenle eşleştirme kapalı.",
+                    ui_message("scanner.worker_failed"),
                     "partial" if hits else "skipped",  # matches so far are kept
                 )
             return hits
@@ -1218,8 +1215,7 @@ def _stream_builtin_flags(
         events.append(AnalysisLimit("scan_file", "stream_file_changed", "partial", 0, "none"))
     if events or truncated:
         logger.warning(
-            f"[scan_file] Yeğenim {filepath} dosyasını parça parça taradım ama "
-            "tamamını tarayamadım; rapora eksik tarama olarak yazıyorum."
+            ui_message("scanner.partial_file", filepath=filepath)
         )
     for event in events:
         record_analysis_limit(limits, event)
@@ -1374,8 +1370,7 @@ def scan_directory(
                 event = None
             if event is not None:
                 logger.warning(
-                    "[scanner] Yeğenim çıkarılan dosya tarama sınırına ulaştı; "
-                    "kalanları güvenlik için es geçiyorum."
+                    ui_message("scanner.extraction_limit")
                 )
                 record_analysis_limit(limits, event)
                 return results
@@ -1394,8 +1389,7 @@ def scan_directory(
                 results[str(filepath.relative_to(directory))] = found
             if over_budget and allowance < MAX_STREAM_FILE_BYTES:
                 logger.warning(
-                    "[scanner] Yeğenim çıkarılan dosya tarama sınırına ulaştı; "
-                    "kalanları güvenlik için es geçiyorum."
+                    ui_message("scanner.extraction_limit")
                 )
                 record_analysis_limit(limits, AnalysisLimit(
                     "scan_directory", "directory_byte_budget", "stopped",
@@ -1482,14 +1476,13 @@ def compile_pattern(flag_regex: str) -> Optional[re.Pattern]:
         or _has_nested_ambiguous_repeat(flag_regex)
     ):
         logger.error(
-            "[scanner] Yeğenim bu flag deseni güvenli regex sınırlarını aşıyor; "
-            "iç içe tekrar, geri referans ve lookaround kullanma."
+            ui_message("scanner.unsafe_regex")
         )
         return None
     try:
         return re.compile(flag_regex)
     except (re.error, OverflowError) as exc:
-        logger.error(f"[scanner] Flag regex deseni geçersiz yeğenim: {exc}")
+        logger.error(ui_message("scanner.invalid_regex", exc=exc))
         return None
 
 

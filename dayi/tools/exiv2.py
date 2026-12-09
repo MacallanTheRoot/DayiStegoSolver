@@ -17,7 +17,7 @@ from dayi.tools._base import (
     is_tool_available,
     make_skipped_result,
 )
-from dayi.persona import TOOL_INTROS, TOOL_SKIP_MESSAGES, TOOL_SUCCESS_MESSAGES
+from dayi.persona import tool_message
 from dayi.tools._plugin import PluginContext, PluginPhase, ToolPlugin
 
 logger = logging.getLogger("dayi")
@@ -53,10 +53,10 @@ async def run_exiv2(
         )
 
     if not is_tool_available(BINARY):
-        logger.warning(TOOL_SKIP_MESSAGES[TOOL_NAME])
+        logger.warning(tool_message("skip", TOOL_NAME))
         return make_skipped_result(TOOL_NAME, f"{BINARY} not found on PATH", cmd)
 
-    logger.info(TOOL_INTROS[TOOL_NAME])
+    logger.info(tool_message("intro", TOOL_NAME))
     stream_scanner = SubprocessFlagScanner(flag_pattern)
     limits: list[AnalysisLimit] = []
     rc, stdout, stderr, elapsed, timed_out = await async_run_command(
@@ -73,7 +73,7 @@ async def run_exiv2(
         flag for hits in stream_flags.values() for flag in hits
     ))
     if not timed_out:
-        logger.info(TOOL_SUCCESS_MESSAGES.get(TOOL_NAME, TOOL_SUCCESS_MESSAGES["default"]))
+        logger.info(tool_message("success", TOOL_NAME))
 
     return ToolResult(
         tool_name=TOOL_NAME,

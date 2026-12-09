@@ -20,6 +20,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from dayi.messages import message as ui_message
 from dayi.reporter import ToolResult
 from dayi.scanner import scan_text
 from dayi.tools.chi_square import ImageParseError, PixelData, parse_bmp, parse_png
@@ -379,14 +380,12 @@ async def _run_lsb_legacy(
         fmt_label = describe_file_type(file_type)
         reason = f"lsb_py requires PNG/BMP; detected: {file_type.name}"
         logger.info(
-            f"[-] Yeğenim bu dosya {fmt_label} formatında, "
-            f"LSB analizim sadece PNG ve BMP'ye bakıyor. Atlıyorum..."
+            ui_message("lsb.format", fmt_label=fmt_label)
         )
         return make_skipped_result(TOOL_NAME, reason, cmd_desc)
 
     logger.info(
-        f"[+] Stegsolve gibi ama bende Java yok yeğenim, "
-        f"kendi LSB analizimle {file_type.value} dosyasına bakıyorum..."
+        ui_message("lsb.start", format=file_type.value)
     )
 
     # ── Load and parse pixel bytes ──────────────────────────────────────────
@@ -405,8 +404,7 @@ async def _run_lsb_legacy(
     if not pixel_bytes:
         reason = "Pixel extraction failed (unsupported sub-format or corrupt file)"
         logger.warning(
-            "[lsb_py] Piksel verisi çıkarılamadı, dosya bozuk mu yoksa "
-            "desteklenmeyen alt format mı yeğenim?"
+            ui_message("lsb.pixels")
         )
         return make_skipped_result(TOOL_NAME, reason, cmd_desc)
 
@@ -436,12 +434,11 @@ async def _run_lsb_legacy(
                 all_flags.append(flag)
                 logger.log(
                     25,
-                    f"[lsb_py] 🎯 LSB ({label}) ile flag bulundu: {flag} — "
-                    f"İşte bu yeğenim!"
+                    ui_message("lsb.flag", label=label, flag=flag)
                 )
 
     if not meaningful_extractions:
-        logger.info("[lsb_py] Hiçbir LSB modunda anlamlı veri çıkmadı.")
+        logger.info(ui_message("lsb.no_data"))
         output_lines.append("No meaningful LSB content detected in any extraction mode.")
 
     stdout_content = "\n".join(output_lines)
@@ -468,8 +465,7 @@ async def run_lsb(
     file_type = get_file_type(target)
     if file_type not in _SUPPORTED_FORMATS:
         logger.info(
-            f"[-] Yeğenim bu dosya {describe_file_type(file_type)} formatında; "
-            "LSB turunu atıyorum."
+            ui_message("lsb.format_other", format_description=describe_file_type(file_type))
         )
         return make_skipped_result(
             TOOL_NAME,
@@ -478,8 +474,7 @@ async def run_lsb(
         )
 
     logger.info(
-        f"[+] Stegsolve gibi ama Java'sız yeğenim; {file_type.value} "
-        "piksellerini güvenli sınırlarla didikliyorum..."
+        ui_message("lsb.start_bounded", format=file_type.value)
     )
     started = time.monotonic()
     cancel_event = threading.Event()
@@ -517,7 +512,7 @@ async def run_lsb(
                     pass
                 raise
     except (ImageParseError, OSError, struct.error, zlib.error) as exc:
-        logger.warning(f"[-] Yeğenim LSB piksel sınırına takıldı: {exc}")
+        logger.warning(ui_message("lsb.limit", exc=exc))
         return make_skipped_result(
             TOOL_NAME, f"LSB pixel extraction failed: {exc}", command
         )
@@ -530,7 +525,7 @@ async def run_lsb(
             if flag not in flags:
                 flags.append(flag)
     if not output_lines:
-        logger.info("[lsb_py] Hiçbir LSB modunda anlamlı veri çıkmadı yeğenim.")
+        logger.info(ui_message("lsb.no_data_bounded"))
         output_lines.append("No meaningful LSB content detected in any extraction mode.")
     return ToolResult(
         tool_name=TOOL_NAME,

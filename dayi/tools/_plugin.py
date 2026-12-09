@@ -11,6 +11,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Awaitable, Callable, Iterable, Mapping
 
+from dayi.messages import message as ui_message
 from dayi.provenance import ArtifactRecorder
 from dayi.reporter import ToolResult
 
@@ -254,8 +255,7 @@ def _validate_plugin(plugin: ToolPlugin) -> None:
 
 def _warn_broken_plugin(module_name: str, detail: str) -> None:
     logger.warning(
-        f"[!] Yeğenim, tools klasörüne attığın şu '{module_name}' "
-        f"eklentisi bozuk çıktı, onu es geçiyorum. ({detail})"
+        ui_message("registry.invalid_plugin", module_name=module_name, detail=detail)
     )
 
 

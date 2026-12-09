@@ -1,4 +1,4 @@
-"""Byte snapshots of the default Turkish terminal contract."""
+"""Byte snapshots of the three CLI presentation modes."""
 
 import logging
 import sys
@@ -16,10 +16,15 @@ from dayi.tools._plugin import PluginContext, PluginPhase, PluginRegistry, ToolP
 _SNAPSHOTS = Path(__file__).with_name("snapshots")
 
 
+@pytest.mark.parametrize(("mode", "options"), [
+    ("tr", ()), ("neutral", ("--neutral",)), ("en", ("--lang", "en")),
+])
 @pytest.mark.parametrize("scenario", ["found", "empty", "missing"])
-def test_turkish_scan_stdout_snapshot(
-    scenario: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+def test_scan_stdout_snapshot(
+    mode: str, options: tuple[str, ...], scenario: str, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.delenv("DAYI_LANG", raising=False)
     target = tmp_path / "sample.txt"
     if scenario != "missing":
         target.write_text("synthetic", encoding="utf-8")
@@ -32,7 +37,7 @@ def test_turkish_scan_stdout_snapshot(
     monkeypatch.setattr(cli, "DayiRunner", partial(DayiRunner, registry=registry))
     monkeypatch.setattr(cli, "build_integration", lambda **_kwargs: None)
     monkeypatch.setattr(sys, "argv", [
-        "dayi", "scan", str(target), "--output", str(tmp_path / "report"),
+        "dayi", "scan", str(target), "--output", str(tmp_path / "report"), *options,
     ])
 
     logger = logging.getLogger("dayi")
@@ -55,4 +60,4 @@ def test_turkish_scan_stdout_snapshot(
     assert exc.value.code == (1 if scenario == "missing" else 0)
     assert output.err == ""
     actual = output.out.replace(str(tmp_path.resolve()), "<sample-dir>")
-    assert actual.encode("utf-8") == (_SNAPSHOTS / f"scan-tr-{scenario}.txt").read_bytes()
+    assert actual.encode("utf-8") == (_SNAPSHOTS / f"scan-{mode}-{scenario}.txt").read_bytes()

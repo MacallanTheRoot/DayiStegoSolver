@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.messages import message as ui_message
 from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
@@ -400,14 +401,13 @@ async def run_ole_scanner(
     try:
         _validate_office_size(target)
     except OLESafetyError as exc:
-        logger.warning(f"[-] Yeğenim Office güvenlik sınırına takıldı: {exc}")
+        logger.warning(ui_message("ole.limit", exc=exc))
         return make_skipped_result(TOOL_NAME, str(exc), command)
 
     dependencies = _load_ole_dependencies()
     if dependencies is None:
         logger.info(
-            "[-] Yeğenim makro büyüteci çantada yok; oletools kurulursa "
-            "Office sandığını da eşelerim."
+            ui_message("ole.missing")
         )
         return make_skipped_result(
             TOOL_NAME,
@@ -416,8 +416,7 @@ async def run_ole_scanner(
         )
 
     logger.info(
-        "[+] Yeğenim, bu eski püskü Office dosyasının içinde makro "
-        "virüsü mü var, bir bakalım..."
+        ui_message("ole.start")
     )
     started = time.monotonic()
     try:
@@ -446,20 +445,19 @@ async def run_ole_scanner(
         )
     except UnsupportedOfficeFile as exc:
         logger.info(
-            f"[-] Yeğenim bu kap olevba'nın tanıdığı Office türü değil: {exc}"
+            ui_message("ole.format", exc=exc)
         )
         return make_skipped_result(TOOL_NAME, str(exc), command)
     except Exception as exc:
         reason = f"OLE/VBA parsing failed: {type(exc).__name__}: {exc}"
         logger.warning(
-            f"[-] Yeğenim Office sandığının kilidi dağıldı, okuyamadım: {exc}"
+            ui_message("ole.failed", exc=exc)
         )
         return make_skipped_result(TOOL_NAME, reason, command)
 
     if not extraction.macros_detected:
         logger.info(
-            "[-] Yeğenim Office dosyasını didikledim; saklı VBA makrosu "
-            "çıkmadı."
+            ui_message("ole.empty")
         )
         return ToolResult(
             tool_name=TOOL_NAME,
@@ -472,8 +470,7 @@ async def run_ole_scanner(
         )
 
     _emit_artifact(
-        "[!] Yeğenim, Office sandığında VBA makro izi buldum; "
-        f"{extraction.macro_count} kaynak modülü çıkardım!",
+        ui_message("ole.macros", macro_count=extraction.macro_count),
         artifact_callback,
     )
 
@@ -484,13 +481,12 @@ async def run_ole_scanner(
     )
     for finding in artifacts:
         decoded = (
-            f" | çözülen: {finding.decoded_preview}"
+            ui_message("artifact.decoded", preview=finding.decoded_preview)
             if finding.decoded_preview is not None
             else ""
         )
         _emit_artifact(
-            "[!] Yeğenim, makronun satır arasında bir "
-            f"{finding.artifact_type} buldum: {finding.preview}{decoded}",
+            ui_message("ole.artifact", artifact_type=finding.artifact_type, preview=finding.preview, decoded=decoded),
             artifact_callback,
         )
 

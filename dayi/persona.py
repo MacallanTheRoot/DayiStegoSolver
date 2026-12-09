@@ -9,10 +9,10 @@ import logging
 import sys
 import threading
 from dataclasses import dataclass
-from typing import Any, Optional, TextIO
+from typing import Any, Literal, Optional, TextIO
 
 from dayi import __version__
-from dayi.messages import message as terminal_message
+from dayi.messages import message as terminal_message, message_mode
 from dayi.safe_output import open_append_text
 
 
@@ -82,6 +82,17 @@ NO_FLAG_BANNER = terminal_message("persona.banner.no_flags")
 BANNER = terminal_message("persona.banner.start", version=__version__)
 
 
+def tool_message(kind: Literal["intro", "skip", "success"], tool: str) -> str:
+    """Render the tool announcement while retaining the original public mappings."""
+    if kind == "intro":
+        return terminal_message("tools.intro", tool=tool) if message_mode() != "tr" else TOOL_INTROS[tool]
+    if kind == "skip":
+        return terminal_message("tools.skip", tool=tool) if message_mode() != "tr" else TOOL_SKIP_MESSAGES[tool]
+    if message_mode() != "tr":
+        return terminal_message("tools.success.default")
+    return TOOL_SUCCESS_MESSAGES.get(tool, TOOL_SUCCESS_MESSAGES["default"])
+
+
 # ---------------------------------------------------------------------------
 # Logger
 # ---------------------------------------------------------------------------
@@ -130,6 +141,10 @@ def setup_logger(
     name: str = "dayi",
     log_file: Optional[str] = None,
     verbose: bool = False,
+    *,
+    console_stream: TextIO | None = None,
+    console_enabled: bool = True,
+    quiet: bool = False,
 ) -> logging.Logger:
     """
     Build the application logger.
@@ -146,10 +161,14 @@ def setup_logger(
             logger.removeHandler(handler)
             handler.close()
 
-    console = logging.StreamHandler(sys.stdout)
+    console: logging.Handler
+    if console_enabled:
+        console = logging.StreamHandler(console_stream if console_stream is not None else sys.stdout)
+        console.setLevel(logging.WARNING if quiet else logging.DEBUG if verbose else logging.INFO)
+        console.setFormatter(DayiFormatter("%(message)s"))
+    else:
+        console = logging.NullHandler()
     console._dayi_owned = True  # type: ignore[attr-defined]
-    console.setLevel(logging.DEBUG if verbose else logging.INFO)
-    console.setFormatter(DayiFormatter("%(message)s"))
     logger.addHandler(console)
 
     if log_file:
@@ -240,7 +259,7 @@ class PlainTerminalUI(TerminalUI):
 
     def show_flag(self, flag: str, source: str | None = None) -> None:
         if not self._flag_banner_shown:
-            log_found(self.logger, FLAG_FOUND_BANNER)
+            log_found(self.logger, terminal_message("persona.banner.flag_found"))
             self._flag_banner_shown = True
         suffix = f" ← {source}" if source else ""
         log_found(self.logger, terminal_message("persona.plain.flag", flag=flag, suffix=suffix))
@@ -253,7 +272,7 @@ class PlainTerminalUI(TerminalUI):
         self.logger.warning(message)
 
     def show_no_flags(self) -> None:
-        self.logger.warning(NO_FLAG_BANNER)
+        self.logger.warning(terminal_message("persona.banner.no_flags"))
 
 
 @dataclass(frozen=True)

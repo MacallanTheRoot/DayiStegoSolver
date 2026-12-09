@@ -15,6 +15,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.messages import message as ui_message
 from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.cancellation import WorkCancelled, check_cancelled, run_cancellable_thread
 from dayi.forensics import FileIdentity, file_identity
@@ -439,14 +440,13 @@ async def run_pcap_scanner(
     try:
         _validate_pcap_size(target)
     except PCAPSafetyError as exc:
-        logger.warning(f"[-] Yeğenim PCAP güvenlik sınırına takıldı: {exc}")
+        logger.warning(ui_message("pcap.limit", exc=exc))
         return make_skipped_result(TOOL_NAME, str(exc), command)
 
     dependencies = _load_pcap_dependencies()
     if dependencies is None:
         logger.info(
-            "[-] Yeğenim ağ stetoskopu çantada yok; Scapy kurulursa "
-            "paketlerin fısıltısını da dinlerim."
+            ui_message("pcap.missing")
         )
         return make_skipped_result(
             TOOL_NAME,
@@ -455,8 +455,7 @@ async def run_pcap_scanner(
         )
 
     logger.info(
-        "[+] Yeğenim, ağda kim kiminle fısıldaşmış bir bakalım, "
-        "pcap dosyasını dinlemeye aldım..."
+        ui_message("pcap.start")
     )
     started = time.monotonic()
     parent = provenance.parent(target) if provenance is not None else None
@@ -495,7 +494,7 @@ async def run_pcap_scanner(
             provenance.mark_incomplete()
         reason = f"PCAP parsing failed: {type(exc).__name__}: {exc}"
         logger.warning(
-            f"[-] Yeğenim ağ kaydı cızırtıya boğuldu, okuyamadım: {exc}"
+            ui_message("pcap.failed", exc=exc)
         )
         return make_skipped_result(TOOL_NAME, reason, command)
 
@@ -515,9 +514,7 @@ async def run_pcap_scanner(
         )
     if extraction.carved_files_count:
         _emit_artifact(
-            "[!] Yeğenim, ağ paketlerinin içinden "
-            f"{extraction.carved_files_count} dosya çıkardım; "
-            "zulanın devamı burada olabilir!",
+            ui_message("pcap.carved", file_count=extraction.carved_files_count),
             artifact_callback,
         )
 
@@ -534,13 +531,12 @@ async def run_pcap_scanner(
         )
     for finding in artifacts:
         decoded = (
-            f" | çözülen: {finding.decoded_preview}"
+            ui_message("artifact.decoded", preview=finding.decoded_preview)
             if finding.decoded_preview is not None
             else ""
         )
         _emit_artifact(
-            "[!] Yeğenim, ağ trafiğinde bir "
-            f"{finding.artifact_type} yakaladım: {finding.preview}{decoded}",
+            ui_message("pcap.artifact", artifact_type=finding.artifact_type, preview=finding.preview, decoded=decoded),
             artifact_callback,
         )
 

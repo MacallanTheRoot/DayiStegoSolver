@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from dayi import cli
+from dayi.messages import use_message_mode
 from dayi.doctor import (
     DOCTOR_SCHEMA_VERSION,
     EXTERNAL_TOOL_DEFINITIONS,
@@ -385,6 +386,60 @@ class StatusAndRenderingTests(unittest.TestCase):
         self.assertTrue(payload["core_usable"])
         self.assertIsNone(payload["external_tools"][0]["path"])
         self.assertNotIn("\x1b", encoded)
+
+    def test_each_missing_external_tool_has_one_matching_install_hint(self) -> None:
+        expected = {
+            "exiftool": "libimage-exiftool-perl",
+            "exiv2": "exiv2",
+            "strings": "binutils",
+            "binwalk": "binwalk",
+            "zsteg": "https://rubygems.org/gems/zsteg",
+            "steghide": "steghide",
+            "outguess": "https://packages.debian.org/trixie/outguess",
+            "stegseek": "stegseek",
+            "tesseract": "tesseract-ocr",
+            "zbarimg": "zbar-tools",
+        }
+        tools = [diagnose_external_tool(definition, which=lambda _: None)
+                 for definition in EXTERNAL_TOOL_DEFINITIONS]
+        self.assertEqual({tool.tool_id for tool in tools}, expected.keys())
+        report = build_doctor_report(_core(), tools, [])
+        plain = render_plain(report).splitlines()
+        rows = json.loads(render_json(report))["external_tools"]
+        self.assertEqual(sum("Kurulum önerisi:" in line for line in plain), len(expected))
+        for row in rows:
+            tool = row["tool_id"]
+            with self.subTest(tool=tool):
+                index = next(i for i, line in enumerate(plain) if line.startswith(f"  {tool} "))
+                self.assertIn(expected[tool], plain[index + 1])
+                self.assertIn(expected[tool], row["hint"])
+        outguess = next(row for row in rows if row["tool_id"] == "outguess")
+        self.assertNotIn("apt install", outguess["hint"])
+
+    def test_found_tool_does_not_suggest_installing_after_probe_failure(self) -> None:
+        definition = EXTERNAL_TOOL_DEFINITIONS[0]
+        for status in ("ok", "timeout", "failed", "unavailable"):
+            with self.subTest(status=status):
+                tool = ExternalToolDiagnostic(
+                    definition.tool_id, definition.command, True, "/bin/exiftool", None,
+                    status, definition.category, definition.capability,
+                )
+                report = build_doctor_report(_core(), [tool], [])
+                self.assertNotIn("Kurulum önerisi:", render_plain(report))
+                self.assertIsNone(report.to_dict()["external_tools"][0]["hint"])
+
+    def test_plain_hints_are_localized_and_json_hint_is_stable(self) -> None:
+        tool = diagnose_external_tool(EXTERNAL_TOOL_DEFINITIONS[0], which=lambda _: None)
+        report = build_doctor_report(_core(), [tool], [])
+        default_json = render_json(report)
+        for mode, prefix in (("tr", "Kurulum önerisi:"), ("neutral", "Kurulum önerisi:"), ("en", "Install hint:")):
+            with self.subTest(mode=mode), use_message_mode(mode):
+                with patch("dayi.doctor.subprocess.Popen") as popen:
+                    plain = render_plain(report)
+                    self.assertIn(prefix, plain)
+                    self.assertIn("libimage-exiftool-perl", plain)
+                    self.assertEqual(render_json(report), default_json)
+                    popen.assert_not_called()
 
 
 class DoctorSideEffectTests(unittest.TestCase):

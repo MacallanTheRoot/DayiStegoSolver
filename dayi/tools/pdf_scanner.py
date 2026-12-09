@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
+from dayi.messages import message as ui_message
 from dayi.filetype import FILETYPE_HEADER_BYTES, FileFormat, detect_format
 from dayi.persona import log_artifact
 from dayi.reporter import ToolResult
@@ -297,14 +298,13 @@ async def run_pdf_scanner(
     try:
         _validate_pdf_size(target)
     except PDFSafetyError as exc:
-        logger.warning(f"[-] Yeğenim PDF güvenlik sınırına takıldı: {exc}")
+        logger.warning(ui_message("pdf.limit", exc=exc))
         return make_skipped_result(TOOL_NAME, str(exc), command)
 
     dependencies = _load_pdf_dependencies()
     if dependencies is None:
         logger.info(
-            "[-] Yeğenim PDF büyüteci çantada yok; pypdf kurulursa "
-            "sayfaların arasına da bakarım."
+            ui_message("pdf.missing")
         )
         return make_skipped_result(
             TOOL_NAME,
@@ -313,8 +313,7 @@ async def run_pdf_scanner(
         )
 
     logger.info(
-        "[+] Yeğenim, PDF'in sayfalarını tek tek çeviriyorum, "
-        "satır aralarına bakıyorum..."
+        ui_message("pdf.start")
     )
     started = time.monotonic()
     try:
@@ -343,24 +342,21 @@ async def run_pdf_scanner(
         )
     except EncryptedPDFError as exc:
         message = (
-            "[!] Yeğenim, PDF kilitli çıktı; boş anahtar da uymadı, "
-            "bu turu es geçiyorum."
+            ui_message("pdf.locked_hint")
         )
         _emit_artifact(message, artifact_callback)
         logger.warning(
-            "[pdf_scanner] Boş anahtar PDF kilidine uymadı yeğenim. "
-            f"({exc})"
+            ui_message("pdf.password", exc=exc)
         )
         return make_skipped_result(TOOL_NAME, str(exc), command)
     except Exception as exc:
         reason = f"PDF parsing failed: {type(exc).__name__}: {exc}"
-        logger.warning(f"[-] Yeğenim PDF'in cildi dağıldı, okuyamadım: {exc}")
+        logger.warning(ui_message("pdf.failed", exc=exc))
         return make_skipped_result(TOOL_NAME, reason, command)
 
     if extraction.encrypted:
         _emit_artifact(
-            "[!] Yeğenim, PDF kilitliymiş ama boş anahtar kapıyı açtı; "
-            "sayfaları taramaya devam ettim.",
+            ui_message("pdf.unlocked_hint"),
             artifact_callback,
         )
 
@@ -371,13 +367,12 @@ async def run_pdf_scanner(
     )
     for finding in artifacts:
         decoded = (
-            f" | çözülen: {finding.decoded_preview}"
+            ui_message("artifact.decoded", preview=finding.decoded_preview)
             if finding.decoded_preview is not None
             else ""
         )
         _emit_artifact(
-            "[!] Yeğenim, PDF'in satır arasında bir "
-            f"{finding.artifact_type} buldum: {finding.preview}{decoded}",
+            ui_message("pdf.artifact", artifact_type=finding.artifact_type, preview=finding.preview, decoded=decoded),
             artifact_callback,
         )
 

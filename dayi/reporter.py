@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from dayi import __version__
+from dayi.messages import message as ui_message
 from dayi.ctfshit_resolver import resolve_writeup_exporter
 from dayi.document.model import DocumentFinding
 from dayi.extraction import ExtractionConfidence
@@ -658,7 +659,7 @@ def _fallback_markdown(report: ScanReport, output_path: Path) -> None:
     ]
 
     write_output_text(output_path, "\n".join(lines), create_parents=True)
-    logger.info(f"[reporter] Yedek Markdown write-up yazıldı → {output_path}")
+    logger.info(ui_message("reporter.markdown", output_path=output_path))
 
 
 def export_markdown_writeup(
@@ -666,6 +667,7 @@ def export_markdown_writeup(
     output_md_path: Path,
     *,
     ctfshit_path: Path | str | None = None,
+    builtin_only: bool = False,
 ) -> None:
     """
     Convert a ScanReport into a professional Markdown writeup document.
@@ -685,13 +687,17 @@ def export_markdown_writeup(
         output_md_path: Destination path for the Markdown file (e.g. writeup.md).
                         Parent directories are created automatically.
         ctfshit_path:  Optional authoritative ctfshitcli checkout path.
+        builtin_only: Use the built-in renderer without resolving external code.
     """
+    if builtin_only:
+        _fallback_markdown(report, output_md_path)
+        return
+
     try:
         resolution = resolve_writeup_exporter(explicit_path=ctfshit_path)
     except Exception as exc:
         logger.warning(
-            "[reporter] ctfshit exporter çözümlenemedi (%s); "
-            "yerleşik Markdown çıktısı kullanılıyor.",
+            ui_message("reporter.export_resolution_failed"),
             type(exc).__name__,
         )
         _fallback_markdown(report, output_md_path)
@@ -705,8 +711,7 @@ def export_markdown_writeup(
             else logger.info
         )
         log_unavailable(
-            "[reporter] Zengin ctfshit exporter kullanılamıyor; "
-            "yerleşik Markdown çıktısı kullanılıyor."
+            ui_message("reporter.export_unavailable")
         )
         logger.debug(
             "[reporter] ctfshit resolver sonucu: %s (%s)",
@@ -772,8 +777,7 @@ def export_markdown_writeup(
             )
         except Exception as exc:
             logger.warning(
-                "[reporter] ctfshit exporter başarısız (%s); "
-                "yerleşik Markdown çıktısı kullanılıyor.",
+                ui_message("reporter.export_failed"),
                 type(exc).__name__,
             )
             _fallback_markdown(report, output_md_path)
@@ -783,8 +787,7 @@ def export_markdown_writeup(
             # export_writeups returned success=False (no solved challenges?)
             # This can happen if solved=False in the meta; fall back gracefully.
             logger.warning(
-                "[reporter] writeup_exporter 'çözülmüş challenge bulunamadı' dedi. "
-                "Yedek Markdown'a geçiyorum yeğenim..."
+                ui_message("reporter.export_unsolved")
             )
             _fallback_markdown(report, output_md_path)
             return
@@ -793,8 +796,7 @@ def export_markdown_writeup(
             exported = open_regular_file(private_output)
         except OSError as exc:
             logger.warning(
-                "[reporter] ctfshit exporter çıktısı okunamadı (%s); "
-                "yerleşik Markdown çıktısı kullanılıyor.",
+                ui_message("reporter.export_unreadable"),
                 type(exc).__name__,
             )
             _fallback_markdown(report, output_md_path)
@@ -806,8 +808,7 @@ def export_markdown_writeup(
                 create_parents=True,
             )
         logger.info(
-            f"[reporter] 📝 Makaleni de yazdım yeğenim, at bloguna, havan olsun! "
-            f"→ {output_md_path}"
+            ui_message("reporter.export_written", output_md_path=output_md_path)
         )
         # TemporaryDirectory __exit__ cleans up both private directories here
 
@@ -955,7 +956,7 @@ def write_txt_report(report: ScanReport, output_path: Path) -> None:
         lines.append("")
 
     write_output_text(output_path, "\n".join(lines))
-    logger.info(f"[reporter] TXT rapor yazıldı → {output_path}")
+    logger.info(ui_message("reporter.txt", output_path=output_path))
 
 
 # ---------------------------------------------------------------------------
@@ -1087,15 +1088,19 @@ def _report_payload(report: ScanReport) -> dict[str, Any]:
     return payload
 
 
-def write_json_report(report: ScanReport, output_path: Path) -> None:
-    """Serialize a ScanReport to a structured JSON file."""
+def serialize_json_report(report: ScanReport) -> str:
+    """Serialize one complete report before a caller writes any of it."""
     payload = _report_payload(report)
     try:
-        serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+        return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
     except ValueError as exc:
         raise JsonReportSerializationError(str(exc)) from exc
-    write_output_text(output_path, serialized)
-    logger.info(f"[reporter] JSON rapor yazıldı → {output_path}")
+
+
+def write_json_report(report: ScanReport, output_path: Path) -> None:
+    """Serialize a ScanReport to a structured JSON file."""
+    write_output_text(output_path, serialize_json_report(report))
+    logger.info(ui_message("reporter.json", output_path=output_path))
 
 
 # ---------------------------------------------------------------------------

@@ -136,6 +136,52 @@ dayi plugins list
 
 ---
 
+### Terminal language
+
+```bash
+dayi scan challenge.png                 # Turkish, with the Dayı persona
+dayi scan challenge.png --neutral       # Neutral Turkish
+dayi scan challenge.png --lang en       # Neutral English
+DAYI_LANG=en dayi scan challenge.png    # English via the environment
+```
+
+Without a language setting, terminal messages and help keep their Turkish
+default. The display options also work with `doctor`, `plugins list`, and
+`--help`. Explicit options take precedence over `DAYI_LANG`.
+`--lang tr` selects the Turkish persona unless combined with `--neutral`.
+With both `--lang en` and `--neutral`, output is English. `--neutral` on its own
+selects neutral Turkish even when `DAYI_LANG=en`.
+
+`DAYI_LANG` accepts `tr` and `en` without regard to surrounding whitespace or
+case. Empty and unsupported environment values fall back to the Turkish
+default. Unsupported explicit `--lang` values are command-line errors (exit 2).
+Language settings apply to terminal presentation. Report contents, confidence
+values, exit codes, raw diagnostic details, and developer debug messages keep
+their existing contracts.
+
+Use `--quiet` to print only the reported flags to stdout while the report is
+still written to its file. Warnings and errors go to stderr. To stream one
+JSON report and keep scan messages on stderr, use:
+
+```bash
+dayi scan challenge.png --format json --output - > report.json
+```
+
+With `--quiet` and JSON stdout together, stdout carries the JSON report and
+stderr carries warnings and errors. Both stream modes write UTF-8. Only the
+literal `-` selects JSON stdout. A path such as `./-` still writes a file.
+With `--writeup`, both stream modes use the built-in Markdown renderer so
+optional exporters cannot mix their messages with the results. For the
+optional ctfshitcli exporter, use a named report without `--quiet`.
+When redirecting stdout to a file, use a separate file for each Dayi-managed
+report, log or writeup. Dayi rejects a managed destination that already
+references the redirected stdout file.
+
+Use `--flag-exit-code` to distinguish a successful scan that found a flag
+(exit 0) from a successful scan that found none (exit 2). Scan or output
+failures still exit 1 and cancellation exits 130. Without this option, either
+successful scan exits 0. This also works with quiet mode and JSON stdout.
+
 ## What it analyzes
 
 | Area | Coverage |
@@ -1005,6 +1051,54 @@ dayi plugins list
 ```
 
 ---
+
+### Terminal dili
+
+```bash
+dayi scan challenge.png                 # Dayı üslubuyla Türkçe
+dayi scan challenge.png --neutral       # Sade Türkçe
+dayi scan challenge.png --lang en       # Sade İngilizce
+DAYI_LANG=en dayi scan challenge.png    # Ortam değişkeniyle İngilizce
+```
+
+Dil ayarı verilmediğinde terminal mesajları ve yardım metni Türkçe kalır.
+Bu seçenekler `doctor`, `plugins list` ve `--help` ile de kullanılabilir.
+Komut satırı seçenekleri `DAYI_LANG` değerinden önceliklidir. `--lang tr`,
+`--neutral` ile birlikte verilirse sade Türkçe, tek başına verilirse Dayı
+üslubuyla Türkçe çıktı üretir. `--lang en --neutral` İngilizce çıktı üretir.
+Tek başına `--neutral`, `DAYI_LANG=en` olsa da sade Türkçe seçer.
+
+`DAYI_LANG`, `tr` ve `en` değerlerinde büyük/küçük harfi ve baştaki ya da
+sondaki boşlukları dikkate almaz. Boş veya desteklenmeyen değerlerde
+varsayılan Türkçe kullanılır. `--lang` için desteklenmeyen bir değer verilirse
+komut 2 koduyla çıkar. Dil ayarı terminal sunumunu etkiler. Rapor içerikleri,
+güven değerleri, çıkış kodları, ham tanı ayrıntıları ve hata ayıklama
+mesajları mevcut sözleşmelerini korur.
+
+`--quiet`, raporu dosyaya yazarken standart çıktıya yalnız bulunan flag'leri
+yazar. Uyarılar ve hatalar stderr'e gider. JSON raporunu standart çıktıya,
+tarama mesajlarını stderr'e yazmak için:
+
+```bash
+dayi scan challenge.png --format json --output - > rapor.json
+```
+
+`--quiet` ve JSON standart çıktısı birlikte kullanılırsa standart çıktıda
+JSON raporu, stderr'de uyarılar ve hatalar yer alır. Her iki mod da standart
+çıktıyı UTF-8 olarak yazar. JSON standart çıktısını yalnızca tam olarak `-`
+değeri seçer. `./-` gibi bir yol dosyaya yazılır.
+`--writeup` her iki modda da yerleşik Markdown yazıcısını kullanır. Böylece
+isteğe bağlı dışa aktarıcıların mesajları sonuçlara karışmaz. İsteğe bağlı
+ctfshitcli dışa aktarıcısını kullanmak için raporu adlandırın ve `--quiet`
+seçeneğini kullanmayın.
+Standart çıktıyı bir dosyaya yönlendirirken Dayi'nin raporu, günlüğü ve
+yazımı için ayrı dosyalar kullanın. Dayi, standart çıktının yönlendirildiği
+dosyayı gösteren çıktı yollarını reddeder.
+
+`--flag-exit-code` ile başarılı tarama flag bulunduğunda 0, bulunmadığında 2
+koduyla çıkar. Tarama veya çıktı hatasında çıkış kodu 1, iptalde 130'dur.
+Seçenek verilmediğinde başarılı taramalar 0 koduyla çıkar. Bu seçenek sade
+çıktı ve JSON standart çıktısıyla birlikte kullanılabilir.
 
 ## Neleri analiz eder?
 
