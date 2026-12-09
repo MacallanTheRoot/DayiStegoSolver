@@ -31,21 +31,31 @@ __all__ = ["REDACTED", "redact_report"]
 
 REDACTED = "[REDACTED]"
 
-# A URL may contain apostrophes (RFC 3986). When it is quoted with one,
-# ``_url_spans`` ends it at the last apostrophe, the closing quote.
-_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s<>\"]*", re.IGNORECASE)
+# A URL starts at a scheme and runs to whitespace, "<", ">" or '"'; it may
+# contain apostrophes (RFC 3986). It ends earlier before ",", ";" or "'"
+# directly followed by another scheme, so adjacent URLs stay separate.
+# ``_url_bounds`` combines these patterns in one linear pass.
+_SCHEME = re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://", re.IGNORECASE)
+_URL_RUN = re.compile(r"[^\s<>\"]*")
+_NEXT_URL = re.compile(r"[,;'](?=[a-z][a-z0-9+.-]{0,31}://)", re.IGNORECASE)
+# The closing quote of a URL quoted with an apostrophe: one followed by a
+# separator, another apostrophe or the end of the match.
+_CLOSING_QUOTE = re.compile(r"'(?=[,;)\]}']|$)")
 # A valid authority without user info: host or bracketed IP, optional port.
 _HOST_PORT = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[^:\[\]]*)(?::\d*)?")
 # Characters that can continue cut user info after the URL pattern stops.
 _USERINFO_TAIL = re.compile(r"[^\s<>\"/?#@]*")
 # Appended by ``async_run_command`` when it cuts a stream at its byte limit.
 _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at \d+ bytes\] \.\.\.")
-# Same key names as the scanner's credential artifacts, without its length cap.
-_CREDENTIAL = re.compile(
-    r"(\b(?:password|passwd|pwd|secret|api[_-]?key|key)\s*[:=]\s*)"
-    r"(\"(?:\\.|[^\"\\\r\n])*\"?|'(?:\\.|[^'\\\r\n])*'?|[^\s,;]+)",
-    re.IGNORECASE,
+# Same key names as the scanner's credential artifacts, without its length
+# cap. The value is read by ``_credential_spans``: a bare value up to
+# whitespace, "," or ";", or a quoted value up to its closing quote on the
+# same line, where a backslash-escaped quote is part of the value.
+_CREDENTIAL_KEY = re.compile(
+    r"\b(?:password|passwd|pwd|secret|api[_-]?key|key)\s*[:=]\s*", re.IGNORECASE,
 )
+_BARE_VALUE = re.compile(r"[^\s,;]*")
+_QUOTED_RUN = {'"': re.compile(r'[^"\\\r\n]*'), "'": re.compile(r"[^'\\\r\n]*")}
 
 # Fields that hold flags, kept as they are.
 _FLAG_FIELDS = frozenset({
@@ -118,7 +128,7 @@ class _Redactor:
         spans = heapq.merge(
             *(_occurrences(text, secret) for secret in self.secrets),
             _url_spans(text),
-            ((match.start(2), match.end(2)) for match in _CREDENTIAL.finditer(text)),
+            _credential_spans(text),
         )
         return _replace_spans(text, spans)
 
@@ -174,8 +184,37 @@ class _Redactor:
 
 def _mask_credential(text: str) -> str:
     """Keep the key name of a credential artifact and mask its value."""
-    match = _CREDENTIAL.match(text)
-    return match.group(1) + REDACTED if match else REDACTED
+    match = _CREDENTIAL_KEY.match(text)
+    return match.group(0) + REDACTED if match else REDACTED
+
+
+def _run_end(pattern: re.Pattern[str], text: str, start: int) -> int:
+    """End of a ``[...]*`` run at ``start``; such a pattern always matches."""
+    match = pattern.match(text, start)
+    return match.end() if match else start
+
+
+def _credential_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the value of each credential key, in order, in linear time."""
+    scan_from = 0
+    while (key := _CREDENTIAL_KEY.search(text, scan_from)) is not None:
+        start = stop = key.end()
+        quote = text[start:start + 1]
+        if quote in _QUOTED_RUN:
+            stop = start + 1
+            while True:
+                stop = _run_end(_QUOTED_RUN[quote], text, stop)
+                if text.startswith("\\", stop) and text[stop + 1:stop + 2] not in ("", "\r", "\n"):
+                    stop += 2
+                    continue
+                if text.startswith(quote, stop):
+                    stop += 1
+                break
+        else:
+            stop = _run_end(_BARE_VALUE, text, start)
+        if stop > start:
+            yield start, stop
+        scan_from = max(stop, key.end())
 
 
 def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
@@ -184,6 +223,36 @@ def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
     while start != -1:
         yield start, start + len(secret)
         start = text.find(secret, start + 1)
+
+
+def _url_bounds(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the start and end of each URL, in order, in linear time.
+
+    Each pattern runs once over the text: the end of a whitespace-free run is
+    reused by every scheme inside it, and boundaries are read in order. A URL
+    quoted with an apostrophe ends at its closing quote; scanning resumes
+    there, so text after the quote is searched for further URLs.
+    """
+    boundaries = _NEXT_URL.finditer(text)
+    boundary = next(boundaries, None)
+    run_end = scan_from = 0
+    for scheme in _SCHEME.finditer(text):
+        offset = scheme.start()
+        if offset < scan_from:
+            continue
+        if offset >= run_end:
+            run_end = _run_end(_URL_RUN, text, offset)
+        while boundary is not None and boundary.start() <= offset:
+            boundary = next(boundaries, None)
+        end = run_end
+        if boundary is not None and boundary.start() < end:
+            end = boundary.start()
+        if offset and text[offset - 1] == "'":
+            closing = _CLOSING_QUOTE.search(text, offset, end)
+            if closing is not None:
+                end = closing.start()
+        scan_from = end
+        yield offset, end
 
 
 def _url_spans(text: str) -> Iterator[tuple[int, int]]:
@@ -197,12 +266,7 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
     The masked span extends over characters the URL pattern stops at, such
     as an apostrophe.
     """
-    for match in _URL.finditer(text):
-        offset, end = match.span()
-        if offset and text[offset - 1] == "'":
-            closing = text.rfind("'", offset, end)
-            if closing != -1:
-                end = closing
+    for offset, end in _url_bounds(text):
         url = text[offset:end]
         host = url.index("://") + 3
         fragment = url.find("#", host)
@@ -215,8 +279,7 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
         if at > host:
             yield offset + host, offset + at
         elif at == -1 and authority_end == len(url) > host:
-            tail = _USERINFO_TAIL.match(text, end)
-            tail_end = tail.end() if tail else end
+            tail_end = _run_end(_USERINFO_TAIL, text, end)
             authority = text[offset + host:tail_end]
             at_end = tail_end == len(text)
             cut = (

@@ -311,6 +311,22 @@ class RedactReportTests(unittest.TestCase):
             f"{masked}\n'{masked}'\n'https://example.test/?a={REDACTED}', next\n"
         ))
 
+    def test_adjacent_urls_are_masked_separately(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            "'https://public.test/','https://alice:pw-demo@example.test/'\n"
+            "https://public.test/,https://bob:pw2-demo@example.test/;https://c:pw3-demo@x.test\n"
+            "'https://a.test/?q=it's&t=t-demo')https://d:pw4-demo@x.test\n"
+            "https://x.test/?u=https://y.test/&k=k-demo\n"
+        )
+        stderr = redact_report(report).tool_results[0].stderr
+        self.assertEqual(stderr, (
+            f"'https://public.test/','https://{REDACTED}@example.test/'\n"
+            f"https://public.test/,https://{REDACTED}@example.test/;https://{REDACTED}@x.test\n"
+            f"'https://a.test/?q={REDACTED}&t={REDACTED}')https://{REDACTED}@x.test\n"
+            f"https://x.test/?u={REDACTED}&k={REDACTED}\n"
+        ))
+
     def test_escaped_quotes_stay_inside_credential_values(self) -> None:
         report = _report()
         report.tool_results[0].stderr = (
@@ -391,6 +407,33 @@ class RedactReportTests(unittest.TestCase):
             tracemalloc.stop()
         self.assertEqual(redacted.tool_results[0].stdout, text)
         self.assertLess(peak, 16 * 1024 * 1024)
+
+    def test_adjacent_urls_and_escaped_values_scan_in_linear_time_and_memory(self) -> None:
+        import time
+        import tracemalloc
+
+        texts = (
+            "https://" + ",https://" * 25_000,
+            "'https://a" * 25_000,
+            "'https://a')" * 20_000,
+            'password="' + "\\a" * 100_000,
+        )
+        for index, text in enumerate(texts):
+            with self.subTest(case=index):
+                report = ScanReport("t", "p", None, "s", "e", [], [
+                    ToolResult("strings", [], 0, text, "", [], 0.1),
+                ])
+                tracemalloc.start()
+                started = time.perf_counter()
+                try:
+                    redact_report(report)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                # Quadratic scanning took about 10 s on these inputs and the
+                # repeated-group pattern needed about 19 MB for the last one.
+                self.assertLess(time.perf_counter() - started, 5)
+                self.assertLess(peak, 8 * 1024 * 1024)
 
     def test_configured_value_equal_to_the_flag_stays_in_flag_fields(self) -> None:
         data = json.loads(serialize_json_report(redact_report(_report(), (FLAG,))))
