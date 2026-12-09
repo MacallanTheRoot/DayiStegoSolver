@@ -15,12 +15,12 @@ def _semantic_text(value: str) -> str:
 class TextStegoDocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        cls.semantic = _semantic_text(cls.readme)
+        cls.guide = (ROOT / "docs" / "ANALYSIS.md").read_text(encoding="utf-8")
+        cls.semantic = _semantic_text(cls.guide)
         cls.changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_english_and_turkish_sections_describe_core_plugin(self) -> None:
-        self.assertIn("`text_stego_scanner`", self.readme)
+        self.assertIn("`text_stego_scanner`", self.guide)
         for concept in (
             "text steganography", "metin steganografisi", "plugin and decoder chain attribution",
         ):

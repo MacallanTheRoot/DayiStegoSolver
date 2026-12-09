@@ -9,8 +9,8 @@ from dayi.plugin_inspector import inspect_plugins
 class OCRQRDocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.readme = Path("README.md").read_text(encoding="utf-8")
-        cls.semantic = " ".join(cls.readme.casefold().split())
+        cls.guide = Path("docs", "ANALYSIS.md").read_text(encoding="utf-8")
+        cls.semantic = " ".join(cls.guide.casefold().split())
         cls.changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_ocr_cli_and_limits_are_documented(self) -> None:
@@ -19,14 +19,14 @@ class OCRQRDocumentationTests(unittest.TestCase):
             "30 invocations per image", "200 OCR invocations", "1 MiB", "8 MiB",
             "64 MiB", "50 million", "--timeout 60",
         ):
-            self.assertIn(value, self.readme)
-        self.assertRegex(self.readme, re.compile(r"15\s+seconds"))
+            self.assertIn(value, self.guide)
+        self.assertRegex(self.guide, re.compile(r"15\s+seconds"))
         self.assertIn("ocr remains heuristic", self.semantic)
         self.assertIn("ocr heuristic bir analizdir", self.semantic)
 
     def test_qr_backends_passive_policy_and_plugin_count_are_documented(self) -> None:
         for value in ("OpenCV", "pyzbar", "zbarimg"):
-            self.assertIn(value, self.readme)
+            self.assertIn(value, self.guide)
         for behavior in ("never opened", "fetched", "executed"):
             self.assertIn(behavior, self.semantic)
         self.assertIn("qr_scanner", self.changelog)

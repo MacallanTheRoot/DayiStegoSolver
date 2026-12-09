@@ -660,10 +660,10 @@ class FullScanCliTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(captured["full_scan"], expected)
 
 
-class ReadmeFullScanContractTests(unittest.TestCase):
-    def test_bilingual_readme_documents_full_scan(self) -> None:
-        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text("utf-8")
-        english, turkish = readme.split("## Türkçe Dokümantasyon", 1)
+class FullScanDocumentationTests(unittest.TestCase):
+    def test_bilingual_guide_documents_full_scan(self) -> None:
+        guide = (Path(__file__).resolve().parents[1] / "docs" / "REPORTING.md").read_text("utf-8")
+        english, turkish = guide.split("## Turkish", 1)
         for heading, section in (
             ("### Early stop and full scan", english),
             ("### Erken durma ve tam tarama", turkish),

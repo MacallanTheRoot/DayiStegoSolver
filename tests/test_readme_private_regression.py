@@ -13,25 +13,25 @@ def _semantic_text(value: str) -> str:
 class PrivateRegressionDocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        cls.semantic = _semantic_text(cls.readme)
+        cls.guide = (ROOT / "docs" / "BENCHMARKS.md").read_text(encoding="utf-8")
+        cls.semantic = _semantic_text(cls.guide)
         cls.changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_english_and_turkish_privacy_guidance_is_present(self) -> None:
-        self.assertIn("DAYI_PRIVATE_CORPUS", self.readme)
-        self.assertIn("--anonymize", self.readme)
-        self.assertIn("--redact-flags", self.readme)
-        self.assertIn("--show-flags", self.readme)
+        self.assertIn("DAYI_PRIVATE_CORPUS", self.guide)
+        self.assertIn("--anonymize", self.guide)
+        self.assertIn("--redact-flags", self.guide)
+        self.assertIn("--show-flags", self.guide)
         for concept in (
             "private corpora", "outside this repository", "read-only and local",
             "never commit challenge samples or exact flags",
             "özel corpus", "repository'nin dışında", "read-only ve yerel",
         ):
             self.assertIn(concept, self.semantic)
-        self.assertNotRegex(self.readme, re.compile(r"/home/[^\s`]+"))
+        self.assertNotRegex(self.guide, re.compile(r"/home/[^\s`]+"))
 
     def test_harness_limit_and_error_guidance_is_documented(self) -> None:
-        self.assertIn("--timeout 180 --max-files 500", self.readme)
+        self.assertIn("--timeout 180 --max-files 500", self.guide)
         for concept in (
             "timeouts, parser failures, unsupported inputs, and missing tools",
             "synthetic tests are required", "no network access",
