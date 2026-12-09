@@ -328,6 +328,7 @@ class _ResultUnpickler(pickle._Unpickler):  # type: ignore[misc]
     """
 
     dispatch = dict(pickle._Unpickler.dispatch)  # type: ignore[attr-defined]
+    stack: list[Any]  # set by the pure-Python unpickler while loading
 
     def find_class(self, module: str, name: str) -> Any:
         if (module, name) not in _ISOLATED_RESULT_CLASSES:
@@ -342,7 +343,7 @@ class _ResultUnpickler(pickle._Unpickler):  # type: ignore[misc]
             raise pickle.UnpicklingError("disallowed object")
         pickle._Unpickler.load_build(self)  # type: ignore[attr-defined]
 
-    dispatch[pickle.BUILD[0]] = load_build
+    dispatch[pickle.BUILD[0]] = load_build  # type: ignore[assignment]
 
 
 def _decode_isolated_response(payload: bytes) -> Any:
