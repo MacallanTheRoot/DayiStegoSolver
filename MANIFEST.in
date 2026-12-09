@@ -2,6 +2,13 @@ include LICENSE
 include CHANGELOG.md
 include CONTRIBUTING.md
 include README.md
+include docs/ANALYSIS.md
+include docs/BENCHMARKS.md
+include docs/INSTALLATION.md
+include docs/INTEGRATIONS.md
+include docs/REPORTING.md
+include docs/SECURITY_MODEL.md
+include docs/USAGE.md
 include RELEASE_CHECKLIST.md
 include RELEASE_NOTES_v*.md
 include SECURITY.md

@@ -706,7 +706,7 @@ class ScanReportCompatibilityTests(unittest.TestCase):
         self.assertIn("needs_wl: wordlist_missing", notes)
 
 
-class ReadmeScanStatusContractTests(unittest.TestCase):
+class ScanStatusDocumentationTests(unittest.TestCase):
     CODES = (
         "completed", "early_stopped", "cancelled", "failed",
         "wordlist_missing", "mini_wordlist_missing", "redundant_after_success",
@@ -716,11 +716,11 @@ class ReadmeScanStatusContractTests(unittest.TestCase):
         "result_discarded",
     )
 
-    def test_bilingual_readme_documents_every_code(self) -> None:
-        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text("utf-8")
-        english, turkish = readme.split("## Türkçe Dokümantasyon", 1)
+    def test_bilingual_guide_documents_every_code(self) -> None:
+        guide = (Path(__file__).resolve().parents[1] / "docs" / "REPORTING.md").read_text("utf-8")
+        english, turkish = guide.split("## Turkish", 1)
         for heading, section in (("### Scan status", english), ("### Tarama durumu", turkish)):
-            body = section.split(heading, 1)[1].split("\n---\n", 1)[0]
+            body = section.split(heading, 1)[1].split("\n### ", 1)[0]
             for name in ("scan_status", "plugins_not_run", *self.CODES):
                 with self.subTest(heading=heading, name=name):
                     self.assertIn(f"`{name}`", body)

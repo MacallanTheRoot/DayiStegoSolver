@@ -76,7 +76,8 @@ Out of scope:
 - Dayı is not a sandbox. Analyse unknown files in a disposable virtual machine
   or container.
 
-The README's *Security model* and *Analysis limits* sections describe what Dayı
+The [security model](docs/SECURITY_MODEL.md#english) and
+[analysis limits](docs/REPORTING.md#analysis-limits) guides describe what Dayı
 limits and what it does not, including the remaining cases under
 `python -m dayi` and the limits of custom `--flag` pattern checks.
 
@@ -164,6 +165,7 @@ Kapsam dışında:
 - Dayı bir sandbox değildir. Bilinmeyen dosyaları tek kullanımlık bir sanal
   makinede veya container'da analiz et.
 
-README'nin *Güvenlik modeli* ve *Analiz sınırları* bölümleri, `python -m dayi`
+[Güvenlik modeli](docs/SECURITY_MODEL.md#turkish) ve
+[analiz sınırları](docs/REPORTING.md#analiz-sınırları) kılavuzları, `python -m dayi`
 altında kalan durumlar ve özel `--flag` desen kontrollerinin sınırları dahil
 olmak üzere Dayı'nın neyi sınırladığını ve neyi sınırlamadığını açıklar.
