@@ -58,6 +58,11 @@ reporter.resolve_writeup_exporter = resolve_writeup_exporter
 registry = PluginRegistry((ToolPlugin("fixture", PluginPhase.CONCURRENT, 1, scan),))
 cli.DayiRunner = partial(DayiRunner, registry=registry)
 cli.build_integration = lambda **kwargs: None
+if sys.argv[2] == "interrupt.txt":
+    async def interrupt(args):
+        raise KeyboardInterrupt
+
+    cli.async_main = interrupt
 sys.argv = ["dayi", *sys.argv[1:]]
 cli.main()
 """
@@ -214,11 +219,24 @@ def test_closed_stderr_does_not_send_diagnostics_to_scan_stdout(run_scan, tmp_pa
 def test_broken_stderr_keeps_stdout_clean_with_a_writeup(run_scan, tmp_path, mode):
     options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
     result = run_scan("find-native-exporter.txt", "--writeup", "case.md", *options, stderr_state="broken-pipe")
+    assert result.returncode == 0
     if mode == "quiet":
         assert result.stdout == "CTF{sample}\n"
     else:
         assert json.loads(result.stdout)["all_flags_found"] == ["CTF{sample}"]
     assert "CTF{sample}" in (tmp_path / "case.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", ["quiet", "json"])
+@pytest.mark.parametrize("target", ["interrupt.txt", "cancel.txt"])
+def test_broken_stderr_preserves_interrupt_and_cancellation_exit(run_scan, mode, target):
+    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
+    result = run_scan(target, "--flag-exit-code", *options, stderr_state="broken-pipe")
+    assert result.returncode == 130
+    if mode == "json" and target == "cancel.txt":
+        assert json.loads(result.stdout)["scan_status"] == "cancelled"
+    else:
+        assert not result.stdout
 
 
 def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):

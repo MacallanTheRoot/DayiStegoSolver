@@ -32,7 +32,9 @@ import io
 import logging
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import TextIO
 
 from dayi import __version__
 from dayi.doctor import doctor_exit_code, render_json, render_plain, run_diagnostics
@@ -584,6 +586,20 @@ def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
     return True
 
 
+def _finish_diagnostics(stream: TextIO | None, notice: str | None = None) -> None:
+    """Finish CLI diagnostics without changing the command's status on failure."""
+    if stream is None:
+        return
+    try:
+        if notice is not None:
+            stream.write(notice + "\n")
+        stream.flush()
+    except (OSError, ValueError):
+        # A second failed flush at interpreter shutdown would replace the exit status.
+        with suppress(OSError, ValueError):
+            stream.close()
+
+
 async def async_main(args: argparse.Namespace) -> int:
     """Run a scan in the presentation mode chosen by the parser."""
     with use_message_mode(getattr(args, "message_mode", "tr")):
@@ -612,11 +628,9 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
             quiet=args.quiet,
         )
     except OSError as exc:
-        if sys.stderr is not None:
-            print(
-                message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
-                file=sys.stderr,
-            )
+        _finish_diagnostics(
+            sys.stderr, message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
+        )
         return 1
 
     logger.info(message("persona.banner.start", version=__version__))
@@ -718,14 +732,15 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(rendered)
         return 0
 
+    stream_mode = args.quiet or _json_to_stdout(args)
     try:
         exit_code = asyncio.run(async_main(args))
     except KeyboardInterrupt:
-        diagnostics = sys.stderr if args.quiet or _json_to_stdout(args) else sys.stdout
-        if diagnostics is not None:
-            print(message("cli.scan.interrupted"), file=diagnostics)
-        exit_code = 130
+        _finish_diagnostics(sys.stderr if stream_mode else sys.stdout, message("cli.scan.interrupted"))
+        return 130
 
+    if stream_mode:
+        _finish_diagnostics(sys.stderr)
     return exit_code
 
 
