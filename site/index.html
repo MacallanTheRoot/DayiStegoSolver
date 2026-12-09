@@ -19,6 +19,7 @@
   <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
+  <script src="./motion.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">İçeriğe geç</a>
@@ -53,14 +54,27 @@
         </div>
       </div>
 
-      <figure class="terminal" id="demo" aria-labelledby="demo-title">
+      <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-tr.json">
         <figcaption class="terminal-heading">
-          <strong id="demo-title">İlk tarama</strong>
-          <span>Yayımlanan v4.5.2</span>
+          <strong id="demo-title">Kayıtlı tarama</strong>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </figcaption>
-        <pre class="terminal-log" tabindex="0"><code><span class="prompt">$</span> printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
-<span class="prompt">$</span> dayi scan sample.txt --output first-report.txt</code></pre>
-        <p class="terminal-note">Hallederiz yeğenim. Kurulumdan sonra bu sentetik örneği kendi terminalinde dene.</p>
+        <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json</span>
+<span class="line log">Tam tarama etkin.</span>
+<span class="line log">Eş zamanlı çalışan eklenti sayısı: 12.</span>
+<span class="line log">ARCHIVE aşaması başladı. Eklenti sayısı: 5.</span>
+<span class="line log">Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.</span>
+<span class="line log">MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.</span>
+<span class="line log">[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.</span>
+<span class="line log">MAIN_FALLBACK aşamasında uygun eklenti kalmadı.</span>
+<span class="line log">MAIN_FINAL aşamasında uygun eklenti kalmadı.</span>
+<span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+<span class="line log">Rapor yazıldı: demo-report.json</span></code></pre>
+        <p class="terminal-note">Hallederiz yeğenim. <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">Sentetik veri kümesindeki</a> örneğin gerçek tam tarama çıktısından seçili satırlar.</p>
+        <div class="demo-controls" hidden>
+          <button type="button" data-replay>Yeniden oynat</button>
+          <button type="button" data-pause data-resume-label="Sürdür" aria-disabled="true">Duraklat</button>
+        </div>
       </figure>
     </section>
 
@@ -72,38 +86,44 @@
       <ol class="phases" role="list">
         <li data-phase="CONCURRENT">
           <details>
-            <summary>İlk analiz</summary>
+            <summary>İlk analiz <span class="phase-status">Tamamlandı</span></summary>
             <p>Uyumlu eklentiler dosya, metadata ve metin gibi kanıtları eşzamanlı inceler.</p>
+            <p class="phase-observation">Bu kayıtta 12 eklenti başlangıç aşamasına girdi.</p>
           </details>
         </li>
         <li data-phase="ARCHIVE">
           <details>
-            <summary>Arşivler ve takip analizi</summary>
+            <summary>Arşivler ve takip analizi <span class="phase-status">Tamamlandı</span></summary>
             <p>Uygun girdilerde arşiv, belge, metin, QR ve OCR analizi yürütülür.</p>
+            <p class="phase-observation">Arşiv ve takip aşaması 5 eklentiyle başladı.</p>
           </details>
         </li>
         <li data-phase="MINI_BRUTE_FORCE">
           <details>
-            <summary>Küçük parola listesi</summary>
+            <summary>Küçük parola listesi <span class="phase-status">Atlandı</span></summary>
             <p>Uygun araçlar taramada derlenen kısa parola listesini dener.</p>
+            <p class="phase-observation">Kısa liste boştu.</p>
           </details>
         </li>
         <li data-phase="MAIN_PRIMARY">
           <details>
-            <summary>Ana parola listesi</summary>
+            <summary>Ana parola listesi <span class="phase-status">Araç atlandı</span></summary>
             <p>Uygun olduğunda StegSeek verilen parola listesini dener.</p>
+            <p class="phase-observation">Aşama başladı. StegSeek, UTF-8 metin girdisini atladı.</p>
           </details>
         </li>
         <li data-phase="MAIN_FALLBACK">
           <details>
-            <summary>Yedek parola denemesi</summary>
+            <summary>Yedek parola denemesi <span class="phase-status">Uygun eklenti yok</span></summary>
             <p>Koşullar sağlanırsa Steghide ana listeyle devreye girer.</p>
+            <p class="phase-observation">Ana parola listesi verilmedi.</p>
           </details>
         </li>
         <li data-phase="MAIN_FINAL">
           <details>
-            <summary>Son parola denemesi</summary>
+            <summary>Son parola denemesi <span class="phase-status">Uygun eklenti yok</span></summary>
             <p>Koşullar sağlanırsa OutGuess ana listeyi dener.</p>
+            <p class="phase-observation">Ana parola listesi verilmedi.</p>
           </details>
         </li>
       </ol>
@@ -154,6 +174,7 @@
             <a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 dosyaları</a>
             <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#turkish">Kurulum ve doğrulama <span aria-hidden="true">↗</span></a>
           </div>
+          <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#hızlı-başlangıç">Her iki sürümde de çalışan ilk tarama örneği <span aria-hidden="true">↗</span></a></p>
         </div>
         <div class="panel">
           <h3>Güncel main</h3>

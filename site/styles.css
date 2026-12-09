@@ -146,10 +146,10 @@ button { font: inherit; }
   border-radius: var(--control-radius);
   background: var(--action-bg);
   color: var(--action-text);
-  transform: translateY(-200%);
+  clip-path: inset(50%);
 }
 .skip-link:hover, .skip-link:active { color: var(--action-text); }
-.skip-link:focus { transform: none; }
+.skip-link:focus { clip-path: none; }
 
 .site-header {
   border-bottom: 1px solid var(--color-divider);
@@ -269,7 +269,7 @@ button { font: inherit; }
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
 }
-.terminal-heading span {
+.terminal-heading a {
   color: var(--color-text-muted);
   font: 400 var(--text-small)/var(--leading-code) var(--font-code);
 }
@@ -286,9 +286,27 @@ button { font: inherit; }
   font: 400 var(--text-small)/var(--leading-code) var(--font-code);
 }
 .terminal-log code { font: inherit; }
-.terminal-log .prompt { color: var(--terminal-prompt); }
+.terminal-log .command { color: var(--terminal-prompt); }
 .terminal-log .flag { color: var(--terminal-flag); }
+.terminal-log .pending { visibility: hidden; }
 .terminal-note { color: var(--color-text-muted); font-size: var(--text-small); }
+.demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-4);
+}
+.demo-controls button {
+  min-block-size: var(--control-min-size);
+  padding-inline: var(--control-padding-inline);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--control-radius);
+  background: var(--color-page);
+  color: var(--link-text);
+  cursor: pointer;
+}
+.demo-controls button:hover { color: var(--link-text-hover); }
+.demo-controls button[aria-disabled="true"] { color: var(--color-text-muted); cursor: default; }
 
 .section {
   padding-block: clamp(var(--space-12), 6vw, var(--space-16));
@@ -329,6 +347,16 @@ summary:hover { color: var(--link-text-hover); }
   color: var(--color-text-muted);
   font: 400 var(--text-small)/1 var(--font-code);
 }
+.phase-status {
+  display: block;
+  margin-inline-start: var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+.phases [aria-current="step"] details { border-color: var(--color-accent); }
+.phases [aria-current="step"] summary { color: var(--color-accent); }
+.phases details .phase-observation { color: var(--color-text); }
 .phases details p, .faq details p {
   padding: 0 var(--space-4) var(--space-4);
   color: var(--color-text-muted);

@@ -19,6 +19,7 @@
   <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
+  <script src="./motion.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -53,14 +54,27 @@
         </div>
       </div>
 
-      <figure class="terminal" id="demo" aria-labelledby="demo-title">
+      <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-en.json">
         <figcaption class="terminal-heading">
-          <strong id="demo-title">First scan</strong>
-          <span>Published v4.5.2</span>
+          <strong id="demo-title">Recorded scan</strong>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </figcaption>
-        <pre class="terminal-log" tabindex="0"><code><span class="prompt">$</span> printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
-<span class="prompt">$</span> dayi scan sample.txt --output first-report.txt</code></pre>
-        <p class="terminal-note">Try this synthetic sample in your terminal after installation.</p>
+        <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json</span>
+<span class="line log">Full scan enabled.</span>
+<span class="line log">Running 12 plugins concurrently.</span>
+<span class="line log">ARCHIVE phase started with 5 plugins.</span>
+<span class="line log">No password candidates in metadata. Skipping the mini-wordlist phase.</span>
+<span class="line log">MAIN_PRIMARY phase started with 1 plugins.</span>
+<span class="line log">[stegseek] Unsupported format UTF-8 text, skipped.</span>
+<span class="line log">No eligible plugins remain in MAIN_FALLBACK.</span>
+<span class="line log">No eligible plugins remain in MAIN_FINAL.</span>
+<span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+<span class="line log">Report written: demo-report.json</span></code></pre>
+        <p class="terminal-note">Selected lines from a real full scan of a <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">public synthetic fixture</a>.</p>
+        <div class="demo-controls" hidden>
+          <button type="button" data-replay>Replay</button>
+          <button type="button" data-pause data-resume-label="Resume" aria-disabled="true">Pause</button>
+        </div>
       </figure>
     </section>
 
@@ -72,38 +86,44 @@
       <ol class="phases" role="list">
         <li data-phase="CONCURRENT">
           <details>
-            <summary>Initial analysis</summary>
+            <summary>Initial analysis <span class="phase-status">Completed</span></summary>
             <p>Eligible plugins examine evidence such as file data, metadata and printable text concurrently.</p>
+            <p class="phase-observation">The initial stage dispatched 12 plugins in this recording.</p>
           </details>
         </li>
         <li data-phase="ARCHIVE">
           <details>
-            <summary>Archives and follow-up analysis</summary>
+            <summary>Archives and follow-up analysis <span class="phase-status">Completed</span></summary>
             <p>Eligible inputs can reach archive, document, text, QR and OCR analysis.</p>
+            <p class="phase-observation">The archive and follow-up stage began with five plugins.</p>
           </details>
         </li>
         <li data-phase="MINI_BRUTE_FORCE">
           <details>
-            <summary>Small password list</summary>
+            <summary>Small password list <span class="phase-status">Skipped</span></summary>
             <p>Eligible tools try the short password list collected during the scan.</p>
+            <p class="phase-observation">The small password list was empty.</p>
           </details>
         </li>
         <li data-phase="MAIN_PRIMARY">
           <details>
-            <summary>Main wordlist</summary>
+            <summary>Main wordlist <span class="phase-status">Tool skipped</span></summary>
             <p>StegSeek tries the supplied wordlist when eligible.</p>
+            <p class="phase-observation">The phase started. StegSeek skipped the UTF-8 text input.</p>
           </details>
         </li>
         <li data-phase="MAIN_FALLBACK">
           <details>
-            <summary>Wordlist fallback</summary>
+            <summary>Wordlist fallback <span class="phase-status">No eligible plugins</span></summary>
             <p>Steghide uses the main wordlist when its conditions are met.</p>
+            <p class="phase-observation">No main wordlist was given.</p>
           </details>
         </li>
         <li data-phase="MAIN_FINAL">
           <details>
-            <summary>Final wordlist attempt</summary>
+            <summary>Final wordlist attempt <span class="phase-status">No eligible plugins</span></summary>
             <p>OutGuess uses the main wordlist when its conditions are met.</p>
+            <p class="phase-observation">No main wordlist was given.</p>
           </details>
         </li>
       </ol>
@@ -154,6 +174,7 @@
             <a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 downloads</a>
             <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#english">Installation and verification <span aria-hidden="true">↗</span></a>
           </div>
+          <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#quick-start">First scan example for both builds <span aria-hidden="true">↗</span></a></p>
         </div>
         <div class="panel">
           <h3>Current main</h3>

@@ -1,0 +1,106 @@
+{
+  "language": "en",
+  "revision": "b23a7721779068c35f81bcc9c370bcc210912017",
+  "version": "4.5.2",
+  "command": [
+    "dayi",
+    "scan",
+    "whitespace-positive.txt",
+    "--lang",
+    "en",
+    "--full-scan",
+    "--format",
+    "json",
+    "--output",
+    "demo-report.json"
+  ],
+  "sample": {
+    "file": "whitespace-positive.txt",
+    "sha256": "2341d4ab073d2bed66d3f28e9e7ba9412ce8dc8ee52fea50b75dc8da946cc730"
+  },
+  "report": {
+    "scan_status": "completed",
+    "schema_version": 3,
+    "full_scan": true,
+    "flag_attribution": {
+      "FLAG{benchmark_whitespace}": [
+        "text_stego:whitespace>binary"
+      ]
+    },
+    "plugins_not_run": [
+      {
+        "plugin_id": "steghide_mini_bf",
+        "reason": "mini_wordlist_missing"
+      },
+      {
+        "plugin_id": "outguess_mini_bf",
+        "reason": "mini_wordlist_missing"
+      },
+      {
+        "plugin_id": "steghide_main_bf",
+        "reason": "wordlist_missing"
+      },
+      {
+        "plugin_id": "outguess_main_bf",
+        "reason": "wordlist_missing"
+      }
+    ]
+  },
+  "lines": [
+    {
+      "kind": "command",
+      "phase": null,
+      "text": "$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json"
+    },
+    {
+      "kind": "log",
+      "phase": null,
+      "text": "Full scan enabled."
+    },
+    {
+      "kind": "log",
+      "phase": "CONCURRENT",
+      "text": "Running 12 plugins concurrently."
+    },
+    {
+      "kind": "log",
+      "phase": "ARCHIVE",
+      "text": "ARCHIVE phase started with 5 plugins."
+    },
+    {
+      "kind": "log",
+      "phase": "MINI_BRUTE_FORCE",
+      "text": "No password candidates in metadata. Skipping the mini-wordlist phase."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_PRIMARY",
+      "text": "MAIN_PRIMARY phase started with 1 plugins."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_PRIMARY",
+      "text": "[stegseek] Unsupported format UTF-8 text, skipped."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_FALLBACK",
+      "text": "No eligible plugins remain in MAIN_FALLBACK."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_FINAL",
+      "text": "No eligible plugins remain in MAIN_FINAL."
+    },
+    {
+      "kind": "flag",
+      "phase": null,
+      "text": "    FLAG{benchmark_whitespace} ← text_stego:whitespace>binary [confirmed]"
+    },
+    {
+      "kind": "log",
+      "phase": null,
+      "text": "Report written: demo-report.json"
+    }
+  ]
+}
