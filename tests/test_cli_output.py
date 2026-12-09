@@ -74,7 +74,7 @@ def run_scan(tmp_path):
     script.write_text(_SCAN_FIXTURE, encoding="utf-8")
     package_root = Path(cli.__file__).resolve().parents[1]
 
-    def run(target, *options, stdout_encoding=None, stdout_state="open", stderr_state="open"):
+    def run(target, *options, stdout_encoding=None, stdout_state="open", stderr_state="open", stdout_file=None):
         if target != "missing.txt":
             (tmp_path / target).write_text("synthetic", encoding="utf-8")
         env = {"PATH": os.defpath, "PYTHONPATH": str(package_root), "PYTHONUTF8": "1"}
@@ -100,7 +100,7 @@ def run_scan(tmp_path):
                     streams.append(subprocess.PIPE)
             return subprocess.run(
                 command,
-                cwd=tmp_path, env=env, stdout=streams[0], stderr=streams[1],
+                cwd=tmp_path, env=env, stdout=stdout_file if stdout_file is not None else streams[0], stderr=streams[1],
                 text=True, encoding="utf-8", timeout=20,
             )
         finally:
@@ -237,6 +237,40 @@ def test_broken_stderr_preserves_interrupt_and_cancellation_exit(run_scan, mode,
         assert json.loads(result.stdout)["scan_status"] == "cancelled"
     else:
         assert not result.stdout
+
+
+@pytest.mark.parametrize(("output_name", "linked", "options"), [
+    ("scan.log", False, ["--format", "json", "-o", "-", "--log-file", "scan.log"]),
+    ("report.md", True, ["--format", "json", "-o", "-", "--writeup", "report"]),
+    ("scan.txt", False, ["--quiet", "-o", "scan"]),
+])
+def test_stream_rejects_a_managed_output_alias_of_redirected_stdout(
+    run_scan, tmp_path, output_name, linked, options,
+):
+    output = tmp_path / output_name
+    output.write_bytes(b"")
+    stream_path = tmp_path / "captured" if linked else output
+    if linked:
+        os.link(output, stream_path)
+    with stream_path.open("ab") as capture:
+        result = run_scan("find.txt", "--lang", "en", *options, stdout_file=capture)
+    assert result.returncode == 1
+    assert "stdout shares an output file" in result.stderr
+    assert "fixture progress" not in result.stderr
+    assert stream_path.read_bytes() == output.read_bytes() == b""
+
+
+def test_json_stdout_and_distinct_managed_files_can_be_saved_together(run_scan, tmp_path):
+    captured = tmp_path / "capture.json"
+    with captured.open("wb") as capture:
+        result = run_scan(
+            "find.txt", "--format", "json", "-o", "-", "--log-file", "scan.log",
+            "--writeup", "report", stdout_file=capture,
+        )
+    assert result.returncode == 0
+    assert json.loads(captured.read_text(encoding="utf-8"))["all_flags_found"] == ["CTF{sample}"]
+    assert "fixture warning" in (tmp_path / "scan.log").read_text(encoding="utf-8")
+    assert "CTF{sample}" in (tmp_path / "report.md").read_text(encoding="utf-8")
 
 
 def test_quiet_writeup_still_runs_after_flag_stdout_failure(run_scan, tmp_path):

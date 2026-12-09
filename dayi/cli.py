@@ -31,6 +31,7 @@ import errno
 import io
 import logging
 import os
+import stat
 import sys
 from contextlib import suppress
 from pathlib import Path
@@ -600,6 +601,34 @@ def _finish_diagnostics(stream: TextIO | None, notice: str | None = None) -> Non
             stream.close()
 
 
+def _redirected_stdout_alias(
+    args: argparse.Namespace, json_stdout: bool, writeup_path: Path | None,
+) -> Path | None:
+    if sys.stdout is None:
+        return None
+    try:
+        stdout_info = os.fstat(sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
+    if not stat.S_ISREG(stdout_info.st_mode):
+        return None
+
+    outputs: list[Path] = []
+    if not json_stdout:
+        outputs.append(report_output_path(args.output, args.format))
+    if args.log_file:
+        outputs.append(Path(args.log_file))
+    if writeup_path is not None:
+        outputs.append(writeup_path)
+    for path in outputs:
+        try:
+            if os.path.samestat(stdout_info, path.stat()):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 async def async_main(args: argparse.Namespace) -> int:
     """Run a scan in the presentation mode chosen by the parser."""
     with use_message_mode(getattr(args, "message_mode", "tr")):
@@ -618,6 +647,14 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
     """
     json_stdout = _json_to_stdout(args)
     stream_mode = args.quiet or json_stdout
+    writeup_path: Path | None = args.writeup
+    if writeup_path is not None and writeup_path.suffix.lower() != ".md":
+        writeup_path = writeup_path.with_suffix(".md")
+    if stream_mode:
+        alias = _redirected_stdout_alias(args, json_stdout, writeup_path)
+        if alias is not None:
+            _finish_diagnostics(sys.stderr, message("cli.output.stdout_alias", path=alias))
+            return 1
     try:
         logger = setup_logger(
             name="dayi",
@@ -663,10 +700,7 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
                     exit_code = exit_code or 1
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
-        if args.writeup is not None:
-            writeup_path: Path = args.writeup
-            if writeup_path.suffix.lower() != ".md":
-                writeup_path = writeup_path.with_suffix(".md")
+        if writeup_path is not None:
             ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
             if not stream_mode:
                 if ctfshit_source == "cli":

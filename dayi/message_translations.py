@@ -125,6 +125,10 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
                                                 "platform does not support safe output"),
     "cli.output.report_error": ("Rapor yazılamadı: {details}", "Could not write report: {details}"),
     "cli.output.stdout_error": ("Standart çıktıya yazılamadı: {reason}", "Could not write to stdout: {reason}"),
+    "cli.output.stdout_alias": (
+        "Standart çıktı ve bir çıktı dosyası aynı dosyayı kullanıyor: {path}",
+        "Redirected stdout shares an output file: {path}",
+    ),
     "cli.output.report_ready": ("\nRapor yazıldı: {path}", "\nReport written: {path}"),
     "cli.output.writeup_error": ("Markdown raporu yazılamadı: {details}", "Could not write the Markdown report: {details}"),
     "cli.output.writeup_builtin_stream": (

@@ -173,6 +173,9 @@ literal `-` selects JSON stdout. A path such as `./-` still writes a file.
 With `--writeup`, both stream modes use the built-in Markdown renderer so
 optional exporters cannot mix their messages with the results. For the
 optional ctfshitcli exporter, use a named report without `--quiet`.
+When redirecting stdout to a file, use a separate file for each Dayi-managed
+report, log or writeup. Dayi rejects a managed destination that already
+references the redirected stdout file.
 
 Use `--flag-exit-code` to distinguish a successful scan that found a flag
 (exit 0) from a successful scan that found none (exit 2). Scan or output
@@ -1088,6 +1091,9 @@ değeri seçer. `./-` gibi bir yol dosyaya yazılır.
 isteğe bağlı dışa aktarıcıların mesajları sonuçlara karışmaz. İsteğe bağlı
 ctfshitcli dışa aktarıcısını kullanmak için raporu adlandırın ve `--quiet`
 seçeneğini kullanmayın.
+Standart çıktıyı bir dosyaya yönlendirirken Dayi'nin raporu, günlüğü ve
+yazımı için ayrı dosyalar kullanın. Dayi, standart çıktının yönlendirildiği
+dosyayı gösteren çıktı yollarını reddeder.
 
 `--flag-exit-code` ile başarılı tarama flag bulunduğunda 0, bulunmadığında 2
 koduyla çıkar. Tarama veya çıktı hatasında çıkış kodu 1, iptalde 130'dur.
