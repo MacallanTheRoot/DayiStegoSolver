@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Dayı Stego Solver · CTF dosya analizi</title>
+  <meta name="description" content="CTF dosyalarını yerelde incele. Dayı steganografi ve dosya analizi bulgularını kaynaklarıyla raporlar.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Dayı Stego Solver">
+  <meta property="og:title" content="Dayı Stego Solver · CTF dosya analizi">
+  <meta property="og:description" content="CTF dosyalarını yerelde incele. Dayı steganografi ve dosya analizi bulgularını kaynaklarıyla raporlar.">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:url" content="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="canonical" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="alternate" hreflang="tr" href="./">
+  <link rel="alternate" hreflang="en" href="./en.html">
+  <link rel="alternate" hreflang="x-default" href="./">
+  <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="layout header-inner">
+      <a class="brand" href="#overview">
+        <img src="./assets/dayi-mark.svg" alt="" width="36" height="36">
+        <span>Dayı Stego Solver</span>
+      </a>
+      <nav class="site-nav" aria-label="Ana gezinme">
+        <a href="#pipeline">Analiz</a>
+        <a href="#reports">Raporlar</a>
+        <a href="#install">Kurulum</a>
+        <a href="#faq">SSS</a>
+      </nav>
+      <nav class="languages" aria-label="Dil seç">
+        <a href="./" lang="tr" hreflang="tr" data-language="tr" aria-current="true">Türkçe</a>
+        <a href="./en.html" lang="en" hreflang="en" data-language="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout" id="main" tabindex="-1">
+    <section class="hero" id="overview" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow">CTF dosya analizi</p>
+        <h1 id="hero-title">Kanıtın<br><span>izini sür.</span></h1>
+        <p class="lead">Dayı, CTF dosyalarını içeriğine göre inceler, ilgili araçları çalıştırır ve flag eşleşmelerini kaynaklarıyla gösterir.</p>
+        <div class="actions">
+          <a class="action" href="#install">Kurulum ve ilk tarama</a>
+          <a class="plain-link" href="https://github.com/MacallanTheRoot/DayiStegoSolver">Kaynak kod <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <figure class="terminal" id="demo" aria-labelledby="demo-title">
+        <figcaption class="terminal-heading">
+          <strong id="demo-title">İlk tarama</strong>
+          <span>Yayımlanan v4.5.2</span>
+        </figcaption>
+        <pre class="terminal-log" tabindex="0"><code><span class="prompt">$</span> printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
+<span class="prompt">$</span> dayi scan sample.txt --output first-report.txt</code></pre>
+        <p class="terminal-note">Hallederiz yeğenim. Kurulumdan sonra bu sentetik örneği kendi terminalinde dene.</p>
+      </figure>
+    </section>
+
+    <section class="section" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="section-heading">
+        <h2 id="pipeline-title">Analiz akışı</h2>
+        <p>İlk flag taramayı erken durdurabilir. Main dalında tam tarama seçilebilir. Dosya türü, kurulu araçlar ve parola listeleri hangi aşamaların çalışacağını belirler.</p>
+      </div>
+      <ol class="phases" role="list">
+        <li data-phase="CONCURRENT">
+          <details>
+            <summary>İlk analiz</summary>
+            <p>Uyumlu eklentiler dosya, metadata ve metin gibi kanıtları eşzamanlı inceler.</p>
+          </details>
+        </li>
+        <li data-phase="ARCHIVE">
+          <details>
+            <summary>Arşivler ve takip analizi</summary>
+            <p>Uygun girdilerde arşiv, belge, metin, QR ve OCR analizi yürütülür.</p>
+          </details>
+        </li>
+        <li data-phase="MINI_BRUTE_FORCE">
+          <details>
+            <summary>Küçük parola listesi</summary>
+            <p>Uygun araçlar taramada derlenen kısa parola listesini dener.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_PRIMARY">
+          <details>
+            <summary>Ana parola listesi</summary>
+            <p>Uygun olduğunda StegSeek verilen parola listesini dener.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_FALLBACK">
+          <details>
+            <summary>Yedek parola denemesi</summary>
+            <p>Koşullar sağlanırsa Steghide ana listeyle devreye girer.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_FINAL">
+          <details>
+            <summary>Son parola denemesi</summary>
+            <p>Koşullar sağlanırsa OutGuess ana listeyi dener.</p>
+          </details>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="formats" aria-labelledby="formats-title">
+      <div class="section-heading">
+        <h2 id="formats-title">Hangi dosyalar incelenir?</h2>
+        <p>Kapsam dosyanın yapısına, kurulu araçlara ve analiz sınırlarına bağlıdır.</p>
+      </div>
+      <dl class="format-grid">
+        <div><dt>Görseller</dt><dd>PNG ve BMP bit analizi. Uygun görsellerde metadata, QR ve OCR.</dd></div>
+        <div><dt>Arşiv ve metin</dt><dd>ZIP bulma ve sınırlı çıkarma. Metin steganografisi ve iç içe Hex/Base64.</dd></div>
+        <div><dt>Belgeler</dt><dd>OpenXML, OpenDocument ve RTF. Ek paketlerle PDF ve OLE/VBA.</dd></div>
+        <div><dt>Paket yakalamaları</dt><dd>Scapy ile pasif PCAP ve PCAPNG analizi.</dd></div>
+      </dl>
+      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#turkish">Analiz kılavuzunu oku <span aria-hidden="true">↗</span></a></p>
+    </section>
+
+    <section class="section" id="reports" aria-labelledby="reports-title">
+      <div class="section-heading">
+        <p class="eyebrow">Raporlar</p>
+        <h2 id="reports-title">Eşleşmenin kaynağını gör.</h2>
+        <p>Raporlanan bir flag, desen eşleşmesi veya adaydır. Yarışma yanıtını doğrulamak için kaynağı ve kanıtı incele.</p>
+      </div>
+      <div class="pair">
+        <div class="panel"><h3>Yayımlanan v4.5.2</h3><p>TXT, dosyaya sürümsüz JSON ve isteğe bağlı Markdown writeup.</p></div>
+        <div class="panel"><h3>Güncel main</h3><p>JSON v3; tarama durumu, kanıtın güven düzeyi ve varsa çıkarım kaynak zinciri. Çevrimdışı HTML de kullanılabilir.</p></div>
+      </div>
+      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#turkish">Rapor biçimleri ve kanıt <span aria-hidden="true">↗</span></a></p>
+      <aside class="notice" aria-labelledby="redact-title">
+        <h3 id="redact-title">Rapor maskeleme · yalnız main</h3>
+        <p><code>--redact</code>, stdout’a yazılan JSON dahil TXT ve JSON raporlarında seçili kimlik bilgilerini ve URL değerlerini maskeler. Flag alanları, terminal ve günlükler maskelenmez. HTML ve Markdown writeup bu seçenekle kullanılamaz. Paylaşmadan önce raporu incele.</p>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#maskelenmiş-raporlar---redact">Maskeleme kapsamı ve sınırları <span aria-hidden="true">↗</span></a>
+      </aside>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="section-heading">
+        <h2 id="install-title">Kur ve çalıştır.</h2>
+        <p>CPython 3.10–3.13 kullan. Çekirdeğin zorunlu üçüncü taraf çalışma zamanı bağımlılığı yoktur.</p>
+      </div>
+      <div class="pair" id="releases">
+        <div class="panel">
+          <h3>Yayımlanan sürüm</h3>
+          <p>v4.5.2 wheel, kaynak arşivi ve SHA256SUMS dosyalarını aynı GitHub sürümünden indir. Kurulumdan önce her iki arşivi doğrula.</p>
+          <div class="actions">
+            <a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 dosyaları</a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#turkish">Kurulum ve doğrulama <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Güncel main</h3>
+          <p>Kaynak kurulumunda tam tarama, dil seçimi, sessiz mod ve stdout’a JSON kullanılabilir. Yerel Docker imajını da kaynak koddan oluşturabilirsin.</p>
+          <div class="text-links">
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#güncel-main-dalını-kur">Kaynaktan kurulum ve Docker <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/USAGE.md#turkish">Komut satırı seçenekleri <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="security" aria-labelledby="security-title">
+      <div class="section-heading">
+        <h2 id="security-title">Bilinmeyen dosyalarla çalışırken</h2>
+        <p>Dayı ve çağırdığı araçlar girdi dosyasını kullanıcının yetkileriyle işler. Kaynak ve süre sınırları işçilerin dosya sistemi veya ağ erişimini kısıtlamaz. Bilinmeyen dosyaları tek kullanımlık bir ortamda aç.</p>
+      </div>
+      <div class="actions">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#turkish">Güvenlik modeli ve sınırlar <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#güvenlik-politikası">Güvenlik açığını özel bildir <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Sık sorulan sorular</h2>
+      <div class="faq">
+        <details>
+          <summary>Dayı neden ilk flag’de durdu?</summary>
+          <p>Varsayılan tarama ilk bildirilen flag’den sonra durabilir. Main dalındaki <code>--full-scan</code> bu durmayı kapatır, eklenti ve analiz sınırları devam eder.</p>
+        </details>
+        <details>
+          <summary>Eksik bir araç taramayı engeller mi?</summary>
+          <p>Çekirdek çalışır. Eksik araç veya paket yalnız ona bağlı analizlerin kapsamını daraltır. <code>dayi doctor</code> ile kurulumu denetle.</p>
+        </details>
+        <details>
+          <summary>Tarama sırasında ağ kullanılıyor mu?</summary>
+          <p>CTFd ve Discord bildirimleri isteğe bağlıdır. Harici analiz araçlarının erişimi çalışma ortamına bağlıdır.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="layout footer-inner">
+      <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
+      <div class="footer-links">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#turkish">Kılavuzlar</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Sürüm notları</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Sorun bildir</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT lisansı</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

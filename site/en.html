@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Dayı Stego Solver · CTF file triage</title>
+  <meta name="description" content="Inspect CTF files locally. Dayı reports steganography and file forensics findings with their sources.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Dayı Stego Solver">
+  <meta property="og:title" content="Dayı Stego Solver · CTF file triage">
+  <meta property="og:description" content="Inspect CTF files locally. Dayı reports steganography and file forensics findings with their sources.">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="canonical" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="alternate" hreflang="tr" href="./">
+  <link rel="alternate" hreflang="en" href="./en.html">
+  <link rel="alternate" hreflang="x-default" href="./">
+  <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="layout header-inner">
+      <a class="brand" href="#overview">
+        <img src="./assets/dayi-mark.svg" alt="" width="36" height="36">
+        <span>Dayı Stego Solver</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#pipeline">Analysis</a>
+        <a href="#reports">Reports</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <nav class="languages" aria-label="Select language">
+        <a href="./" lang="tr" hreflang="tr" data-language="tr">Türkçe</a>
+        <a href="./en.html" lang="en" hreflang="en" data-language="en" aria-current="true">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout" id="main" tabindex="-1">
+    <section class="hero" id="overview" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow">CTF file triage</p>
+        <h1 id="hero-title">Follow the<br><span>evidence.</span></h1>
+        <p class="lead">Dayı reads CTF files by content, runs relevant analyzers and shows where each flag match came from.</p>
+        <div class="actions">
+          <a class="action" href="#install">Install and run a scan</a>
+          <a class="plain-link" href="https://github.com/MacallanTheRoot/DayiStegoSolver">Source code <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <figure class="terminal" id="demo" aria-labelledby="demo-title">
+        <figcaption class="terminal-heading">
+          <strong id="demo-title">First scan</strong>
+          <span>Published v4.5.2</span>
+        </figcaption>
+        <pre class="terminal-log" tabindex="0"><code><span class="prompt">$</span> printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
+<span class="prompt">$</span> dayi scan sample.txt --output first-report.txt</code></pre>
+        <p class="terminal-note">Try this synthetic sample in your terminal after installation.</p>
+      </figure>
+    </section>
+
+    <section class="section" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="section-heading">
+        <h2 id="pipeline-title">Analysis pipeline</h2>
+        <p>The first reported flag can stop the scan early. Main offers full scan. File type, installed tools and wordlists determine which stages run.</p>
+      </div>
+      <ol class="phases" role="list">
+        <li data-phase="CONCURRENT">
+          <details>
+            <summary>Initial analysis</summary>
+            <p>Eligible plugins examine evidence such as file data, metadata and printable text concurrently.</p>
+          </details>
+        </li>
+        <li data-phase="ARCHIVE">
+          <details>
+            <summary>Archives and follow-up analysis</summary>
+            <p>Eligible inputs can reach archive, document, text, QR and OCR analysis.</p>
+          </details>
+        </li>
+        <li data-phase="MINI_BRUTE_FORCE">
+          <details>
+            <summary>Small password list</summary>
+            <p>Eligible tools try the short password list collected during the scan.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_PRIMARY">
+          <details>
+            <summary>Main wordlist</summary>
+            <p>StegSeek tries the supplied wordlist when eligible.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_FALLBACK">
+          <details>
+            <summary>Wordlist fallback</summary>
+            <p>Steghide uses the main wordlist when its conditions are met.</p>
+          </details>
+        </li>
+        <li data-phase="MAIN_FINAL">
+          <details>
+            <summary>Final wordlist attempt</summary>
+            <p>OutGuess uses the main wordlist when its conditions are met.</p>
+          </details>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="formats" aria-labelledby="formats-title">
+      <div class="section-heading">
+        <h2 id="formats-title">What can Dayı inspect?</h2>
+        <p>Coverage depends on the file, available tools and analysis limits.</p>
+      </div>
+      <dl class="format-grid">
+        <div><dt>Images</dt><dd>PNG and BMP bit analysis. Metadata, QR and OCR on eligible images.</dd></div>
+        <div><dt>Archives and text</dt><dd>ZIP discovery and bounded extraction. Text steganography and nested Hex/Base64.</dd></div>
+        <div><dt>Documents</dt><dd>OpenXML, OpenDocument and RTF. PDF and OLE/VBA with optional packages.</dd></div>
+        <div><dt>Packet captures</dt><dd>Passive PCAP and PCAPNG analysis through Scapy.</dd></div>
+      </dl>
+      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#english">undefined <span aria-hidden="true">↗</span></a></p>
+    </section>
+
+    <section class="section" id="reports" aria-labelledby="reports-title">
+      <div class="section-heading">
+        <p class="eyebrow">Reports</p>
+        <h2 id="reports-title">See where a match came from.</h2>
+        <p>A reported flag is a pattern match or a candidate. Check its source and evidence to verify a challenge answer.</p>
+      </div>
+      <div class="pair">
+        <div class="panel"><h3>Published v4.5.2</h3><p>TXT, unversioned JSON files and optional Markdown writeups.</p></div>
+        <div class="panel"><h3>Current main</h3><p>JSON v3 with scan status, evidence confidence and artifact provenance when observed. Offline HTML is also available.</p></div>
+      </div>
+      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#english">Report formats and evidence <span aria-hidden="true">↗</span></a></p>
+      <aside class="notice" aria-labelledby="redact-title">
+        <h3 id="redact-title">Report redaction · main only</h3>
+        <p><code>--redact</code> masks selected credential and URL values in TXT and JSON reports, including JSON on stdout. Flag fields, terminal output and logs are unmasked. HTML and Markdown writeups are refused with the option. Review the report before sharing.</p>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#redacted-reports---redact">Redaction scope and limitations <span aria-hidden="true">↗</span></a>
+      </aside>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="section-heading">
+        <h2 id="install-title">Install and run.</h2>
+        <p>Use CPython 3.10–3.13. The core has no mandatory third-party runtime dependencies.</p>
+      </div>
+      <div class="pair" id="releases">
+        <div class="panel">
+          <h3>Published release</h3>
+          <p>Download the v4.5.2 wheel, source archive and SHA256SUMS from the same GitHub release. Verify both archives before installing.</p>
+          <div class="actions">
+            <a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 downloads</a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#english">Installation and verification <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Current main</h3>
+          <p>A source install adds full scan, language options, quiet mode and JSON on stdout. You can also build the local Docker image from source.</p>
+          <div class="text-links">
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#install-current-main">Source installation and Docker <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/USAGE.md#english">Command-line options <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="security" aria-labelledby="security-title">
+      <div class="section-heading">
+        <h2 id="security-title">Working with unknown files</h2>
+        <p>Dayı and its tools process inputs with your permissions. Worker resource and time controls leave filesystem and network access governed by the environment. Open unknown files in a disposable environment.</p>
+      </div>
+      <div class="actions">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#english">Security model and limits <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#reporting-a-vulnerability">Report a vulnerability privately <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Common questions</h2>
+      <div class="faq">
+        <details>
+          <summary>Why did Dayı stop after the first flag?</summary>
+          <p>The default scan can stop after the first reported flag. Main’s <code>--full-scan</code> disables that stop. Plugin and analysis limits still apply.</p>
+        </details>
+        <details>
+          <summary>Can I scan without every optional tool?</summary>
+          <p>The core works. Missing tools or packages reduce the analysis coverage that depends on them. Run <code>dayi doctor</code> to check your installation.</p>
+        </details>
+        <details>
+          <summary>Does a scan use the network?</summary>
+          <p>CTFd and Discord notifications are optional. External tools have the network access allowed by their environment.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="layout footer-inner">
+      <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
+      <div class="footer-links">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#english">Guides</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Release notes</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Report an issue</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT license</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

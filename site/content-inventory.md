@@ -87,9 +87,7 @@ have their own schema version. [Release notes](../RELEASE_NOTES_v4.5.2.md#compat
 | Main | Build a local non-root container from the repository. The documented scan disables networking and mounts the sample read-only. | Depodan kök yetkisi olmayan yerel bir konteyner imajı oluştur. Kılavuzdaki tarama ağı kapatır ve örneği salt okunur bağlar. | [Dockerfile](../Dockerfile) · [Container instructions](../docs/INSTALLATION.md#container) |
 | Main | CTFd and Discord are optional. Their traffic is separate from local file analysis. Read the setup and transport limitations before enabling them. | CTFd ve Discord isteğe bağlıdır. Ağ trafiği yerel dosya analizinden ayrıdır. Etkinleştirmeden önce yapılandırma ve bağlantı sınırlarını oku. | [Integration guide](../docs/INTEGRATIONS.md#english) · [Türkçe](../docs/INTEGRATIONS.md#turkish) · [Notification limits](../tests/test_notification_limits.py) |
 
-Report redaction has no public-copy entry in this snapshot. Recheck the
-merged CLI and its exact scope before adding one.
-[Redaction PR](https://github.com/MacallanTheRoot/DayiStegoSolver/pull/37)
+| Main | Optional `--redact` masks selected credentials and URL values in TXT and JSON reports, including JSON on stdout. Flag fields, terminal output and logs can still expose data. The CLI refuses combinations with HTML or Markdown writeups. Review the result before sharing. | İsteğe bağlı `--redact`, stdout'a yazılan JSON dahil TXT ve JSON raporlarında seçili kimlik bilgilerini ve URL değerlerini maskeler. Flag alanları, terminal çıktısı ve günlükler hassas veri içerebilir. HTML ve Markdown writeup ile birlikte kullanılamaz. Paylaşmadan önce raporu incele. | [Merged CLI contract](../dayi/cli.py) · [English scope and limits](../docs/REPORTING.md#redacted-reports---redact) · [Türkçe kapsam ve sınırlar](../docs/REPORTING.md#maskelenmiş-raporlar---redact) · [PR #37](https://github.com/MacallanTheRoot/DayiStegoSolver/pull/37) |
 
 ## Limitations to carry into both languages
 
