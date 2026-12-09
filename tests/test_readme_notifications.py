@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
 def _semantic_text(value: str) -> str:
@@ -13,7 +13,7 @@ def _semantic_text(value: str) -> str:
 class NotificationDocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.text = README.read_text(encoding="utf-8")
+        cls.text = (DOCS / "INTEGRATIONS.md").read_text(encoding="utf-8")
         cls.lowered = cls.text.lower()
         cls.semantic = _semantic_text(cls.text)
 
@@ -100,14 +100,15 @@ class NotificationDocumentationTests(unittest.TestCase):
 
     def test_required_usage_examples_are_present_without_real_secret_shapes(self) -> None:
         for example in (
-            "export DAYI_CTFD_URL=https://ctfd.example",
-            "export DAYI_CTFD_TOKEN=TOKEN_REDACTED",
-            "export DAYI_DISCORD_WEBHOOK_URL=https://discord.example/webhook",
-            "dayi scan challenge.jpg --challenge-id 43",
-            "dayi scan challenge.jpg --writeup writeup.md",
+            "DAYI_CTFD_URL=https://ctfd.example",
+            "DAYI_CTFD_TOKEN=TOKEN_REDACTED",
+            "DAYI_DISCORD_WEBHOOK_URL=https://discord.example/webhook",
+            "`--challenge-id 43`",
             "dayi doctor --json",
         ):
             self.assertIn(example, self.text)
+        reporting = (DOCS / "REPORTING.md").read_text(encoding="utf-8")
+        self.assertIn("dayi scan sample.txt --format txt --output report.txt --writeup notes.md", reporting)
         self.assertIsNone(
             re.search(r"(?i)(?:token|webhook)[=:][A-Za-z0-9_-]{24,}", self.text)
         )

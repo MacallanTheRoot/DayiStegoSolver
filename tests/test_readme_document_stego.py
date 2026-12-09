@@ -15,14 +15,14 @@ def _semantic_text(value: str) -> str:
 class DocumentStegoDocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        cls.semantic = _semantic_text(cls.readme)
+        cls.guide = (ROOT / "docs" / "ANALYSIS.md").read_text(encoding="utf-8")
+        cls.semantic = _semantic_text(cls.guide)
         cls.changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_english_and_turkish_document_scope_is_explicit(self) -> None:
-        self.assertIn("`document_stego_scanner`", self.readme)
+        self.assertIn("`document_stego_scanner`", self.guide)
         for document_type in ("XLSX/XLSM", "PPTX/PPTM", "ODT/ODS/ODP", "RTF"):
-            self.assertIn(document_type, self.readme)
+            self.assertIn(document_type, self.guide)
         for concept in ("document analysis", "belge analizi", "format corpus dependent"):
             self.assertIn(concept, self.semantic)
         self.assertRegex(self.semantic, r"do(?:es)? not claim complete")
@@ -42,7 +42,7 @@ class DocumentStegoDocumentationTests(unittest.TestCase):
         for term in (
             "128 MiB", "5,000", "32 MiB", "256 MiB", "16 MiB",
         ):
-            self.assertIn(term, self.readme)
+            self.assertIn(term, self.guide)
         for bound in ("media at 100", "embedded objects at 50", "depth 3"):
             self.assertIn(bound, self.semantic)
 
