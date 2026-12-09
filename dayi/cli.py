@@ -579,7 +579,7 @@ def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
                     raise OSError("stdout did not accept the scan output")
                 remaining = remaining[written:]
             buffer.flush()
-    except (OSError, UnicodeEncodeError) as exc:
+    except (OSError, ValueError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else None
         logger.error(message("cli.output.stdout_error", reason=reason or type(exc).__name__))
         return False
@@ -609,6 +609,7 @@ def _redirect_writeup_diagnostics() -> Iterator[None]:
                     stack.callback(os.close, saved)
                     os.dup2(diagnostic_fd, output_fd, inheritable=inheritable)
                     stack.callback(os.dup2, saved, output_fd, inheritable=inheritable)
+                    stack.callback(output.flush)
         yield
 
 
@@ -629,19 +630,22 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
         Exit code.
     """
     json_stdout = _json_to_stdout(args)
+    stream_mode = args.quiet or json_stdout
     try:
         logger = setup_logger(
             name="dayi",
             log_file=args.log_file,
             verbose=args.verbose,
-            console_stream=sys.stderr if args.quiet or json_stdout else sys.stdout,
+            console_stream=sys.stderr if stream_mode else sys.stdout,
+            console_enabled=not stream_mode or sys.stderr is not None,
             quiet=args.quiet,
         )
     except OSError as exc:
-        print(
-            message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
-            file=sys.stderr,
-        )
+        if sys.stderr is not None:
+            print(
+                message("cli.output.log_error", details=_describe_output_error(exc, args.log_file)),
+                file=sys.stderr,
+            )
         return 1
 
     logger.info(message("persona.banner.start", version=__version__))
@@ -685,7 +689,7 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
                 logger.debug("[*] DAYI_CTFSHIT_PATH seçildi.")
             logger.info(message("cli.output.writeup_started"))
             try:
-                diagnostics = _redirect_writeup_diagnostics() if args.quiet or json_stdout else nullcontext()
+                diagnostics = _redirect_writeup_diagnostics() if stream_mode else nullcontext()
                 with diagnostics:
                     export_markdown_writeup(
                         report,
@@ -746,7 +750,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     try:
         exit_code = asyncio.run(async_main(args))
     except KeyboardInterrupt:
-        print(message("cli.scan.interrupted"), file=sys.stderr if args.quiet or _json_to_stdout(args) else sys.stdout)
+        diagnostics = sys.stderr if args.quiet or _json_to_stdout(args) else sys.stdout
+        if diagnostics is not None:
+            print(message("cli.scan.interrupted"), file=diagnostics)
         exit_code = 130
 
     return exit_code

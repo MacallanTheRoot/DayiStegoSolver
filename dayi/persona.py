@@ -143,6 +143,7 @@ def setup_logger(
     verbose: bool = False,
     *,
     console_stream: TextIO | None = None,
+    console_enabled: bool = True,
     quiet: bool = False,
 ) -> logging.Logger:
     """
@@ -160,12 +161,14 @@ def setup_logger(
             logger.removeHandler(handler)
             handler.close()
 
-    console = logging.StreamHandler(
-        console_stream if console_stream is not None else sys.stdout
-    )
+    console: logging.Handler
+    if console_enabled:
+        console = logging.StreamHandler(console_stream if console_stream is not None else sys.stdout)
+        console.setLevel(logging.WARNING if quiet else logging.DEBUG if verbose else logging.INFO)
+        console.setFormatter(DayiFormatter("%(message)s"))
+    else:
+        console = logging.NullHandler()
     console._dayi_owned = True  # type: ignore[attr-defined]
-    console.setLevel(logging.WARNING if quiet else logging.DEBUG if verbose else logging.INFO)
-    console.setFormatter(DayiFormatter("%(message)s"))
     logger.addHandler(console)
 
     if log_file:
