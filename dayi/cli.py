@@ -52,6 +52,7 @@ from dayi.runner import (
     WorkspaceConfigurationError,
     validate_workspace_parent,
 )
+from dayi.redaction import redact_report
 from dayi.reporter import (
     JsonReportSerializationError, ScanReport, export_markdown_writeup, report_output_path,
     serialize_json_report, write_report,
@@ -177,6 +178,11 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
         choices=["txt", "json", "html"],
         default="txt",
         help=message("cli.help.format"),
+    )
+    parser.add_argument(
+        "--redact",
+        action="store_true",
+        help=message("cli.help.redact"),
     )
     parser.add_argument(
         "--timeout", "-t",
@@ -412,8 +418,19 @@ def parse_cli_args(
     with use_message_mode(mode):
         active_parser = parser if parser is not None else build_arg_parser()
         args = active_parser.parse_args(tokens)
+        if getattr(args, "redact", False) and (args.format == "html" or args.writeup is not None):
+            active_parser.error(message("cli.error.redact_unsupported"))
     args.message_mode = _select_message_mode(getattr(args, "lang", None), getattr(args, "neutral", False))
     return args
+
+
+def _configured_secrets(args: argparse.Namespace) -> tuple[str, ...]:
+    """CTFd token and Discord webhook values from the CLI and the environment."""
+    values = (
+        args.ctfd_token, args.webhook,
+        os.environ.get("DAYI_CTFD_TOKEN"), os.environ.get("DAYI_DISCORD_WEBHOOK_URL"),
+    )
+    return tuple(value for value in values if value)
 
 
 def _json_to_stdout(args: argparse.Namespace) -> bool:
@@ -677,14 +694,16 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
 
     if report is not None:
         output_path: Path = args.output
+        # A masked copy: ``report`` keeps the real values for other outputs.
+        written = redact_report(report, _configured_secrets(args)) if args.redact else report
         try:
             if json_stdout:
-                if not _write_scan_stdout(serialize_json_report(report), logger):
+                if not _write_scan_stdout(serialize_json_report(written), logger):
                     exit_code = exit_code or 1
             elif args.format == "html":
-                write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
+                write_report(written, output_path, fmt=args.format, protected_source=Path(report.target_file))
             else:
-                write_report(report, output_path, fmt=args.format)
+                write_report(written, output_path, fmt=args.format)
         except JsonReportSerializationError:
             logger.error(message("cli.output.invalid_json"))
             return exit_code or 1

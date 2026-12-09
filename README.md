@@ -70,7 +70,7 @@ Use the release tag or the Git commit you installed to tell them apart. See the
 | --- | --- | --- |
 | Analysis | Stops on the first reported flag | Same default, with opt-in `--full-scan` |
 | Terminal | Default Turkish persona | Adds `--neutral`, `--lang en`, and `DAYI_LANG` |
-| Output | Named TXT and unversioned JSON, optional Markdown writeup | JSON v3 with provenance and confidence, offline HTML, `--quiet`, and JSON stdout |
+| Output | Named TXT and unversioned JSON, optional Markdown writeup | JSON v3 with provenance and confidence, offline HTML, `--quiet`, JSON stdout, and opt-in `--redact` for TXT and JSON |
 | Exit status | 0 for a successful scan, typically 1 for runtime errors, 130 for cancellation | Adds opt-in `--flag-exit-code` (2 for a successful scan with no flag) |
 | Distribution | GitHub wheel, sdist, and checksums | Also builds a local container and produces checksummed CI archives |
 
@@ -171,7 +171,7 @@ Ayırt etmek için kurduğun sürüm etiketine veya Git commit kimliğine bak.
 | --- | --- | --- |
 | Analiz | İlk bildirilen flag'de durur | Aynı varsayılan davranış, isteğe bağlı `--full-scan` |
 | Terminal | Dayı üslubuyla Türkçe | Ek olarak `--neutral`, `--lang en` ve `DAYI_LANG` |
-| Çıktı | Dosyaya TXT ve sürümsüz JSON, isteğe bağlı Markdown | Kaynak zinciri ve güven bilgisiyle JSON v3, çevrimdışı HTML, `--quiet` ve standart çıktıya JSON |
+| Çıktı | Dosyaya TXT ve sürümsüz JSON, isteğe bağlı Markdown | Kaynak zinciri ve güven bilgisiyle JSON v3, çevrimdışı HTML, `--quiet`, standart çıktıya JSON ve TXT ile JSON için isteğe bağlı `--redact` |
 | Çıkış durumu | Başarılı taramada 0, çalışma hatasında genellikle 1, iptalde 130 | Ek olarak isteğe bağlı `--flag-exit-code` (başarılı taramada flag yoksa 2) |
 | Dağıtım | GitHub'da wheel, kaynak arşivi ve sağlama toplamları | Ek olarak yerel konteyner derlemesi ve CI sağlama toplamlı arşivleri |
 

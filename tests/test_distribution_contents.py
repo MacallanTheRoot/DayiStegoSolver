@@ -143,6 +143,13 @@ class DistributionContentsTests(unittest.TestCase):
             with self.assertRaisesRegex(DistributionValidationError, "CONTRIBUTING.md"):
                 validate_sdist(sdist)
 
+    def test_sdist_requires_reporting_guide(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            sdist = Path(temp_dir) / SDIST_NAME
+            _write_sdist(sdist, omitted="docs/REPORTING.md")
+            with self.assertRaisesRegex(DistributionValidationError, "docs/REPORTING.md"):
+                validate_sdist(sdist)
+
     def test_duplicate_wheel_member_is_rejected(self) -> None:
         with TemporaryDirectory() as temp_dir:
             wheel = Path(temp_dir) / "duplicate.whl"

@@ -6,6 +6,16 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Added
 
+- `--redact` masks secrets in TXT and JSON reports, including JSON written to
+  stdout: credential values (the key name stays), URL user info, query values
+  and fragments in tool output and finding text, and the configured CTFd
+  token and Discord webhook URL (any nonempty length) in report data. Flags
+  are never masked in flag fields. Schema version 3, its keys and structural
+  values, confidence and provenance are unchanged, and reports without
+  `--redact` are unchanged. `--redact` cannot be combined with `--format html`
+  or `--writeup`; terminal output, stderr and log files are not redacted and
+  can contain sensitive data. See `docs/REPORTING.md`.
+
 - `SECURITY.md`: supported versions, private vulnerability reporting through
   GitHub, scope and trust assumptions. Included in the source distribution.
 - Extracted files larger than 8 MiB (binwalk, zip_cracker, the steghide
