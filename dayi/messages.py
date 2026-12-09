@@ -132,6 +132,7 @@ _TR: dict[str, str] = {
     "cli.output.reason.symlink-parent": "yoldaki bir klasör sembolik bağlantı; takip etmiyorum",
     "cli.output.reason.unsupported-platform": "bu platformda güvenli yazma desteklenmiyor",
     "cli.output.report_error": "[✗] Yeğenim raporu yazamadım: {details}",
+    "cli.output.stdout_error": "[✗] Yeğenim standart çıktıya yazamadım: {reason}",
     "cli.output.report_ready": "\n[✓] Rapor hazır yeğenim! → {path}",
     "cli.output.writeup_error": "[✗] Yeğenim write-up dosyasını yazamadım: {details}",
     "cli.output.writeup_started": "[*] Write-up hazırlanıyor... Dayı kalemini eline aldı yeğenim!",

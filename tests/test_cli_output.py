@@ -29,9 +29,12 @@ async def scan(context):
     logger.info("fixture progress")
     context.report_progress(1, 2)
     logger.warning("fixture warning")
-    if context.target.name == "cancel.txt":
+    if context.target.name.startswith("cancel"):
         raise asyncio.CancelledError
-    flags = ["CTF{sample}"] if "find" in context.target.name else []
+    if context.target.name == "find-unicode.txt":
+        flags = ["CTF{örnek}"]
+    else:
+        flags = ["CTF{sample}"] if "find" in context.target.name else []
     return ToolResult("fixture", [], 0, "", "", flags, 0.0)
 
 # Exercise the interactive stream path even though the parent captures stdout.
@@ -50,14 +53,25 @@ def run_scan(tmp_path):
     script.write_text(_SCAN_FIXTURE, encoding="utf-8")
     package_root = Path(cli.__file__).resolve().parents[1]
 
-    def run(target, *options):
+    def run(target, *options, stdout_encoding=None, closed_stdout=False):
         if target != "missing.txt":
             (tmp_path / target).write_text("synthetic", encoding="utf-8")
         env = {"PATH": os.defpath, "PYTHONPATH": str(package_root), "PYTHONUTF8": "1"}
-        return subprocess.run(
-            [sys.executable, str(script), "scan", target, *options],
-            cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
-        )
+        if stdout_encoding is not None:
+            env["PYTHONIOENCODING"] = stdout_encoding
+        output = subprocess.PIPE
+        if closed_stdout:
+            read_end, output = os.pipe()
+            os.close(read_end)
+        try:
+            return subprocess.run(
+                [sys.executable, str(script), "scan", target, *options],
+                cwd=tmp_path, env=env, stdout=output, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", timeout=20,
+            )
+        finally:
+            if closed_stdout:
+                os.close(output)
 
     return run
 
@@ -83,6 +97,40 @@ def test_json_stdout_is_one_report_even_with_progress_and_warning(run_scan, tmp_
     assert "fixture warning" in result.stderr
     assert ("fixture progress" in result.stderr) is not quiet
     assert not (tmp_path / "-.json").exists()
+
+
+def test_json_output_dash_path_alias_still_writes_a_file(run_scan, tmp_path):
+    result = run_scan("find.txt", "--format", "json", "--output", "./-")
+    assert result.returncode == 0
+    assert json.loads((tmp_path / "-.json").read_text(encoding="utf-8"))["all_flags_found"] == ["CTF{sample}"]
+    assert "fixture progress" in result.stdout
+
+
+@pytest.mark.parametrize("mode", ["quiet", "json"])
+def test_scan_streams_use_utf8_even_with_ascii_stdout(run_scan, mode):
+    options = ["--quiet"] if mode == "quiet" else ["--format", "json", "--output=-"]
+    result = run_scan("find-unicode.txt", *options, stdout_encoding="ascii:strict")
+    assert result.returncode == 0
+    if mode == "quiet":
+        assert result.stdout == "CTF{örnek}\n"
+    else:
+        assert json.loads(result.stdout)["all_flags_found"] == ["CTF{örnek}"]
+
+
+@pytest.mark.parametrize(("target", "options", "expected"), [
+    ("find.txt", ["--quiet", "-o", "scan"], 1),
+    ("find.txt", ["--format", "json", "--output=-"], 1),
+    ("cancel.txt", ["--format", "json", "--output=-"], 130),
+])
+def test_stdout_failure_keeps_scan_error_and_cancellation_codes(run_scan, tmp_path, target, options, expected):
+    result = run_scan(target, "--lang", "en", "--flag-exit-code", *options, closed_stdout=True)
+    assert result.returncode == expected
+    assert not result.stdout
+    assert "Could not write to stdout" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "Exception ignored" not in result.stderr
+    if "--quiet" in options:
+        assert (tmp_path / "scan.txt").is_file()
 
 
 @pytest.mark.parametrize("options", [("--quiet",), ("--format", "json", "--output", "-")])

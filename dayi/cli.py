@@ -27,6 +27,8 @@ GRACEFUL SHUTDOWN: KeyboardInterrupt → asyncio task cancelled → integration
 """
 import argparse
 import asyncio
+import io
+import logging
 import os
 import sys
 from pathlib import Path
@@ -107,6 +109,14 @@ def _select_message_mode(lang: str | None, neutral: bool) -> MessageMode:
     return "tr"
 
 
+class _ReportOutputPath(argparse.Action):
+    """Keep the exact dash token distinct from ordinary file paths."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.output_dash = values == "-"
+        setattr(namespace, self.dest, Path(values))
+
+
 def _build_scan_parent_parser() -> argparse.ArgumentParser:
     """
     Build and return the CLI argument parser.
@@ -147,7 +157,7 @@ def _build_scan_parent_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output", "-o",
         metavar=message("cli.metavar.output"),
-        type=Path,
+        action=_ReportOutputPath,
         default=Path("dayi_rapor"),
         help=message("cli.help.output"),
     )
@@ -403,7 +413,7 @@ def parse_cli_args(
 
 
 def _json_to_stdout(args: argparse.Namespace) -> bool:
-    return args.format == "json" and args.output == Path("-")
+    return args.format == "json" and getattr(args, "output_dash", False)
 
 
 def _select_ctfshit_path(cli_path: Path | None) -> tuple[Path | None, str | None]:
@@ -545,6 +555,31 @@ def _describe_output_error(exc: OSError, path: object) -> str:
     return message("cli.output.error_details", reason=reason, filename=filename)
 
 
+def _write_scan_stdout(text: str, logger: logging.Logger) -> bool:
+    """Write a UTF-8 scan result regardless of the selected terminal encoding."""
+    try:
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is None:
+            print(text, flush=True)
+        else:
+            if isinstance(buffer, io.BufferedWriter):
+                # A broken pipe must not leave pending bytes for interpreter shutdown.
+                buffer.flush()
+                buffer = buffer.raw
+            remaining = memoryview((text + "\n").encode("utf-8"))
+            while remaining:
+                written = buffer.write(remaining)
+                if not written:
+                    raise OSError("stdout did not accept the scan output")
+                remaining = remaining[written:]
+            buffer.flush()
+    except (OSError, UnicodeEncodeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else None
+        logger.error(message("cli.output.stdout_error", reason=reason or type(exc).__name__))
+        return False
+    return True
+
+
 async def async_main(args: argparse.Namespace) -> int:
     """Run a scan in the presentation mode chosen by the parser."""
     with use_message_mode(getattr(args, "message_mode", "tr")):
@@ -586,7 +621,8 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
         output_path: Path = args.output
         try:
             if json_stdout:
-                print(serialize_json_report(report), flush=True)
+                if not _write_scan_stdout(serialize_json_report(report), logger):
+                    return exit_code or 1
             elif args.format == "html":
                 write_report(report, output_path, fmt=args.format, protected_source=Path(report.target_file))
             else:
@@ -601,9 +637,9 @@ async def _run_scan_command(args: argparse.Namespace) -> int:
             return exit_code or 1
         if not json_stdout:
             logger.info(message("cli.output.report_ready", path=report_output_path(output_path, args.format)))
-            if args.quiet:
-                for flag in report.all_flags:
-                    print(flag)
+            if args.quiet and report.all_flags:
+                if not _write_scan_stdout("\n".join(report.all_flags), logger):
+                    return exit_code or 1
 
         # ── v3.0 Writeup generation ───────────────────────────────────────────
         if args.writeup is not None:

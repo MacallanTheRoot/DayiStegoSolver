@@ -11,6 +11,7 @@ import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Iterator
 
@@ -439,6 +440,7 @@ async def run_zip_cracker(
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="dayi-zip") as executor:
         worker = loop.run_in_executor(
             executor,
+            copy_context().run,
             functools.partial(
                 _crack_archives_sync, limits=limits, provenance=provenance, materialized=materialized,
             ),

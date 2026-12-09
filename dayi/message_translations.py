@@ -124,6 +124,7 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
     "cli.output.reason.unsupported-platform": ("platform güvenli yazmayı desteklemiyor",
                                                 "platform does not support safe output"),
     "cli.output.report_error": ("Rapor yazılamadı: {details}", "Could not write report: {details}"),
+    "cli.output.stdout_error": ("Standart çıktıya yazılamadı: {reason}", "Could not write to stdout: {reason}"),
     "cli.output.report_ready": ("\nRapor yazıldı: {path}", "\nReport written: {path}"),
     "cli.output.writeup_error": ("Markdown raporu yazılamadı: {details}", "Could not write the Markdown report: {details}"),
     "cli.output.writeup_started": ("Markdown raporu hazırlanıyor.", "Preparing the Markdown write-up."),
