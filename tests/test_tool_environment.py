@@ -224,12 +224,17 @@ class ParentEnvironmentTests(_ProbeCase):
         self.assert_parent_unchanged()
 
 
+def _run_and_return_code(command: list[str]) -> int:
+    # Worker results are limited to plain values and listed classes (T3.7).
+    return subprocess.run(command).returncode
+
+
 class IsolatedWorkerEnvironmentTests(_ProbeCase):
     async def test_programs_started_by_a_worker_do_not_receive_credentials(self) -> None:
-        completed = await _base.async_run_isolated(
-            subprocess.run, [str(self.helper)], timeout=60.0,
+        returncode = await _base.async_run_isolated(
+            _run_and_return_code, [str(self.helper)], timeout=60.0,
         )
-        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(returncode, 0)
         self.assert_scrubbed()
         self.assert_parent_unchanged()
 

@@ -306,11 +306,11 @@ Python process, which adds about 10 ms to each tool start. Lower limits that
 already apply to Dayı are kept. `dayi doctor` version checks run without these
 limits.
 
-External tools, the programs they start and the programs Dayı's isolated
-workers start do not receive `DAYI_CTFD_TOKEN` or `DAYI_DISCORD_WEBHOOK_URL`;
-every other environment variable is passed on unchanged. A worker process
-itself still starts with both variables, and other secrets in your environment
-still reach the tools, so do not run Dayı with credentials you do not want a
+External tools and the programs they start do not receive `DAYI_CTFD_TOKEN`
+or `DAYI_DISCORD_WEBHOOK_URL`. On POSIX systems Dayı's isolated workers and
+the programs they start do not receive them either. Every other environment
+variable is passed on unchanged, so other secrets in your environment still
+reach tools and workers; do not run Dayı with credentials you do not want a
 compromised tool to read.
 
 Run Dayı through the installed `dayi` command. `python -m dayi` normally puts
@@ -1223,11 +1223,11 @@ util-linux `prlimit` (`/usr/bin/prlimit` veya `/bin/prlimit`) ile, o yoksa kısa
 ekler. Dayı için zaten geçerli olan daha düşük sınırlar korunur. `dayi doctor`
 sürüm kontrolleri bu sınırlar olmadan çalışır.
 
-Harici araçlar, onların başlattığı programlar ve Dayı'nın izole worker'larının
-başlattığı programlar `DAYI_CTFD_TOKEN` ve `DAYI_DISCORD_WEBHOOK_URL`
-değişkenlerini almaz; diğer tüm ortam değişkenleri olduğu gibi aktarılır.
-Worker sürecinin kendisi bu iki değişkenle başlamaya devam eder ve ortamındaki
-diğer gizli bilgiler araçlara ulaşmaya devam eder; bu yüzden ele geçirilmiş bir
+Harici araçlar ve onların başlattığı programlar `DAYI_CTFD_TOKEN` ve
+`DAYI_DISCORD_WEBHOOK_URL` değişkenlerini almaz. POSIX sistemlerde Dayı'nın
+izole worker'ları ve onların başlattığı programlar da bu değişkenleri almaz.
+Diğer tüm ortam değişkenleri olduğu gibi aktarılır; bu yüzden ortamındaki diğer
+gizli bilgiler araçlara ve worker'lara ulaşmaya devam eder. Ele geçirilmiş bir
 aracın okumasını istemediğin kimlik bilgileriyle Dayı'yı çalıştırma.
 
 Dayı'yı kurulu `dayi` komutuyla çalıştır. `python -m dayi` normalde bulunduğun

@@ -732,9 +732,10 @@ class SpawnLauncherTests(unittest.TestCase):
             start_spawn_process(_Process())  # type: ignore[arg-type]
 
         self.assertIs(mp_util.spawnv_passfds, original)
-        if not getattr(sys.flags, "safe_path", False) and (
+        # POSIX starts always pass through the credential-free launcher (T3.7).
+        if os.name == "posix" or (not getattr(sys.flags, "safe_path", False) and (
             sys.version_info < (3, 11) or sys.flags.ignore_environment
-        ):
+        )):
             self.assertIsNot(seen[0], original)
         else:
             self.assertIs(seen[0], original)

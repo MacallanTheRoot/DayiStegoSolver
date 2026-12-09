@@ -101,13 +101,25 @@ All notable changes to Dayı Stego Solver are documented here.
   `DAYI_CTFD_TOKEN` and `DAYI_DISCORD_WEBHOOK_URL`. Both are removed from the
   environment of every tool Dayı starts (with either limit mechanism, and
   also with the limits disabled), of the programs those tools start, and of
-  the `dayi doctor` version and Tesseract language checks. Isolated workers
-  remove them before running a parser, so programs a worker starts, such as
-  Tesseract for OCR, do not receive them; the worker process itself still
-  starts with them. All other variables, including `PATH`, `HOME`, locale,
-  proxy settings and the other `DAYI_*` settings, are passed on unchanged.
-  Dayı's own environment is not modified, and its CTFd and Discord clients
-  still read both variables.
+  the `dayi doctor` version and Tesseract language checks. On POSIX systems,
+  isolated workers (the parser workers and the `--flag` pattern worker) also
+  start without them, so neither a worker nor a program it starts, such as
+  Tesseract for OCR, receives them. Each worker start goes through a short
+  isolated Python step that removes both variables and then becomes the
+  worker; this adds about 10 ms per worker start. All other variables,
+  including `PATH`, `HOME`, locale, proxy settings and the other `DAYI_*`
+  settings, are passed on unchanged. Dayı's own environment is not modified,
+  and its CTFd and Discord clients still read both variables.
+- Results from isolated parser workers are no longer loaded with an
+  unrestricted `pickle.loads`. Dayı rebuilds only its own result types,
+  paths and plain values; a response containing any other object is rejected
+  with an error before anything in it is constructed or called. Exceptions are
+  sent as data (class names, plain arguments and message) instead of pickled
+  objects. Dayı raises the same class for built-in and Dayı exceptions and
+  for `urllib` errors; an exception from a third-party parser is raised as
+  its nearest built-in or Dayı base class and keeps its original class name
+  and message, so skip reasons in reports read as before. Malformed,
+  truncated or missing responses are reported as worker errors.
 - **Breaking:** the optional ctfshit writeup exporter is no longer found
   automatically next to a Dayı source checkout. Previously a `ctfshitcli` or
   `ctfshit` directory beside or inside the checkout, for example one extracted
