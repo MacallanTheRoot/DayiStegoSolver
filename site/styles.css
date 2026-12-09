@@ -1,0 +1,102 @@
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("./assets/fonts/instrument-sans.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+:root {
+  /* Palette */
+  --ink-950: #081416;
+  --ink-900: #102023;
+  --ink-800: #192d30;
+  --ink-650: #314b4e;
+  --ink-450: #76958f;
+  --ink-200: #b4c9c5;
+  --ink-050: #edf7f4;
+  --mint-200: #9af5d2;
+  --mint-300: #73e7ba;
+  --mint-400: #57cda4;
+  --amber-300: #ffcf79;
+  --sky-300: #a4d8ff;
+  --coral-300: #ffaaa4;
+
+  /* Spacing and dimensions */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-24: 6rem;
+  --radius-2: 0.5rem;
+  --radius-3: 0.75rem;
+
+  /* Surfaces and foregrounds */
+  color-scheme: dark;
+  --color-page: var(--ink-950);
+  --color-surface: var(--ink-900);
+  --color-surface-raised: var(--ink-800);
+  --color-text: var(--ink-050);
+  --color-text-muted: var(--ink-200);
+  --color-accent: var(--mint-300);
+  --color-accent-hover: var(--mint-200);
+  --color-accent-active: var(--mint-400);
+  --color-on-accent: var(--ink-950);
+  --color-flag: var(--amber-300);
+  --color-attention: var(--amber-300);
+  --color-error: var(--coral-300);
+  --color-focus: var(--sky-300);
+  --color-divider: var(--ink-650);
+  --color-control-border: var(--ink-450);
+
+  /* Type and layout */
+  --font-prose: "Instrument Sans", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, monospace;
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-lead: 1.1875rem;
+  --text-heading: clamp(1.75rem, 1.45rem + 1.25vw, 2.5rem);
+  --text-display: clamp(2.5rem, 1.8rem + 3.4vw, 4.5rem);
+  --leading-prose: 1.6;
+  --leading-heading: 1.16;
+  --leading-code: 1.55;
+  --measure-prose: 65ch;
+  --page-width: 72rem;
+  --page-gutter: clamp(var(--space-4), 4vw, var(--space-8));
+  --section-gap: clamp(var(--space-12), 8vw, var(--space-24));
+
+  /* Component roles used by the next site task */
+  --link-text: var(--color-accent);
+  --link-text-hover: var(--color-accent-hover);
+  --link-text-active: var(--color-accent-active);
+  --action-bg: var(--color-accent);
+  --action-bg-hover: var(--color-accent-hover);
+  --action-bg-active: var(--color-accent-active);
+  --action-text: var(--color-on-accent);
+  --control-min-size: 2.75rem;
+  --control-padding-inline: var(--space-4);
+  --control-radius: var(--radius-2);
+  --focus-ring: 2px solid var(--color-focus);
+  --focus-offset: 3px;
+  --panel-bg: var(--color-surface);
+  --panel-border: var(--color-divider);
+  --panel-radius: var(--radius-3);
+  --panel-padding: clamp(var(--space-4), 3vw, var(--space-8));
+  --terminal-bg: var(--color-page);
+  --terminal-text: var(--color-text);
+  --terminal-prompt: var(--color-accent);
+  --terminal-flag: var(--color-flag);
+}
