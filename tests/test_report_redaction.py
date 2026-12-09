@@ -324,11 +324,28 @@ class RedactReportTests(unittest.TestCase):
         self.assertEqual(redacted.artifacts_found[1].preview, f"seen https://{REDACTED}")
         self.assertEqual(redacted.artifacts_found[2].decoded_preview, f"seen https://{REDACTED}")
         self.assertEqual(redacted.qr_findings[0].payload_text, f"https://{REDACTED}")
+        tool.artifacts_found[2] = dataclasses.replace(
+            encoded, decoded_preview="seen https://ali'" + "a" * 20 + "…",
+        )
+        redacted = redact_report(report).tool_results[0]
+        self.assertEqual(redacted.artifacts_found[2].decoded_preview, f"seen https://{REDACTED}")
+
+    def test_unmarked_cut_after_the_colon_is_masked(self) -> None:
+        report = _report()
+        tool = report.tool_results[0]
+        for text in ("https://alice:123456", "https://alice:", "x http://localhost:8080"):
+            with self.subTest(position=len(text)):
+                tool.qr_findings[0] = dataclasses.replace(tool.qr_findings[0], payload_text=text)
+                masked = redact_report(report).tool_results[0].qr_findings[0].payload_text
+                self.assertEqual(masked, text.partition("//")[0] + f"//{REDACTED}")
 
     def test_valid_host_and_port_stay_visible(self) -> None:
         report = _report()
         tool = report.tool_results[0]
-        text = "https://example.test https://example.test:8443/x http://[2001:db8::1]:80/ end"
+        text = (
+            "https://example.test https://example.test:8443/x http://[2001:db8::1]:80/ end"
+            " http://[2001:db8::1] https://example.test"
+        )
         tool.qr_findings[0] = dataclasses.replace(tool.qr_findings[0], payload_text=text)
         tool.stdout = "see https://example.test…\nhttps://example.test"
         redacted = redact_report(report).tool_results[0]

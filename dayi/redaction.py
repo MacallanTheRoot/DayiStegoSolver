@@ -192,10 +192,12 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
     """Yield the user info, query values and fragment of each URL, in order.
 
     Without an ``@``, the authority is masked when it is not a valid host
-    and port (``alice:pa``), or when it was cut: it ends a text shortened
-    with ``…`` or runs into the subprocess output-cut marker. The cut may
-    fall inside the user info, so the masked span extends over characters
-    the URL pattern stops at, such as an apostrophe.
+    and port (``alice:pa``), or when it may have been cut: it ends a text
+    shortened with ``…``, runs into the subprocess output-cut marker, or
+    ends the text with a ``:`` part. Some finding text is shortened without
+    a marker, so ``alice:123456`` at the end may be user info, not a port.
+    The masked span extends over characters the URL pattern stops at, such
+    as an apostrophe.
     """
     for match in _URL.finditer(text):
         url, offset = match.group(0), match.start()
@@ -212,8 +214,13 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
         elif at == -1 and authority_end == len(url) > host:
             tail = _USERINFO_TAIL.match(text, match.end())
             tail_end = tail.end() if tail else match.end()
-            cut = (url.endswith("…") and tail_end == len(text)) or _OUTPUT_CUT.match(text, tail_end)
-            if cut or not _HOST_PORT.fullmatch(text, offset + host, tail_end):
+            authority = text[offset + host:tail_end]
+            at_end = tail_end == len(text)
+            cut = (
+                (at_end and (authority.endswith("…") or ":" in authority.rpartition("]")[2]))
+                or _OUTPUT_CUT.match(text, tail_end)
+            )
+            if cut or not _HOST_PORT.fullmatch(authority):
                 yield offset + host, tail_end
         elif at == -1 and not _HOST_PORT.fullmatch(url, host, authority_end):
             yield offset + host, offset + authority_end

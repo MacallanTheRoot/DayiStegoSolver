@@ -176,7 +176,9 @@ Masked text is replaced with `[REDACTED]`.
   scheme, host, path and query parameter names stay. If a URL has no `@`
   but the part after `://` is not a valid host and port (`alice:pw-demo`),
   or the URL was cut where a preview ends with `…` or tool output reached its
-  size limit, that whole part is masked.
+  size limit, that whole part is masked. It is also masked when such a URL
+  ends the text and has a `:` part, since a shortened finding can end inside
+  a password.
 - **Configured secrets.** The CTFd token and Discord webhook URL given with
   `--ctfd-token`, `--webhook`, `DAYI_CTFD_TOKEN` or
   `DAYI_DISCORD_WEBHOOK_URL`, of any nonempty length. Overlapping
@@ -234,7 +236,9 @@ Possible over-masking:
 In the second row the flag `FLAG{key=demo}` stays intact in the flag fields;
 only the copy inside tool output is masked. In the third row a short
 configured value also matches inside ordinary words. In the fourth row
-`:admin` is not a port, so the host is masked with it.
+`:admin` is not a port, so the host is masked with it. For the same reason,
+a URL with a port and nothing after it at the very end of a finding, such as
+the QR payload `http://localhost:8080`, appears as `http://[REDACTED]`.
 
 Not recognised (left as is):
 
@@ -251,9 +255,10 @@ Masking is pattern-based: passphrases that tools print in their own words,
 key names other than the ones listed, JWTs and other bare tokens, private
 keys, and `user:password@host` without a URL scheme are not recognised.
 Some finding text, such as QR payloads, document previews and OCR text, is
-shortened to a fixed length without a marker. If that cut falls inside a
-URL's user name before any `:`, the remaining part looks like a host and
-stays visible. Review a redacted report before sharing it.
+shortened to a fixed length without a marker. A cut after the `:` of a
+URL's user info is masked as described above, but a cut inside the user name
+before any `:` leaves that part of the name looking like a host, and it stays
+visible. Review a redacted report before sharing it.
 
 ### Offline HTML reports
 
@@ -664,6 +669,8 @@ Maskelenen metin `[REDACTED]` ile değiştirilir.
   yoksa ama `://` sonrasındaki kısım geçerli bir host ve port değilse
   (`alice:pw-demo`) ya da URL, `…` ile biten bir önizlemede veya boyut
   sınırına ulaşan araç çıktısında kesildiyse o kısmın tamamı maskelenir.
+  Böyle bir URL metnin sonunda yer alıyor ve `:` içeriyorsa da maskelenir;
+  çünkü kısaltılmış bir bulgu bir parolanın ortasında bitebilir.
 - **Yapılandırılmış gizli değerler.** `--ctfd-token`, `--webhook`,
   `DAYI_CTFD_TOKEN` veya `DAYI_DISCORD_WEBHOOK_URL` ile verilen CTFd token'ı
   ve Discord webhook URL'si, boş olmayan her uzunlukta. Çakışan geçişler tek
@@ -700,9 +707,12 @@ passphrase'ler, listelenenler dışındaki anahtar adları, JWT ve diğer çıpl
 token'lar, özel anahtarlar ve URL şeması olmadan yazılmış
 `kullanıcı:parola@host` tanınmaz. QR içerikleri, belge önizlemeleri ve OCR
 metni gibi bazı bulgu metinleri işaret konmadan sabit bir uzunlukta kesilir.
-Bu kesim bir URL'nin kullanıcı adında, `:` karakterinden önce olursa kalan
-kısım host gibi görünür ve görünür kalır. Maskelenmiş bir raporu paylaşmadan
-önce gözden geçir.
+URL kullanıcı bilgisindeki `:` karakterinden sonraki bir kesim yukarıda
+anlatıldığı gibi maskelenir; ancak kullanıcı adının içinde, `:` karakterinden
+önceki bir kesimde adın kalan kısmı host gibi görünür ve görünür kalır. Aynı
+nedenle bir bulgunun en sonunda yer alan, portlu ve ardında başka bir şey
+olmayan bir URL (ör. QR içeriği `http://localhost:8080`) `http://[REDACTED]`
+olarak görünür. Maskelenmiş bir raporu paylaşmadan önce gözden geçir.
 
 ### Çevrimdışı HTML raporları
 
