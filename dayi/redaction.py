@@ -243,8 +243,11 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
     while current is not None:
         run_end = _run_end(_URL_RUN, text, current.start())
         content_end = run_end
-        while content_end > current.end() and text[content_end - 1] in _TRAILING:
-            content_end -= 1
+        # At a confirmed output cut, trailing punctuation may belong to the
+        # cut value, so it is masked too.
+        if not _OUTPUT_CUT.match(text, run_end):
+            while content_end > current.end() and text[content_end - 1] in _TRAILING:
+                content_end -= 1
         query = -1
         while current is not None and current.start() < run_end:
             following = next(schemes, None)
@@ -277,15 +280,12 @@ def _authority_spans(
         return
     cut = False
     if end == run_end:
-        # At a confirmed output cut, trailing punctuation may be part of the
-        # user info, so the untrimmed end is used.
-        cut = bool(_OUTPUT_CUT.match(text, run_end))
-        if not cut:
-            end = max(host, content_end)
-            bracket = text.rfind("]", host, end)
-            cut = run_end == len(text) and (
-                text.endswith("…", host, end) or text.find(":", max(host, bracket), end) != -1
-            )
+        end = max(host, content_end)
+        bracket = text.rfind("]", host, end)
+        cut = bool(_OUTPUT_CUT.match(text, run_end)) or (
+            run_end == len(text)
+            and (text.endswith("…", host, end) or text.find(":", max(host, bracket), end) != -1)
+        )
     if end > host and (cut or not _HOST_PORT.fullmatch(text, host, end)):
         yield host, end
 

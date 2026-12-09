@@ -392,6 +392,16 @@ class RedactReportTests(unittest.TestCase):
         self.assertEqual(
             redact_report(report).tool_results[0].stdout, f"x https://{REDACTED}" + marker,
         )
+        for cut, masked in (
+            ("x https://example.test/?token=demo)))", f"x https://example.test/?token={REDACTED}"),
+            ("x https://example.test/#demo)))", f"x https://example.test/#{REDACTED}"),
+        ):
+            report.tool_results[0].stdout = cut + marker
+            self.assertEqual(redact_report(report).tool_results[0].stdout, masked + marker)
+        report.tool_results[0].stdout = "see (https://example.test/?q=v)."
+        self.assertEqual(
+            redact_report(report).tool_results[0].stdout, f"see (https://example.test/?q={REDACTED}).",
+        )
 
     def test_shortened_preview_inside_user_info_is_masked(self) -> None:
         report = _report()
