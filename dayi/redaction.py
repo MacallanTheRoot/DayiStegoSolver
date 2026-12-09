@@ -19,7 +19,7 @@ import dataclasses
 import heapq
 import io
 import re
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, cast
 
 from dayi.document.model import DocumentFinding
 from dayi.image_analysis import OCRFinding, QRFinding
@@ -31,7 +31,13 @@ __all__ = ["REDACTED", "redact_report"]
 
 REDACTED = "[REDACTED]"
 
-_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s<>\"']+", re.IGNORECASE)
+# User info may contain an apostrophe (RFC 3986); the rest of a URL stops at
+# quotes so a quoted URL keeps its closing quote.
+_URL = re.compile(
+    r"\b[a-z][a-z0-9+.-]{0,31}://(?:[^\s<>\"/?#]*@)?[^\s<>\"']*", re.IGNORECASE,
+)
+# Appended by ``async_run_command`` when it cuts a stream at its byte limit.
+_OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at \d+ bytes\] \.\.\.")
 # Same key names as the scanner's credential artifacts, without its length cap.
 _CREDENTIAL = re.compile(
     r"(\b(?:password|passwd|pwd|secret|api[_-]?key|key)\s*[:=]\s*)"
@@ -98,6 +104,8 @@ def redact_report(report: ScanReport, configured_secrets: Iterable[str] = ()) ->
 class _Redactor:
     def __init__(self, secrets: tuple[str, ...]) -> None:
         self.secrets = secrets
+        # (tool, original source) -> masked label, reused for flag evidence.
+        self.labels: dict[tuple[str, str], str] = {}
 
     def mask_secrets(self, text: str) -> str:
         return _replace_spans(text, heapq.merge(*(_occurrences(text, s) for s in self.secrets)))
@@ -146,6 +154,10 @@ class _Redactor:
                         candidate = f"{base} ({number})"
                         number += 1
                     masked[candidate] = list(flags)
+                    self.labels.setdefault((cast(ToolResult, value).tool_name, name), candidate)
+            elif isinstance(value, FlagEvidence) and item.name == "source":
+                label = self.labels.get((value.tool, current))
+                masked = label if label is not None else self.mask_secrets(current)
             elif credential and item.name in ("preview", "decoded_preview") and current is not None:
                 masked = _mask_credential(current)
             elif key in _CONTENT_FIELDS:
@@ -173,7 +185,11 @@ def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
 
 
 def _url_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Yield the user info, query values and fragment of each URL, in order."""
+    """Yield the user info, query values and fragment of each URL, in order.
+
+    A URL whose authority runs into the subprocess output-cut marker has its
+    whole authority masked, since the cut may fall inside the user info.
+    """
     for match in _URL.finditer(text):
         url, offset = match.group(0), match.start()
         host = url.index("://") + 3
@@ -186,14 +202,20 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
         at = url.rfind("@", host, authority_end)
         if at > host:
             yield offset + host, offset + at
+        elif at == -1 and authority_end == len(url) > host and _OUTPUT_CUT.match(text, match.end()):
+            yield offset + host, offset + len(url)
         if query != -1:
             position = query + 1
-            for part in url[query + 1:main_end].split("&"):
-                equals = part.find("=")
-                value_start = position + equals + 1 if equals != -1 else position
-                if position + len(part) > value_start:
-                    yield offset + value_start, offset + position + len(part)
-                position += len(part) + 1
+            while position <= main_end:
+                ampersand = url.find("&", position, main_end)
+                part_end = ampersand if ampersand != -1 else main_end
+                equals = url.find("=", position, part_end)
+                value_start = equals + 1 if equals != -1 else position
+                if part_end > value_start:
+                    yield offset + value_start, offset + part_end
+                if ampersand == -1:
+                    break
+                position = ampersand + 1
         if fragment != -1 and fragment + 1 < len(url):
             yield offset + fragment + 1, offset + len(url)
 

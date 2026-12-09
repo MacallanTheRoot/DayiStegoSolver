@@ -173,7 +173,8 @@ Masked text is replaced with `[REDACTED]`.
   value is masked and the key name stays. A credential hint keeps only its
   key name.
 - **URLs.** User info, every query value and the fragment are masked. The
-  scheme, host, path and query parameter names stay.
+  scheme, host, path and query parameter names stay. If Dayı cut a tool's
+  output inside a URL's host or user info, that whole part is masked.
 - **Configured secrets.** The CTFd token and Discord webhook URL given with
   `--ctfd-token`, `--webhook`, `DAYI_CTFD_TOKEN` or
   `DAYI_DISCORD_WEBHOOK_URL`, of any nonempty length. Overlapping
@@ -651,7 +652,9 @@ Maskelenen metin `[REDACTED]` ile değiştirilir.
   gelirse değer maskelenir, anahtar adı kalır. Credential ipucunda yalnızca
   anahtar adı kalır.
 - **URL'ler.** Kullanıcı bilgisi, tüm sorgu değerleri ve parça kısmı
-  maskelenir. Şema, host, yol ve sorgu parametre adları kalır.
+  maskelenir. Şema, host, yol ve sorgu parametre adları kalır. Dayı bir
+  aracın çıktısını URL'nin host veya kullanıcı bilgisi kısmında kestiyse
+  o kısmın tamamı maskelenir.
 - **Yapılandırılmış gizli değerler.** `--ctfd-token`, `--webhook`,
   `DAYI_CTFD_TOKEN` veya `DAYI_DISCORD_WEBHOOK_URL` ile verilen CTFd token'ı
   ve Discord webhook URL'si, boş olmayan her uzunlukta. Çakışan geçişler tek

@@ -26,7 +26,8 @@ from dayi.image_analysis import OCRFinding, OCRVariant, QRFinding
 from dayi.provenance import ArtifactProvenance, ProvenanceObservations
 from dayi.redaction import REDACTED, redact_report
 from dayi.reporter import (
-    FlagConfidence, FlagEvidence, ScanReport, ToolResult, serialize_json_report, write_txt_report,
+    FlagConfidence, FlagEvidence, ScanReport, ToolResult, collect_flag_confidence,
+    serialize_json_report, write_txt_report,
 )
 from dayi.scanner import ArtifactFinding
 
@@ -270,10 +271,56 @@ class RedactReportTests(unittest.TestCase):
         report.tool_results[0].extracted_flags = {
             "archive.zip!/q7.txt": ["FLAG{one}"], "archive.zip!/q7q7.txt": ["FLAG{two}"],
         }
-        flags = redact_report(report, ("q7",)).tool_results[0].extracted_flags
+        report.all_flags = ["FLAG{one}", "FLAG{two}"]
+        report.tool_results[0].flags_found = ["FLAG{one}", "FLAG{two}"]
+        report.tool_results[0].stream_flags = {}
+        report.flag_confidence = collect_flag_confidence(report.tool_results, report.all_flags)
+        redacted = redact_report(report, ("q7",))
+        flags = redacted.tool_results[0].extracted_flags
         self.assertEqual(sorted(flags.values()), [["FLAG{one}"], ["FLAG{two}"]])
         self.assertEqual(len(flags), 2)
         self.assertTrue(all("q7" not in name for name in flags))
+        assert redacted.flag_confidence is not None
+        for flag in ("FLAG{one}", "FLAG{two}"):
+            (evidence,) = redacted.flag_confidence[flag].evidence
+            self.assertEqual(flags[evidence.source], [flag])
+
+    def test_user_info_with_an_apostrophe_is_masked_bare_and_quoted(self) -> None:
+        report = _report()
+        report.tool_results[0].stderr = (
+            "https://alice:pa'ss@example.test/a\n'https://bob:se'cret@example.test/b'\n"
+            "'https://example.test/c?q=v1'\n"
+        )
+        stderr = redact_report(report).tool_results[0].stderr
+        self.assertEqual(stderr, (
+            f"https://{REDACTED}@example.test/a\n'https://{REDACTED}@example.test/b'\n"
+            f"'https://example.test/c?q={REDACTED}'\n"
+        ))
+
+    def test_url_cut_by_the_subprocess_output_limit_is_masked(self) -> None:
+        marker = "\n... [subprocess stdout truncated at 10485760 bytes] ..."
+        report = _report()
+        report.tool_results[0].stdout = "x https://alice:partial-sec" + marker
+        report.tool_results[0].stderr = "x https://example.test\nend https://example.test"
+        tool = redact_report(report).tool_results[0]
+        self.assertEqual(tool.stdout, f"x https://{REDACTED}" + marker)
+        self.assertEqual(tool.stderr, "x https://example.test\nend https://example.test")
+
+    def test_large_query_is_parsed_without_copying_each_parameter(self) -> None:
+        import tracemalloc
+
+        text = "https://example.test/?" + "a=&" * 700_000
+        report = ScanReport("t", "p", None, "s", "e", [], [
+            ToolResult("strings", [], 0, text, "", [], 0.1),
+        ])
+        tracemalloc.start()
+        try:
+            redacted = redact_report(report)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(redacted.tool_results[0].stdout, text)
+        self.assertLess(peak, 16 * 1024 * 1024)
 
     def test_configured_value_equal_to_the_flag_stays_in_flag_fields(self) -> None:
         data = json.loads(serialize_json_report(redact_report(_report(), (FLAG,))))
