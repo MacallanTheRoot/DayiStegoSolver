@@ -209,6 +209,47 @@ jobs:
         timeout-minutes: 1
         run: python -B scripts/fuzz_parsers.py --mode smoke --require-extras
 
+  container:
+    name: Build and smoke-test container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build local image
+        run: docker build -t dayi-ci .
+      - name: Exercise the installed CLI with network and root writes disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          chmod 755 "$scratch"
+          printf '%s\n' 'CTF{container_smoke}' > "$scratch/sample.txt"
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            --entrypoint id dayi-ci -u | grep -Fx 10001
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            dayi-ci doctor --json > "$scratch/doctor.json"
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            -v "$scratch:/data:ro" dayi-ci scan /data/sample.txt \
+            --format json --output - --flag-exit-code > "$scratch/report.json"
+          python3 - "$scratch" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          scratch = Path(sys.argv[1])
+          doctor = json.loads((scratch / "doctor.json").read_text(encoding="utf-8"))
+          assert doctor["core_usable"]
+          expected_tools = {
+              "strings", "binwalk", "exiv2", "exiftool", "outguess",
+              "steghide", "stegseek", "tesseract", "zbarimg",
+          }
+          assert expected_tools <= {tool["tool_id"] for tool in doctor["external_tools"] if tool["found"]}
+          report = json.loads((scratch / "report.json").read_text(encoding="utf-8"))
+          assert report["all_flags_found"] == ["CTF{container_smoke}"]
+          PY
+
   package:
     name: Build and smoke test
     needs: test

@@ -134,6 +134,25 @@ dayi doctor
 dayi plugins list
 ```
 
+### Docker
+
+Build the image locally and run the installed CLI as a non-root user. Mount
+the input directory read-only. The writable `/tmp` mount is used for scan
+workspaces. Network access is disabled in these examples.
+
+```bash
+docker build -t dayi-local .
+docker run --rm --network none --read-only --tmpfs /tmp dayi-local doctor --json
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -v "$PWD:/data:ro" dayi-local scan /data/challenge.png \
+  --format json --output - > report.json
+```
+
+The container user needs read access to the input. The image includes the
+core Python package and Debian-packaged analysis tools. Use the local Python
+installation instructions for additional Python extras. The shell writes
+`report.json` on the host.
+
 ---
 
 ### Terminal language
@@ -1049,6 +1068,24 @@ dayi scan challenge.png --full-scan
 dayi doctor
 dayi plugins list
 ```
+
+### Docker
+
+İmajı yerelde derleyip CLI'yi root yetkisi olmayan kullanıcıyla çalıştırın.
+Girdi dizinini salt okunur bağlayın. Yazılabilir `/tmp` bağlantısı tarama
+çalışma alanları için kullanılır. Bu örneklerde ağ erişimi kapalıdır.
+
+```bash
+docker build -t dayi-local .
+docker run --rm --network none --read-only --tmpfs /tmp dayi-local doctor --json
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -v "$PWD:/data:ro" dayi-local scan /data/challenge.png \
+  --format json --output - > rapor.json
+```
+
+Konteyner kullanıcısının girdiyi okuyabilmesi gerekir. İmaj temel Python
+paketini ve Debian analiz araçlarını içerir. Ek Python özellikleri için yerel
+Python kurulum adımlarını kullanın. Kabuk `rapor.json` dosyasını ana makineye yazar.
 
 ---
 
