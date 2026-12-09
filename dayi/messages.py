@@ -63,6 +63,8 @@ _TR: dict[str, str] = {
     "cli.help.flag": "Aranacak özel flag regex deseni. Verilmezse yerleşik yaygın CTF desenleri kullanılır",
     "cli.help.flag_exit_code": "Tarama tamamlandığında flag varsa 0, yoksa 2 koduyla çık.",
     "cli.help.format": "Rapor formatı: txt (varsayılan), json veya html",
+    "cli.help.redact": "TXT ve JSON raporlarındaki (stdout'a yazılan JSON dahil) gizli değerleri maskele: kimlik bilgisi değerleri, URL kullanıcı bilgisi, sorgu değerleri ve parça kısmı ile --ctfd-token, --webhook, DAYI_CTFD_TOKEN veya DAYI_DISCORD_WEBHOOK_URL ile verilen CTFd token'ı ve Discord webhook URL'si. Flag alanlarındaki flag'ler maskelenmez. HTML (--format html) ve Markdown (--writeup) maskelenmez ve --redact ile birlikte kullanılamaz. Terminal çıktısı, stderr ve --log-file maskelenmez ve hassas veri içerebilir. Ayrıntılar: docs/REPORTING.md.",
+    "cli.error.redact_unsupported": '--redact yalnızca TXT ve JSON raporlarını korur. HTML (--format html) ve Markdown (--writeup) çıktısı maskelenmediği için --redact ile birlikte kullanılamaz.',
     "cli.help.full_scan": (
         "Onaylı flag bulunduktan sonra durma; uygun tüm eklentileri çalıştır. Atlama kuralları, süre ve "
         "kaynak sınırları aynen geçerlidir; tarama daha uzun sürebilir"

@@ -52,6 +52,25 @@ python -m json.tool report.json >/dev/null
   The shell opens files used in redirects. Use Dayı's named output if you
   want its [safe file publication](REPORTING.md#input-integrity-and-output-paths).
 
+### Redact secrets in reports
+
+```bash
+dayi scan sample.txt --redact --output redacted-report.txt 2> scan.log
+dayi scan sample.txt --redact --format json --output - > redacted.json 2> scan.log
+python -m json.tool redacted.json >/dev/null
+```
+
+- `--redact` masks credential values, URL user info, query values and
+  fragments, and the configured CTFd token and Discord webhook URL in TXT and
+  JSON reports, including JSON on stdout, which stays one JSON document. Flags
+  in flag fields are not masked.
+- `--redact` with `--format html` or `--writeup` exits with code 2 before
+  scanning and writes no file.
+- Terminal output, stderr and `--log-file` are not redacted and can contain
+  sensitive data, so treat `scan.log` above like an unredacted report.
+- Coverage, over-masking and unrecognised formats are listed in
+  [Redacted reports](REPORTING.md#redacted-reports---redact).
+
 ### Use the flag exit code
 
 ```bash
@@ -138,6 +157,27 @@ python -m json.tool report.json >/dev/null
   işaret eden yönetilen bir hedefi reddeder. Yönlendirme dosyalarını kabuk
   açar. [Güvenli dosya yazımı](REPORTING.md#girdi-bütünlüğü-ve-çıktı-yolları)
   için Dayı'ya çıktı dosyasının adını ver.
+
+### Raporlarda gizli değerleri maskele
+
+```bash
+dayi scan sample.txt --redact --output redacted-report.txt 2> scan.log
+dayi scan sample.txt --redact --format json --output - > redacted.json 2> scan.log
+python -m json.tool redacted.json >/dev/null
+```
+
+- `--redact`, TXT ve JSON raporlarında (tek bir JSON belgesi olarak kalan
+  stdout JSON'u dahil) kimlik bilgisi değerlerini, URL kullanıcı bilgisi,
+  sorgu değerleri ve parça kısmını ve yapılandırılmış CTFd token'ı ile Discord
+  webhook URL'sini maskeler. Flag alanlarındaki flag'ler maskelenmez.
+- `--redact`, `--format html` veya `--writeup` ile verilirse tarama başlamadan
+  2 koduyla çıkar ve dosya yazmaz.
+- Terminal çıktısı, stderr ve `--log-file` maskelenmez ve hassas veri
+  içerebilir; yukarıdaki `scan.log` dosyasını maskelenmemiş bir rapor gibi
+  koru.
+- Kapsam, fazla maskeleme ve tanınmayan biçimler
+  [Maskelenmiş raporlar](REPORTING.md#maskelenmiş-raporlar---redact)
+  bölümünde listelenir.
 
 ### Flag çıkış kodunu kullan
 
