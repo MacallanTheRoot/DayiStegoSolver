@@ -25,6 +25,7 @@ ROBUSTNESS (Token Sanitization):
 """
 import asyncio
 import gzip
+import io
 import logging
 import multiprocessing
 import os
@@ -38,7 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Protocol, TypeVar
 
 from dayi.messages import message as ui_message
-from dayi._spawn import start_spawn_process
+from dayi._spawn import INTEGRATION_CREDENTIAL_VARIABLES, start_spawn_process
 from dayi.filetype import FileFormat, detect_format
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, record_analysis_limit
@@ -61,13 +62,8 @@ EXTERNAL_TOOL_MEMORY_BYTES: int = 4 * 1024 * 1024 * 1024  # RLIMIT_AS
 EXTERNAL_TOOL_CPU_SECONDS: int = 3600  # RLIMIT_CPU (SIGKILL one second later)
 EXTERNAL_TOOL_FILE_BYTES: int = 512 * 1024 * 1024  # RLIMIT_FSIZE, per file
 
-# Integration credentials read by Dayı's own CTFd and Discord clients. External
-# tools and the programs workers start never need them, so they are removed
-# from the environment those processes receive; everything else is passed on.
-INTEGRATION_CREDENTIAL_VARIABLES: tuple[str, ...] = (
-    "DAYI_CTFD_TOKEN",
-    "DAYI_DISCORD_WEBHOOK_URL",
-)
+# INTEGRATION_CREDENTIAL_VARIABLES (from dayi._spawn) are removed from the
+# environment external tools receive; everything else is passed on.
 
 
 def external_tool_environment() -> dict[str, str]:
@@ -109,6 +105,74 @@ _ISOLATED_REQUEST_BYTES = 1024 * 1024
 _ISOLATED_RESPONSE_BYTES = 64 * 1024 * 1024
 _ISOLATED_POLL_SECONDS = 0.01
 _ISOLATED_KILL_GRACE_SECONDS = 0.25
+
+# The only classes the parent rebuilds from a worker result (TM-C08). Plain
+# containers, numbers, strings and bytes need no class lookup. Anything else
+# is rejected before it is constructed, so a compromised worker cannot make
+# the parent import or call other objects. Unpickled instances are restored
+# from their fields without running ``__init__``.
+_ISOLATED_RESULT_CLASSES: frozenset[tuple[str, str]] = frozenset({
+    ("dayi.document.model", "DocumentAnalysis"),
+    ("dayi.document.model", "DocumentFinding"),
+    ("dayi.document.model", "ExtractedDocumentArtifact"),
+    ("dayi.image_analysis", "OCRFinding"),
+    ("dayi.image_analysis", "OCRVariant"),
+    ("dayi.integrations", "_HttpResponse"),
+    ("dayi.text_stego", "DecodeCandidate"),
+    ("dayi.text_stego", "TextInput"),
+    ("dayi.text_stego", "TextStegoAnalysis"),
+    ("dayi.tools.ole_scanner", "OLEExtraction"),
+    ("dayi.tools.pcap_scanner", "PCAPExtraction"),
+    ("dayi.tools.pdf_scanner", "PDFExtraction"),
+    ("dayi.tools.qr_scanner", "_DecodedSymbol"),
+    ("pathlib", "PosixPath"),
+    ("pathlib", "WindowsPath"),
+    ("pathlib._local", "PosixPath"),  # Python 3.13
+    ("pathlib._local", "WindowsPath"),
+})
+
+# Exceptions cross the boundary as plain data: the class names of the
+# exception's MRO, its arguments when they are plain values, its message, and
+# for URLError the same record for ``reason``. The parent raises only the
+# classes listed here. For any other class it raises the first listed class
+# in the MRO with the worker's class name as text ("Name: message") and in
+# ``worker_exception_type``; worker-supplied names are never used to create or
+# look up anything else. KeyboardInterrupt and SystemExit are the only listed
+# classes outside Exception, so other worker errors cannot end a scan.
+_ISOLATED_EXCEPTION_CLASSES: frozenset[str] = frozenset(
+    {
+        f"builtins:{name}"
+        for name in (
+            "Exception", "KeyboardInterrupt", "SystemExit",
+            "ArithmeticError", "AssertionError", "AttributeError", "BufferError",
+            "EOFError", "FloatingPointError", "ImportError", "IndexError",
+            "KeyError", "LookupError", "MemoryError", "ModuleNotFoundError",
+            "NameError", "NotImplementedError", "OverflowError", "RecursionError",
+            "ReferenceError", "RuntimeError", "SystemError", "TypeError",
+            "UnicodeError", "ValueError", "ZeroDivisionError",
+            "OSError", "BlockingIOError", "BrokenPipeError", "ChildProcessError",
+            "ConnectionAbortedError", "ConnectionError", "ConnectionRefusedError",
+            "ConnectionResetError", "FileExistsError", "FileNotFoundError",
+            "InterruptedError", "IsADirectoryError", "NotADirectoryError",
+            "PermissionError", "ProcessLookupError", "TimeoutError",
+        )
+    }
+    | {
+        "asyncio.exceptions:TimeoutError",  # distinct from TimeoutError on 3.10
+        "urllib.error:URLError",
+        "dayi.image_analysis:ImageSafetyError",
+        "dayi.document.detect:UnsafeOpenXML",
+        "dayi.document.rtf:UnsafeRTF",
+        "dayi.tools.ole_scanner:OLESafetyError",
+        "dayi.tools.ole_scanner:UnsupportedOfficeFile",
+        "dayi.tools.pcap_scanner:PCAPSafetyError",
+        "dayi.tools.pdf_scanner:EncryptedPDFError",
+        "dayi.tools.pdf_scanner:PDFSafetyError",
+    }
+)
+_PLAIN_TYPES = (str, int, float, bool, type(None))
+_MAX_EXCEPTION_MRO = 32
+_MAX_EXCEPTION_NAME = 256
 _T = TypeVar("_T")
 
 
@@ -152,12 +216,14 @@ def _isolated_worker_entry(
         sys.stderr = sink
         message: tuple[bool, Any] = (True, worker(*args))
     except BaseException as exc:
-        message = (False, exc)
+        message = (False, _exception_record(exc))
     try:
         payload = pickle.dumps(message, protocol=pickle.HIGHEST_PROTOCOL)
         if len(payload) > max_response_bytes:
             payload = pickle.dumps(
-                (False, RuntimeError("isolated worker response exceeded limit")),
+                (False, _exception_record(
+                    RuntimeError("isolated worker response exceeded limit")
+                )),
                 protocol=pickle.HIGHEST_PROTOCOL,
             )
         connection.send_bytes(payload)
@@ -167,6 +233,142 @@ def _isolated_worker_entry(
         connection.close()
         if sink is not None:
             sink.close()
+
+
+def _exception_record(exc: BaseException, depth: int = 0) -> tuple[Any, ...]:
+    """Describe ``exc`` with plain values only (worker side)."""
+    names = [
+        f"{cls.__module__}:{cls.__qualname__}"
+        for cls in type(exc).__mro__[:_MAX_EXCEPTION_MRO]
+        if issubclass(cls, BaseException)
+    ]
+    args = exc.args if all(isinstance(a, _PLAIN_TYPES) for a in exc.args) else None
+    try:
+        text = str(exc)
+    except Exception:
+        text = ""
+    import urllib.error
+
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
+    reason_record = (
+        _exception_record(reason, depth + 1)
+        if depth == 0 and isinstance(reason, BaseException)
+        else None
+    )
+    return (tuple(names), args, text, reason_record)
+
+
+def _allowed_exception_class(name: object) -> type[BaseException] | None:
+    """Resolve an allowed class from modules Dayı has already imported."""
+    if not isinstance(name, str) or name not in _ISOLATED_EXCEPTION_CLASSES:
+        return None
+    module_name, _, qualname = name.partition(":")
+    value = getattr(sys.modules.get(module_name), qualname, None)
+    if isinstance(value, type) and issubclass(value, BaseException):
+        return value
+    return None
+
+
+def _exception_from_record(record: object, depth: int = 0) -> BaseException:
+    """Rebuild a worker exception from its plain-data record (parent side)."""
+    if not (
+        isinstance(record, tuple) and len(record) == 4
+        and isinstance(record[0], tuple) and 0 < len(record[0]) <= _MAX_EXCEPTION_MRO
+        and all(
+            isinstance(name, str) and len(name) <= _MAX_EXCEPTION_NAME
+            for name in record[0]
+        )
+        and (record[1] is None or (
+            isinstance(record[1], tuple)
+            and all(isinstance(a, _PLAIN_TYPES) for a in record[1])
+        ))
+        and isinstance(record[2], str)
+    ):
+        raise RuntimeError("isolated worker response is invalid")
+    names, args, text, reason_record = record
+    reason = (
+        _exception_from_record(reason_record, depth + 1)
+        if depth == 0 and reason_record is not None
+        else None
+    )
+    # Shown in messages only; never used to look anything up.
+    shown = names[0].rpartition(":")[2].rpartition(".")[2]
+    if not (shown.isascii() and shown.isidentifier()):
+        shown = "unknown"
+    for index, name in enumerate(names):
+        cls = _allowed_exception_class(name)
+        if cls is None:
+            continue
+        if index == 0:
+            attempts: tuple[tuple[Any, ...] | None, ...] = (
+                (reason,) if reason is not None else None, args, (text,),
+            )
+        else:
+            attempts = ((f"{shown}: {text}",),)
+        for attempt in attempts:
+            if attempt is None:
+                continue
+            try:
+                exception = cls(*attempt)
+            except Exception:
+                continue
+            if index:
+                exception.worker_exception_type = names[0]  # type: ignore[attr-defined]
+            return exception
+    exception = RuntimeError(f"isolated worker failed: {shown}: {text}")
+    exception.worker_exception_type = names[0]  # type: ignore[attr-defined]
+    return exception
+
+
+class _ResultUnpickler(pickle._Unpickler):  # type: ignore[misc]
+    """Pure-Python unpickler: unlike the C one, it lets BUILD be checked.
+
+    BUILD applies state with setattr, so on an allowed class object (rather
+    than an instance) it would change that class in the parent.
+    """
+
+    dispatch = dict(pickle._Unpickler.dispatch)  # type: ignore[attr-defined]
+    stack: list[Any]  # set by the pure-Python unpickler while loading
+
+    def find_class(self, module: str, name: str) -> Any:
+        if (module, name) not in _ISOLATED_RESULT_CLASSES:
+            raise pickle.UnpicklingError("disallowed object")
+        return super().find_class(module, name)
+
+    def persistent_load(self, pid: Any) -> Any:
+        raise pickle.UnpicklingError("disallowed object")
+
+    def get_extension(self, code: int) -> None:
+        # EXT1/EXT2/EXT4 can return an object from copyreg's shared cache
+        # without calling find_class; worker results never use them.
+        raise pickle.UnpicklingError("disallowed object")
+
+    def load_build(self) -> None:
+        if len(self.stack) < 2 or isinstance(self.stack[-2], type):
+            raise pickle.UnpicklingError("disallowed object")
+        pickle._Unpickler.load_build(self)  # type: ignore[attr-defined]
+
+    dispatch[pickle.BUILD[0]] = load_build  # type: ignore[assignment]
+
+
+def _decode_isolated_response(payload: bytes) -> Any:
+    """Return the worker result, or raise the worker's exception (parent side)."""
+    try:
+        message = _ResultUnpickler(io.BytesIO(payload)).load()
+    except pickle.UnpicklingError as exc:
+        if str(exc) == "disallowed object":
+            raise RuntimeError(
+                "isolated worker response contains a disallowed object"
+            ) from None
+        raise RuntimeError("isolated worker response is invalid") from None
+    except Exception:
+        raise RuntimeError("isolated worker response is invalid") from None
+    if not (isinstance(message, tuple) and len(message) == 2
+            and isinstance(message[0], bool)):
+        raise RuntimeError("isolated worker response is invalid")
+    if message[0]:
+        return message[1]
+    raise _exception_from_record(message[1])
 
 
 def _stop_isolated_process(process: multiprocessing.Process) -> None:
@@ -239,8 +441,10 @@ async def async_run_isolated(
             await asyncio.sleep(
                 min(_ISOLATED_POLL_SECONDS, max(0.0, deadline - time.monotonic()))
             )
-        payload = parent.recv_bytes(bounded_response)
-        message = pickle.loads(payload)
+        try:
+            payload = parent.recv_bytes(bounded_response)
+        except (EOFError, OSError):
+            raise RuntimeError("isolated worker response is invalid") from None
     except BaseException:
         if process.pid is not None:
             _stop_isolated_process(process)
@@ -251,12 +455,7 @@ async def async_run_isolated(
     process.join(timeout=_ISOLATED_KILL_GRACE_SECONDS)
     if process.is_alive():
         _stop_isolated_process(process)
-    if not message[0]:
-        exception = message[1]
-        if isinstance(exception, BaseException):
-            raise exception
-        raise RuntimeError("isolated worker failed without an exception")
-    return message[1]
+    return _decode_isolated_response(payload)
 
 
 # ---------------------------------------------------------------------------
