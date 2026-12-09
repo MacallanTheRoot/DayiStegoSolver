@@ -116,7 +116,8 @@ All notable changes to Dayı Stego Solver are documented here.
 - Results from isolated parser workers are no longer loaded with an
   unrestricted `pickle.loads`. Dayı rebuilds only its own result types,
   paths and plain values; a response containing any other object is rejected
-  with an error before anything in it is constructed or called. Exceptions are
+  with an error before anything in it is constructed or called, and a
+  response cannot change one of the allowed classes. Exceptions are
   sent as data (class names, plain arguments and message) instead of pickled
   objects, and Dayı raises only an explicit list of built-in, Dayı and
   `urllib` exception classes. Any other exception, for example from a

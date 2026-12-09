@@ -126,7 +126,9 @@ _ISOLATED_RESULT_CLASSES: frozenset[tuple[str, str]] = frozenset({
     ("dayi.tools.pdf_scanner", "PDFExtraction"),
     ("dayi.tools.qr_scanner", "_DecodedSymbol"),
     ("pathlib", "PosixPath"),
+    ("pathlib", "WindowsPath"),
     ("pathlib._local", "PosixPath"),  # Python 3.13
+    ("pathlib._local", "WindowsPath"),
 })
 
 # Exceptions cross the boundary as plain data: the class names of the
@@ -318,7 +320,15 @@ def _exception_from_record(record: object, depth: int = 0) -> BaseException:
     return exception
 
 
-class _ResultUnpickler(pickle.Unpickler):
+class _ResultUnpickler(pickle._Unpickler):  # type: ignore[misc]
+    """Pure-Python unpickler: unlike the C one, it lets BUILD be checked.
+
+    BUILD applies state with setattr, so on an allowed class object (rather
+    than an instance) it would change that class in the parent.
+    """
+
+    dispatch = dict(pickle._Unpickler.dispatch)  # type: ignore[attr-defined]
+
     def find_class(self, module: str, name: str) -> Any:
         if (module, name) not in _ISOLATED_RESULT_CLASSES:
             raise pickle.UnpicklingError("disallowed object")
@@ -326,6 +336,13 @@ class _ResultUnpickler(pickle.Unpickler):
 
     def persistent_load(self, pid: Any) -> Any:
         raise pickle.UnpicklingError("disallowed object")
+
+    def load_build(self) -> None:
+        if len(self.stack) < 2 or isinstance(self.stack[-2], type):
+            raise pickle.UnpicklingError("disallowed object")
+        pickle._Unpickler.load_build(self)  # type: ignore[attr-defined]
+
+    dispatch[pickle.BUILD[0]] = load_build
 
 
 def _decode_isolated_response(payload: bytes) -> Any:

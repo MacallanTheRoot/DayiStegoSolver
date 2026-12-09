@@ -128,6 +128,18 @@ def _raise(kind: str, path: str = ""):
     raise AssertionError(kind)
 
 
+def _build_on_class_payload() -> bytes:
+    """GLOBAL OCRVariant, then BUILD (None, {"injected": True}) on the class."""
+    def text(value: str) -> bytes:
+        data = value.encode()
+        return b"X" + len(data).to_bytes(4, "little") + data
+
+    return (
+        b"\x80\x02" + b"cdayi.image_analysis\nOCRVariant\n"
+        + b"N}" + text("injected") + b"\x88s" + b"\x86" + b"b" + b"."
+    )
+
+
 def _error_record(names, args=None, text="m", reason=None):
     return pickle.dumps((False, (tuple(names), args, text, reason)))
 
@@ -148,6 +160,8 @@ def _raw_entry(connection, worker, args, *_rest) -> None:
             connection.send_bytes(pickle.dumps((True, os.system)))
         elif kind == "silent-exit":
             os._exit(3)
+        elif kind == "build-on-class":
+            connection.send_bytes(_build_on_class_payload())
         elif kind == "crafted-name":
             connection.send_bytes(_error_record(
                 ["evil\nmodule:Bad\x1b[31mName", "builtins:ValueError"],
@@ -369,10 +383,11 @@ class WorkerResultTransportTests(_ParentEnvironmentCase):
                     lambda_free_identity, "unsupported-names", timeout=60.0
                 )
             self.assertEqual(str(raised.exception), "isolated worker failed: system: m")
-            for kind in ("huge-name", "non-plain-args"):
+            for kind in ("huge-name", "non-plain-args", "build-on-class"):
                 with self.subTest(kind=kind), self.assertRaises(RuntimeError):
                     await _base.async_run_isolated(lambda_free_identity, kind, timeout=60.0)
         self.assertEqual(len(ValueError.__subclasses__()), classes_before)
+        self.assertFalse(hasattr(OCRVariant, "injected"))
         self.assert_no_leftover_workers()
 
     async def test_exception_reduce_is_never_called_in_parent(self) -> None:
@@ -446,6 +461,20 @@ class ResultAllowlistTests(unittest.TestCase):
             with self.subTest(type=type(value).__name__):
                 payload = pickle.dumps((True, value), protocol=pickle.HIGHEST_PROTOCOL)
                 self.assertEqual(_base._decode_isolated_response(payload), value)
+
+    def test_build_cannot_modify_an_allowed_class(self) -> None:
+        try:
+            with self.assertRaises(RuntimeError):
+                _base._decode_isolated_response(_build_on_class_payload())
+            self.assertFalse(hasattr(OCRVariant, "injected"))
+        finally:
+            if "injected" in vars(OCRVariant):
+                delattr(OCRVariant, "injected")
+
+    def test_windows_paths_are_allowed_results(self) -> None:
+        # Worker results carry native paths; on Windows those are WindowsPath.
+        self.assertIn(("pathlib", "WindowsPath"), _base._ISOLATED_RESULT_CLASSES)
+        self.assertIn(("pathlib._local", "WindowsPath"), _base._ISOLATED_RESULT_CLASSES)
 
     def test_rejection_message_does_not_echo_payload(self) -> None:
         payload = pickle.dumps(
