@@ -209,6 +209,47 @@ jobs:
         timeout-minutes: 1
         run: python -B scripts/fuzz_parsers.py --mode smoke --require-extras
 
+  container:
+    name: Build and smoke-test container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build local image
+        run: docker build -t dayi-ci .
+      - name: Exercise the installed CLI with network and root writes disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          chmod 755 "$scratch"
+          printf '%s\n' 'CTF{container_smoke}' > "$scratch/sample.txt"
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            --entrypoint id dayi-ci -u | grep -Fx 10001
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            dayi-ci doctor --json > "$scratch/doctor.json"
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            -v "$scratch:/data:ro" dayi-ci scan /data/sample.txt \
+            --format json --output - --flag-exit-code > "$scratch/report.json"
+          python3 - "$scratch" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          scratch = Path(sys.argv[1])
+          doctor = json.loads((scratch / "doctor.json").read_text(encoding="utf-8"))
+          assert doctor["core_usable"]
+          expected_tools = {
+              "strings", "binwalk", "exiv2", "exiftool", "outguess",
+              "steghide", "stegseek", "tesseract", "zbarimg",
+          }
+          assert expected_tools <= {tool["tool_id"] for tool in doctor["external_tools"] if tool["found"]}
+          report = json.loads((scratch / "report.json").read_text(encoding="utf-8"))
+          assert report["all_flags_found"] == ["CTF{container_smoke}"]
+          PY
+
   package:
     name: Build and smoke test
     needs: test
@@ -240,6 +281,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          DAYI_EXPECTED_VERSION=$(python -c 'from dayi import __version__; print(__version__)')
+          export DAYI_EXPECTED_VERSION
           wheel_path=$(python -c 'from pathlib import Path; print(next(Path("dist").glob("*.whl")).resolve())')
           wheel_venv="${RUNNER_TEMP}/dayi-wheel-smoke"
           smoke_dir=$(mktemp -d "${RUNNER_TEMP}/dayi-wheel-cwd.XXXXXX")
@@ -247,7 +290,9 @@ jobs:
           "$wheel_venv/bin/python" -m pip install --no-deps "$wheel_path"
 
           cd "$smoke_dir"
-          "$wheel_venv/bin/dayi" --version
+          version_output=$("$wheel_venv/bin/dayi" --version)
+          test "$version_output" = "dayi $DAYI_EXPECTED_VERSION"
+          printf '%s\n' "$version_output"
           "$wheel_venv/bin/dayi" --help >/dev/null
           "$wheel_venv/bin/dayi" scan --help >/dev/null
           "$wheel_venv/bin/dayi" doctor --help >/dev/null
@@ -271,7 +316,7 @@ jobs:
           package_path = Path(dayi.__file__).resolve()
           if package_path == workspace or workspace in package_path.parents:
               raise SystemExit(f"dayi imported from checkout: {package_path}")
-          if dayi.__version__ != "4.5.2":
+          if dayi.__version__ != os.environ["DAYI_EXPECTED_VERSION"]:
               raise SystemExit(f"unexpected runtime version: {dayi.__version__}")
 
           distribution = metadata.distribution("dayi-stego-solver")
@@ -286,7 +331,7 @@ jobs:
           package_metadata = distribution.metadata
           expected = {
               "Name": "dayi-stego-solver",
-              "Version": "4.5.2",
+              "Version": os.environ["DAYI_EXPECTED_VERSION"],
               "Author": "MacallanTheRoot",
               "Requires-Python": "<3.14,>=3.10",
           }
@@ -371,6 +416,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          DAYI_EXPECTED_VERSION=$(python -c 'from dayi import __version__; print(__version__)')
+          export DAYI_EXPECTED_VERSION
           sdist_path=$(python -c 'from pathlib import Path; print(next(Path("dist").glob("*.tar.gz")).resolve())')
           sdist_venv="${RUNNER_TEMP}/dayi-sdist-smoke"
           smoke_dir=$(mktemp -d "${RUNNER_TEMP}/dayi-sdist-cwd.XXXXXX")
@@ -378,14 +425,16 @@ jobs:
           "$sdist_venv/bin/python" -m pip install --no-deps "$sdist_path"
 
           cd "$smoke_dir"
-          "$sdist_venv/bin/dayi" --version
-          "$sdist_venv/bin/python" -c "import dayi; print(dayi.__version__)"
+          version_output=$("$sdist_venv/bin/dayi" --version)
+          test "$version_output" = "dayi $DAYI_EXPECTED_VERSION"
+          printf '%s\n' "$version_output"
           "$sdist_venv/bin/dayi" doctor --json > "${RUNNER_TEMP}/sdist-doctor.json"
           "$sdist_venv/bin/dayi" plugins list --json > "${RUNNER_TEMP}/sdist-plugins.json"
           "$sdist_venv/bin/python" -m json.tool "${RUNNER_TEMP}/sdist-doctor.json" >/dev/null
           "$sdist_venv/bin/python" -m json.tool "${RUNNER_TEMP}/sdist-plugins.json" >/dev/null
           "$sdist_venv/bin/python" - <<'PY'
           import os
+          from importlib.metadata import version
           from pathlib import Path
 
           import dayi
@@ -394,15 +443,24 @@ jobs:
           package_path = Path(dayi.__file__).resolve()
           if package_path == workspace or workspace in package_path.parents:
               raise SystemExit(f"dayi imported from checkout: {package_path}")
+          expected_version = os.environ["DAYI_EXPECTED_VERSION"]
+          if dayi.__version__ != expected_version or version("dayi-stego-solver") != expected_version:
+              raise SystemExit("source distribution version differs from the checkout")
           print(package_path)
           PY
 
-      - name: Upload built distributions
+      - name: Generate and verify distribution checksums
+        run: |
+          python scripts/validate_distribution.py --dist-dir dist --write-checksums
+          python scripts/validate_distribution.py --dist-dir dist --verify-checksums
+
+      - name: Upload built distributions and checksums
         uses: actions/upload-artifact@v4
         with:
           name: dayi-stego-solver-${{ github.sha }}
           path: |
             dist/*.whl
             dist/*.tar.gz
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 10

@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!dayi/
+!dayi/**/*.py
+!dayi/schemas/
+!dayi/schemas/report-v*.json

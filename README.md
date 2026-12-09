@@ -134,6 +134,25 @@ dayi doctor
 dayi plugins list
 ```
 
+### Docker
+
+Build the image locally and run the installed CLI as a non-root user. Mount
+the input directory read-only. The writable `/tmp` mount is used for scan
+workspaces. Network access is disabled in these examples.
+
+```bash
+docker build -t dayi-local .
+docker run --rm --network none --read-only --tmpfs /tmp dayi-local doctor --json
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -v "$PWD:/data:ro" dayi-local scan /data/challenge.png \
+  --format json --output - > report.json
+```
+
+The container user needs read access to the input. The image includes the
+core Python package and Debian-packaged analysis tools. Use the local Python
+installation instructions for additional Python extras. The shell writes
+`report.json` on the host.
+
 ---
 
 ### Terminal language
@@ -882,8 +901,8 @@ is also not reported for an input that was then skipped as non-text. An empty
 
 **Latest published release: [GitHub Releases](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest)**
 
-Version in this source tree: 4.5.2 (see [CHANGELOG.md](CHANGELOG.md) and
-[RELEASE_NOTES_v4.5.2.md](RELEASE_NOTES_v4.5.2.md)).
+Run `dayi --version` to see the installed version. The [changelog](CHANGELOG.md)
+records release history.
 
 - Python: 3.10–3.13
 - CI: passing across all supported Python versions
@@ -1051,6 +1070,24 @@ dayi scan challenge.png --full-scan
 dayi doctor
 dayi plugins list
 ```
+
+### Docker
+
+İmajı yerelde derleyip CLI'yi root yetkisi olmayan kullanıcıyla çalıştırın.
+Girdi dizinini salt okunur bağlayın. Yazılabilir `/tmp` bağlantısı tarama
+çalışma alanları için kullanılır. Bu örneklerde ağ erişimi kapalıdır.
+
+```bash
+docker build -t dayi-local .
+docker run --rm --network none --read-only --tmpfs /tmp dayi-local doctor --json
+docker run --rm --network none --read-only --tmpfs /tmp \
+  -v "$PWD:/data:ro" dayi-local scan /data/challenge.png \
+  --format json --output - > rapor.json
+```
+
+Konteyner kullanıcısının girdiyi okuyabilmesi gerekir. İmaj temel Python
+paketini ve Debian analiz araçlarını içerir. Ek Python özellikleri için yerel
+Python kurulum adımlarını kullanın. Kabuk `rapor.json` dosyasını ana makineye yazar.
 
 ---
 
@@ -1748,8 +1785,8 @@ atlanan bir girdide text-stego kırpması da raporlanmaz. Bu yüzden boş bir
 
 **Son yayımlanan sürüm: [GitHub Releases](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest)**
 
-Bu kaynak ağacındaki sürüm: 4.5.2 (bkz. [CHANGELOG.md](CHANGELOG.md) ve
-[RELEASE_NOTES_v4.5.2.md](RELEASE_NOTES_v4.5.2.md)).
+Kurulu sürümü görmek için `dayi --version` komutunu çalıştırın. Sürüm geçmişi
+[CHANGELOG.md](CHANGELOG.md) dosyasında yer alır.
 
 - Python: 3.10–3.13
 - CI: desteklenen tüm Python sürümlerinde başarılı

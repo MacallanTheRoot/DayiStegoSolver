@@ -196,7 +196,7 @@ class NearbyCheckoutTests(_Sandbox):
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         (self.dayi_root / "pyproject.toml").write_text(
-            '[project]\nname = "dayi-stego-solver"\nversion = "4.5.2"\n',
+            '[project]\nname = "dayi-stego-solver"\nversion = "0.0.0"\n',
             encoding="utf-8",
         )
         _write_exporter_checkout(projects / "ctfshitcli", self.canary("sibling"))

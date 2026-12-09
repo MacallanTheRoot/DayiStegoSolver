@@ -8,18 +8,17 @@ there; keep this template unchecked.
 
 ## Version synchronization
 
-- [ ] `pyproject.toml` `version` and `dayi.__version__` report `<version>`.
-- [ ] `scripts/validate_distribution.py` `EXPECTED_VERSION`, the smoke-test
-      assertions in `.github/workflows/ci.yml` and the version constants in
-      `tests/` report `<version>`.
+- [ ] Set `dayi.__version__` in `dayi/__init__.py` to `<version>`.
+      Setuptools reads that value for distribution metadata.
+- [ ] The source CLI, installed CLIs and installed distribution metadata all
+      report `<version>`.
 - [ ] `CHANGELOG.md` has a `## [<version>] - YYYY-MM-DD` section without
       release-pending wording, and its compare links read
       `[Unreleased]: …/compare/v<version>...HEAD` and
       `[<version>]: …/compare/v<previous>...v<version>`.
-- [ ] `RELEASE_NOTES_v<version>.md` exists and is listed in `MANIFEST.in` and
-      in the required sdist files of `scripts/validate_distribution.py`.
-- [ ] Searching the repository for the previous version string returns only
-      historical changelog and release-note entries.
+- [ ] `RELEASE_NOTES_v<version>.md` exists and the sdist validator finds it.
+- [ ] Review references to the previous version and keep those that describe
+      historical releases.
 - [ ] README links to the canonical latest-release page and does not claim a
       version is published before publication.
 
@@ -113,13 +112,18 @@ python scripts/validate_distribution.py --dist-dir <dist-dir>
 ## SHA-256 checksums
 
 ```bash
-cd <dist-dir>
-sha256sum dayi_stego_solver-<version>-py3-none-any.whl \
-  dayi_stego_solver-<version>.tar.gz > SHA256SUMS
-sha256sum -c SHA256SUMS
+python scripts/validate_distribution.py --dist-dir <dist-dir> --write-checksums
+python scripts/validate_distribution.py --dist-dir <dist-dir> --verify-checksums
 ```
 
-- [ ] `SHA256SUMS` is generated from the final artifacts and verifies.
+- [ ] The build job on the exact release commit uploads the wheel, sdist and
+      `SHA256SUMS` together.
+- [ ] Verify the downloaded CI artifacts locally with the second command from
+      the matching release checkout. If rebuilding locally, run both commands
+      in a fresh build directory and keep its wheel, sdist and manifest together.
+- [ ] Record whether to add build provenance attestation to this release.
+      The checksum manifest checks artifact bytes against the trusted copy of
+      the manifest.
 
 ## Annotated or signed tag
 
@@ -139,7 +143,8 @@ git tag -a v<version> -m "Dayı Stego Solver <version>"
 
 - [ ] Create the release as a draft for tag `v<version>` with the finalized
       release notes.
-- [ ] Attach the wheel, the source distribution and `SHA256SUMS`.
+- [ ] Attach the verified wheel, source distribution and their matching
+      `SHA256SUMS` from the same build.
 - [ ] Inspect the draft title, notes, target tag and asset names and sizes.
 - [ ] Decide explicitly whether the release is a prerelease; the Beta
       classifier does not require GitHub prerelease status.
@@ -151,7 +156,9 @@ git tag -a v<version> -m "Dayı Stego Solver <version>"
       when intended.
 - [ ] The tag on GitHub points to the intended commit.
 - [ ] Download the published assets into an empty directory and verify them
-      with `sha256sum -c SHA256SUMS`.
+      with the checksum verification command above. From inside the download
+      directory, `sha256sum --check --strict SHA256SUMS` is also supported when
+      the manifest comes from the trusted release.
 - [ ] Install the downloaded wheel in a clean environment and run the smoke
       checks.
 - [ ] Open the next `[Unreleased]` work in `CHANGELOG.md` and monitor the issue
