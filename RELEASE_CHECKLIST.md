@@ -8,18 +8,17 @@ there; keep this template unchecked.
 
 ## Version synchronization
 
-- [ ] `pyproject.toml` `version` and `dayi.__version__` report `<version>`.
-- [ ] `scripts/validate_distribution.py` `EXPECTED_VERSION`, the smoke-test
-      assertions in `.github/workflows/ci.yml` and the version constants in
-      `tests/` report `<version>`.
+- [ ] Set `dayi.__version__` in `dayi/__init__.py` to `<version>`.
+      Setuptools reads that value for distribution metadata.
+- [ ] The source CLI, installed CLIs and installed distribution metadata all
+      report `<version>`.
 - [ ] `CHANGELOG.md` has a `## [<version>] - YYYY-MM-DD` section without
       release-pending wording, and its compare links read
       `[Unreleased]: …/compare/v<version>...HEAD` and
       `[<version>]: …/compare/v<previous>...v<version>`.
-- [ ] `RELEASE_NOTES_v<version>.md` exists and is listed in `MANIFEST.in` and
-      in the required sdist files of `scripts/validate_distribution.py`.
-- [ ] Searching the repository for the previous version string returns only
-      historical changelog and release-note entries.
+- [ ] `RELEASE_NOTES_v<version>.md` exists and the sdist validator finds it.
+- [ ] Review references to the previous version and keep those that describe
+      historical releases.
 - [ ] README links to the canonical latest-release page and does not claim a
       version is published before publication.
 

@@ -240,6 +240,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          DAYI_EXPECTED_VERSION=$(python -c 'from dayi import __version__; print(__version__)')
+          export DAYI_EXPECTED_VERSION
           wheel_path=$(python -c 'from pathlib import Path; print(next(Path("dist").glob("*.whl")).resolve())')
           wheel_venv="${RUNNER_TEMP}/dayi-wheel-smoke"
           smoke_dir=$(mktemp -d "${RUNNER_TEMP}/dayi-wheel-cwd.XXXXXX")
@@ -247,7 +249,9 @@ jobs:
           "$wheel_venv/bin/python" -m pip install --no-deps "$wheel_path"
 
           cd "$smoke_dir"
-          "$wheel_venv/bin/dayi" --version
+          version_output=$("$wheel_venv/bin/dayi" --version)
+          test "$version_output" = "dayi $DAYI_EXPECTED_VERSION"
+          printf '%s\n' "$version_output"
           "$wheel_venv/bin/dayi" --help >/dev/null
           "$wheel_venv/bin/dayi" scan --help >/dev/null
           "$wheel_venv/bin/dayi" doctor --help >/dev/null
@@ -271,7 +275,7 @@ jobs:
           package_path = Path(dayi.__file__).resolve()
           if package_path == workspace or workspace in package_path.parents:
               raise SystemExit(f"dayi imported from checkout: {package_path}")
-          if dayi.__version__ != "4.5.2":
+          if dayi.__version__ != os.environ["DAYI_EXPECTED_VERSION"]:
               raise SystemExit(f"unexpected runtime version: {dayi.__version__}")
 
           distribution = metadata.distribution("dayi-stego-solver")
@@ -286,7 +290,7 @@ jobs:
           package_metadata = distribution.metadata
           expected = {
               "Name": "dayi-stego-solver",
-              "Version": "4.5.2",
+              "Version": os.environ["DAYI_EXPECTED_VERSION"],
               "Author": "MacallanTheRoot",
               "Requires-Python": "<3.14,>=3.10",
           }
@@ -371,6 +375,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          DAYI_EXPECTED_VERSION=$(python -c 'from dayi import __version__; print(__version__)')
+          export DAYI_EXPECTED_VERSION
           sdist_path=$(python -c 'from pathlib import Path; print(next(Path("dist").glob("*.tar.gz")).resolve())')
           sdist_venv="${RUNNER_TEMP}/dayi-sdist-smoke"
           smoke_dir=$(mktemp -d "${RUNNER_TEMP}/dayi-sdist-cwd.XXXXXX")
@@ -378,14 +384,16 @@ jobs:
           "$sdist_venv/bin/python" -m pip install --no-deps "$sdist_path"
 
           cd "$smoke_dir"
-          "$sdist_venv/bin/dayi" --version
-          "$sdist_venv/bin/python" -c "import dayi; print(dayi.__version__)"
+          version_output=$("$sdist_venv/bin/dayi" --version)
+          test "$version_output" = "dayi $DAYI_EXPECTED_VERSION"
+          printf '%s\n' "$version_output"
           "$sdist_venv/bin/dayi" doctor --json > "${RUNNER_TEMP}/sdist-doctor.json"
           "$sdist_venv/bin/dayi" plugins list --json > "${RUNNER_TEMP}/sdist-plugins.json"
           "$sdist_venv/bin/python" -m json.tool "${RUNNER_TEMP}/sdist-doctor.json" >/dev/null
           "$sdist_venv/bin/python" -m json.tool "${RUNNER_TEMP}/sdist-plugins.json" >/dev/null
           "$sdist_venv/bin/python" - <<'PY'
           import os
+          from importlib.metadata import version
           from pathlib import Path
 
           import dayi
@@ -394,6 +402,9 @@ jobs:
           package_path = Path(dayi.__file__).resolve()
           if package_path == workspace or workspace in package_path.parents:
               raise SystemExit(f"dayi imported from checkout: {package_path}")
+          expected_version = os.environ["DAYI_EXPECTED_VERSION"]
+          if dayi.__version__ != expected_version or version("dayi-stego-solver") != expected_version:
+              raise SystemExit("source distribution version differs from the checkout")
           print(package_path)
           PY
 

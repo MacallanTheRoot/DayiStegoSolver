@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from dayi import __version__
 from scripts.validate_distribution import (
     SDIST_REQUIRED,
     WHEEL_REQUIRED,
@@ -16,11 +17,15 @@ from scripts.validate_distribution import (
 )
 
 
-DIST_INFO = "dayi_stego_solver-4.5.2.dist-info"
-METADATA = """\
+DIST_ROOT = f"dayi_stego_solver-{__version__}"
+DIST_INFO = f"{DIST_ROOT}.dist-info"
+WHEEL_NAME = f"{DIST_ROOT}-py3-none-any.whl"
+SDIST_NAME = f"{DIST_ROOT}.tar.gz"
+PACKAGE_INIT = f"__version__ = {__version__!r}\n"
+METADATA = f"""\
 Metadata-Version: 2.4
 Name: dayi-stego-solver
-Version: 4.5.2
+Version: {__version__}
 Author: MacallanTheRoot
 License-Expression: MIT
 Requires-Python: <3.14,>=3.10
@@ -42,11 +47,12 @@ def _write_wheel(
     omitted: str | None = None,
     extra: str | None = None,
     metadata: str = METADATA,
+    package_init: str = PACKAGE_INIT,
 ) -> None:
     with zipfile.ZipFile(path, mode="w") as archive:
         for name in sorted(WHEEL_REQUIRED):
             if name != omitted:
-                archive.writestr(name, "# fixture\n")
+                archive.writestr(name, package_init if name == "dayi/__init__.py" else "# fixture\n")
         archive.writestr(f"{DIST_INFO}/METADATA", metadata)
         archive.writestr(f"{DIST_INFO}/entry_points.txt", ENTRY_POINTS)
         if extra is not None:
@@ -59,11 +65,11 @@ def _add_tar_bytes(archive: tarfile.TarFile, name: str, data: bytes = b"fixture\
     archive.addfile(info, io.BytesIO(data))
 
 
-def _write_sdist(path: Path, *, extra: str | None = None) -> None:
-    root = "dayi_stego_solver-4.5.2"
+def _write_sdist(path: Path, *, extra: str | None = None, metadata: str = METADATA) -> None:
+    contents = {"PKG-INFO": metadata, "dayi/__init__.py": PACKAGE_INIT}
     with tarfile.open(path, mode="w:gz") as archive:
         for name in sorted(SDIST_REQUIRED):
-            _add_tar_bytes(archive, f"{root}/{name}")
+            _add_tar_bytes(archive, f"{DIST_ROOT}/{name}", contents.get(name, "fixture\n").encode("utf-8"))
         if extra is not None:
             _add_tar_bytes(archive, extra)
 
@@ -71,7 +77,7 @@ def _write_sdist(path: Path, *, extra: str | None = None) -> None:
 class DistributionContentsTests(unittest.TestCase):
     def test_valid_wheel_content_and_metadata(self) -> None:
         with TemporaryDirectory() as temp_dir:
-            wheel = Path(temp_dir) / "dayi_stego_solver-4.5.2-py3-none-any.whl"
+            wheel = Path(temp_dir) / WHEEL_NAME
             _write_wheel(wheel)
 
             members = validate_wheel(wheel)
@@ -100,7 +106,7 @@ class DistributionContentsTests(unittest.TestCase):
 
     def test_valid_sdist_content(self) -> None:
         with TemporaryDirectory() as temp_dir:
-            sdist = Path(temp_dir) / "dayi_stego_solver-4.5.2.tar.gz"
+            sdist = Path(temp_dir) / SDIST_NAME
             _write_sdist(sdist)
 
             members = validate_sdist(sdist)
@@ -112,7 +118,7 @@ class DistributionContentsTests(unittest.TestCase):
             sdist = Path(temp_dir) / "traversal.tar.gz"
             _write_sdist(
                 sdist,
-                extra="dayi_stego_solver-4.5.2/../outside.txt",
+                extra=f"{DIST_ROOT}/../outside.txt",
             )
 
             with self.assertRaisesRegex(
@@ -137,18 +143,32 @@ class DistributionContentsTests(unittest.TestCase):
     def test_malformed_metadata_is_rejected(self) -> None:
         with TemporaryDirectory() as temp_dir:
             wheel = Path(temp_dir) / "metadata.whl"
-            _write_wheel(wheel, metadata=METADATA.replace("Version: 4.5.2\n", ""))
+            _write_wheel(wheel, metadata=METADATA.replace(f"Version: {__version__}\n", ""))
 
             with self.assertRaisesRegex(
                 DistributionValidationError, "metadata 'Version'"
             ):
                 validate_wheel(wheel)
 
+    def test_wheel_runtime_version_mismatch_is_rejected(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            wheel = Path(temp_dir) / WHEEL_NAME
+            _write_wheel(wheel, package_init="__version__ = '0.0.0'\n")
+            with self.assertRaisesRegex(DistributionValidationError, "dayi.__version__"):
+                validate_wheel(wheel)
+
+    def test_sdist_metadata_version_mismatch_is_rejected(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            sdist = Path(temp_dir) / SDIST_NAME
+            _write_sdist(sdist, metadata=METADATA.replace(f"Version: {__version__}\n", "Version: 0.0.0\n"))
+            with self.assertRaisesRegex(DistributionValidationError, "metadata 'Version'"):
+                validate_sdist(sdist)
+
     def test_unrelated_stale_distribution_is_rejected(self) -> None:
         with TemporaryDirectory() as temp_dir:
             dist_dir = Path(temp_dir)
-            wheel = dist_dir / "dayi_stego_solver-4.5.2-py3-none-any.whl"
-            sdist = dist_dir / "dayi_stego_solver-4.5.2.tar.gz"
+            wheel = dist_dir / WHEEL_NAME
+            sdist = dist_dir / SDIST_NAME
             _write_wheel(wheel)
             _write_sdist(sdist)
             _write_wheel(dist_dir / "stale-2.0.0-py3-none-any.whl")

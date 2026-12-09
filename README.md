@@ -880,8 +880,8 @@ is also not reported for an input that was then skipped as non-text. An empty
 
 **Latest published release: [GitHub Releases](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest)**
 
-Version in this source tree: 4.5.2 (see [CHANGELOG.md](CHANGELOG.md) and
-[RELEASE_NOTES_v4.5.2.md](RELEASE_NOTES_v4.5.2.md)).
+Run `dayi --version` to see the installed version. The [changelog](CHANGELOG.md)
+records release history.
 
 - Python: 3.10–3.13
 - CI: passing across all supported Python versions
@@ -1743,8 +1743,8 @@ atlanan bir girdide text-stego kırpması da raporlanmaz. Bu yüzden boş bir
 
 **Son yayımlanan sürüm: [GitHub Releases](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest)**
 
-Bu kaynak ağacındaki sürüm: 4.5.2 (bkz. [CHANGELOG.md](CHANGELOG.md) ve
-[RELEASE_NOTES_v4.5.2.md](RELEASE_NOTES_v4.5.2.md)).
+Kurulu sürümü görmek için `dayi --version` komutunu çalıştırın. Sürüm geçmişi
+[CHANGELOG.md](CHANGELOG.md) dosyasında yer alır.
 
 - Python: 3.10–3.13
 - CI: desteklenen tüm Python sürümlerinde başarılı

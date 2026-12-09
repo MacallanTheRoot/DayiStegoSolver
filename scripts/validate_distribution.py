@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 import tarfile
 import zipfile
@@ -10,8 +11,22 @@ from email.parser import Parser
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Sequence
 
+def _literal_package_version(source: str | bytes) -> str:
+    """Read the package's version without importing a checkout or archive."""
+    for statement in ast.parse(source).body:
+        if isinstance(statement, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__version__"
+            for target in statement.targets
+        ):
+            if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
+                return statement.value.value
+            break
+    raise ValueError("dayi.__version__ must be a string literal")
+
+
+SOURCE_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_NAME = "dayi-stego-solver"
-EXPECTED_VERSION = "4.5.2"
+EXPECTED_VERSION = _literal_package_version((SOURCE_ROOT / "dayi/__init__.py").read_bytes())
 EXPECTED_AUTHOR = "MacallanTheRoot"
 EXPECTED_REQUIRES_PYTHON = "<3.14,>=3.10"
 EXPECTED_ENTRY_POINT = "dayi = dayi.cli:main"
@@ -44,7 +59,8 @@ SDIST_REQUIRED = {
     "RELEASE_NOTES_v4.0.0.md",
     "RELEASE_NOTES_v4.5.0.md",
     "RELEASE_NOTES_v4.5.1.md",
-    "RELEASE_NOTES_v4.5.2.md",
+    f"RELEASE_NOTES_v{EXPECTED_VERSION}.md",
+    "PKG-INFO",
     "SECURITY.md",
     "pyproject.toml",
     "scripts/check.sh",
@@ -118,7 +134,7 @@ def _validate_metadata(raw: bytes, archive: Path) -> None:
         message = Parser().parsestr(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise DistributionValidationError(
-            f"{archive.name} has unreadable METADATA: {exc}"
+            f"{archive.name} has unreadable distribution metadata: {exc}"
         ) from exc
 
     expected_fields = {
@@ -174,6 +190,17 @@ def _validate_metadata(raw: bytes, archive: Path) -> None:
             )
 
 
+def _validate_package_version(raw: bytes, archive: Path) -> None:
+    try:
+        version = _literal_package_version(raw)
+    except (ValueError, SyntaxError) as exc:
+        raise DistributionValidationError(f"{archive.name} has no readable package version") from exc
+    if version != EXPECTED_VERSION:
+        raise DistributionValidationError(
+            f"{archive.name} dayi.__version__ is {version!r}, expected {EXPECTED_VERSION!r}"
+        )
+
+
 def validate_wheel(path: Path) -> tuple[str, ...]:
     """Validate one wheel and return its normalized member names."""
     try:
@@ -196,6 +223,7 @@ def validate_wheel(path: Path) -> tuple[str, ...]:
                 members, path.name
             )
             _validate_metadata(archive.read(metadata_name), path)
+            _validate_package_version(archive.read("dayi/__init__.py"), path)
             entry_points = archive.read(entry_points_name).decode(
                 "utf-8", errors="strict"
             )
@@ -243,12 +271,26 @@ def validate_sdist(path: Path) -> tuple[str, ...]:
                         f"{path.name} contains an archive link: {info.name}"
                     )
             relative = _strip_sdist_root(members, path)
+            _require_members(set(relative), SDIST_REQUIRED, path)
+            root = f"dayi_stego_solver-{EXPECTED_VERSION}"
+            member_info = dict(zip(members, infos))
+            for name, validate in (
+                ("PKG-INFO", _validate_metadata),
+                ("dayi/__init__.py", _validate_package_version),
+            ):
+                member = member_info[f"{root}/{name}"]
+                if not member.isfile():
+                    raise DistributionValidationError(f"{path.name} has nonregular member {name}")
+                content = archive.extractfile(member)
+                if content is None:
+                    raise DistributionValidationError(f"{path.name} has unreadable member {name}")
+                with content:
+                    validate(content.read(), path)
     except (OSError, tarfile.TarError) as exc:
         raise DistributionValidationError(
             f"cannot read source distribution {path.name}: {exc}"
         ) from exc
 
-    _require_members(set(relative), SDIST_REQUIRED, path)
     return relative
 
 
