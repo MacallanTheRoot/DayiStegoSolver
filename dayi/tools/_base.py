@@ -338,6 +338,11 @@ class _ResultUnpickler(pickle._Unpickler):  # type: ignore[misc]
     def persistent_load(self, pid: Any) -> Any:
         raise pickle.UnpicklingError("disallowed object")
 
+    def get_extension(self, code: int) -> None:
+        # EXT1/EXT2/EXT4 can return an object from copyreg's shared cache
+        # without calling find_class; worker results never use them.
+        raise pickle.UnpicklingError("disallowed object")
+
     def load_build(self) -> None:
         if len(self.stack) < 2 or isinstance(self.stack[-2], type):
             raise pickle.UnpicklingError("disallowed object")

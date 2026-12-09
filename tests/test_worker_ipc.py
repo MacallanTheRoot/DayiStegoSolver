@@ -471,6 +471,21 @@ class ResultAllowlistTests(unittest.TestCase):
             if "injected" in vars(OCRVariant):
                 delattr(OCRVariant, "injected")
 
+    def test_extension_opcodes_cannot_reach_cached_objects(self) -> None:
+        import copyreg
+
+        # 240 is in the private-use range of the extension registry.
+        copyreg.add_extension("os", "getcwd", 240)
+        try:
+            pickle.loads(b"\x80\x02\x82\xf0.")  # caches os.getcwd for code 240
+            # (True, <EXT1 240>()) would call os.getcwd during load.
+            payload = b"\x80\x02\x88\x82\xf0)R\x86."
+            with self.assertRaises(RuntimeError) as raised:
+                _base._decode_isolated_response(payload)
+            self.assertIn("disallowed", str(raised.exception))
+        finally:
+            copyreg.remove_extension("os", "getcwd", 240)
+
     def test_windows_paths_are_allowed_results(self) -> None:
         # Worker results carry native paths; on Windows those are WindowsPath.
         self.assertIn(("pathlib", "WindowsPath"), _base._ISOLATED_RESULT_CLASSES)
