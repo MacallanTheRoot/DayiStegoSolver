@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import dataclasses
 import io
 import json
 import logging
@@ -305,6 +306,34 @@ class RedactReportTests(unittest.TestCase):
         tool = redact_report(report).tool_results[0]
         self.assertEqual(tool.stdout, f"x https://{REDACTED}" + marker)
         self.assertEqual(tool.stderr, "x https://example.test\nend https://example.test")
+        report.tool_results[0].stdout = "x https://alice:pa'se" + marker
+        self.assertEqual(
+            redact_report(report).tool_results[0].stdout, f"x https://{REDACTED}" + marker,
+        )
+
+    def test_shortened_preview_inside_user_info_is_masked(self) -> None:
+        report = _report()
+        tool = report.tool_results[0]
+        url, encoded = tool.artifacts_found[1], tool.artifacts_found[2]
+        tool.artifacts_found[1] = dataclasses.replace(url, preview="seen https://alice:partial-se…")
+        tool.artifacts_found[2] = dataclasses.replace(encoded, decoded_preview="seen https://alic…")
+        tool.qr_findings[0] = dataclasses.replace(
+            tool.qr_findings[0], payload_text="https://alice:pa'rtial",
+        )
+        redacted = redact_report(report).tool_results[0]
+        self.assertEqual(redacted.artifacts_found[1].preview, f"seen https://{REDACTED}")
+        self.assertEqual(redacted.artifacts_found[2].decoded_preview, f"seen https://{REDACTED}")
+        self.assertEqual(redacted.qr_findings[0].payload_text, f"https://{REDACTED}")
+
+    def test_valid_host_and_port_stay_visible(self) -> None:
+        report = _report()
+        tool = report.tool_results[0]
+        text = "https://example.test https://example.test:8443/x http://[2001:db8::1]:80/ end"
+        tool.qr_findings[0] = dataclasses.replace(tool.qr_findings[0], payload_text=text)
+        tool.stdout = "see https://example.test…\nhttps://example.test"
+        redacted = redact_report(report).tool_results[0]
+        self.assertEqual(redacted.qr_findings[0].payload_text, text)
+        self.assertEqual(redacted.stdout, "see https://example.test…\nhttps://example.test")
 
     def test_large_query_is_parsed_without_copying_each_parameter(self) -> None:
         import tracemalloc

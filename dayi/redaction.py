@@ -36,6 +36,10 @@ REDACTED = "[REDACTED]"
 _URL = re.compile(
     r"\b[a-z][a-z0-9+.-]{0,31}://(?:[^\s<>\"/?#]*@)?[^\s<>\"']*", re.IGNORECASE,
 )
+# A valid authority without user info: host or bracketed IP, optional port.
+_HOST_PORT = re.compile(r"(?:\[[0-9A-Fa-f:.]*\]|[^:\[\]]*)(?::\d*)?")
+# Characters that can continue cut user info after the URL pattern stops.
+_USERINFO_TAIL = re.compile(r"[^\s<>\"/?#@]*")
 # Appended by ``async_run_command`` when it cuts a stream at its byte limit.
 _OUTPUT_CUT = re.compile(r"\n\.\.\. \[subprocess (?:stdout|stderr) truncated at \d+ bytes\] \.\.\.")
 # Same key names as the scanner's credential artifacts, without its length cap.
@@ -187,8 +191,11 @@ def _occurrences(text: str, secret: str) -> Iterator[tuple[int, int]]:
 def _url_spans(text: str) -> Iterator[tuple[int, int]]:
     """Yield the user info, query values and fragment of each URL, in order.
 
-    A URL whose authority runs into the subprocess output-cut marker has its
-    whole authority masked, since the cut may fall inside the user info.
+    Without an ``@``, the authority is masked when it is not a valid host
+    and port (``alice:pa``), or when it was cut: it ends a text shortened
+    with ``…`` or runs into the subprocess output-cut marker. The cut may
+    fall inside the user info, so the masked span extends over characters
+    the URL pattern stops at, such as an apostrophe.
     """
     for match in _URL.finditer(text):
         url, offset = match.group(0), match.start()
@@ -202,8 +209,14 @@ def _url_spans(text: str) -> Iterator[tuple[int, int]]:
         at = url.rfind("@", host, authority_end)
         if at > host:
             yield offset + host, offset + at
-        elif at == -1 and authority_end == len(url) > host and _OUTPUT_CUT.match(text, match.end()):
-            yield offset + host, offset + len(url)
+        elif at == -1 and authority_end == len(url) > host:
+            tail = _USERINFO_TAIL.match(text, match.end())
+            tail_end = tail.end() if tail else match.end()
+            cut = (url.endswith("…") and tail_end == len(text)) or _OUTPUT_CUT.match(text, tail_end)
+            if cut or not _HOST_PORT.fullmatch(text, offset + host, tail_end):
+                yield offset + host, tail_end
+        elif at == -1 and not _HOST_PORT.fullmatch(url, host, authority_end):
+            yield offset + host, offset + authority_end
         if query != -1:
             position = query + 1
             while position <= main_end:

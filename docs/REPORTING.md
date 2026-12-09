@@ -173,8 +173,10 @@ Masked text is replaced with `[REDACTED]`.
   value is masked and the key name stays. A credential hint keeps only its
   key name.
 - **URLs.** User info, every query value and the fragment are masked. The
-  scheme, host, path and query parameter names stay. If Dayı cut a tool's
-  output inside a URL's host or user info, that whole part is masked.
+  scheme, host, path and query parameter names stay. If a URL has no `@`
+  but the part after `://` is not a valid host and port (`alice:pw-demo`),
+  or the URL was cut where a preview ends with `…` or tool output reached its
+  size limit, that whole part is masked.
 - **Configured secrets.** The CTFd token and Discord webhook URL given with
   `--ctfd-token`, `--webhook`, `DAYI_CTFD_TOKEN` or
   `DAYI_DISCORD_WEBHOOK_URL`, of any nonempty length. Overlapping
@@ -217,6 +219,7 @@ Masked:
 | `secret = "two words"` | | `secret = [REDACTED]` |
 | `https://alice:pw-demo@example.test/files?id=7&sig=demo-sig#tok-demo` | | `https://[REDACTED]@example.test/files?id=[REDACTED]&sig=[REDACTED]#[REDACTED]` |
 | `Authorization: Token demo-ctfd-token-42` | `demo-ctfd-token-42` | `Authorization: Token [REDACTED]` |
+| `https://alice:pw-demo` | | `https://[REDACTED]` |
 
 Possible over-masking:
 
@@ -226,10 +229,12 @@ Possible over-masking:
 | `Encryption Key : AES-128` | | `Encryption Key : [REDACTED]` |
 | `FLAG{key=demo}` | | `FLAG{key=[REDACTED]` |
 | `timetable` | `tab` | `time[REDACTED]le` |
+| `https://example.test:admin` | | `https://[REDACTED]` |
 
 In the second row the flag `FLAG{key=demo}` stays intact in the flag fields;
 only the copy inside tool output is masked. In the third row a short
-configured value also matches inside ordinary words.
+configured value also matches inside ordinary words. In the fourth row
+`:admin` is not a port, so the host is masked with it.
 
 Not recognised (left as is):
 
@@ -245,7 +250,10 @@ Not recognised (left as is):
 Masking is pattern-based: passphrases that tools print in their own words,
 key names other than the ones listed, JWTs and other bare tokens, private
 keys, and `user:password@host` without a URL scheme are not recognised.
-Review a redacted report before sharing it.
+Some finding text, such as QR payloads, document previews and OCR text, is
+shortened to a fixed length without a marker. If that cut falls inside a
+URL's user name before any `:`, the remaining part looks like a host and
+stays visible. Review a redacted report before sharing it.
 
 ### Offline HTML reports
 
@@ -652,9 +660,10 @@ Maskelenen metin `[REDACTED]` ile değiştirilir.
   gelirse değer maskelenir, anahtar adı kalır. Credential ipucunda yalnızca
   anahtar adı kalır.
 - **URL'ler.** Kullanıcı bilgisi, tüm sorgu değerleri ve parça kısmı
-  maskelenir. Şema, host, yol ve sorgu parametre adları kalır. Dayı bir
-  aracın çıktısını URL'nin host veya kullanıcı bilgisi kısmında kestiyse
-  o kısmın tamamı maskelenir.
+  maskelenir. Şema, host, yol ve sorgu parametre adları kalır. URL'de `@`
+  yoksa ama `://` sonrasındaki kısım geçerli bir host ve port değilse
+  (`alice:pw-demo`) ya da URL, `…` ile biten bir önizlemede veya boyut
+  sınırına ulaşan araç çıktısında kesildiyse o kısmın tamamı maskelenir.
 - **Yapılandırılmış gizli değerler.** `--ctfd-token`, `--webhook`,
   `DAYI_CTFD_TOKEN` veya `DAYI_DISCORD_WEBHOOK_URL` ile verilen CTFd token'ı
   ve Discord webhook URL'si, boş olmayan her uzunlukta. Çakışan geçişler tek
@@ -689,8 +698,11 @@ maskelenen değerler, olası fazla maskeleme ve tanınmayan biçimler.
 Maskeleme desen tabanlıdır: araçların kendi cümleleriyle yazdığı
 passphrase'ler, listelenenler dışındaki anahtar adları, JWT ve diğer çıplak
 token'lar, özel anahtarlar ve URL şeması olmadan yazılmış
-`kullanıcı:parola@host` tanınmaz. Maskelenmiş bir raporu paylaşmadan önce
-gözden geçir.
+`kullanıcı:parola@host` tanınmaz. QR içerikleri, belge önizlemeleri ve OCR
+metni gibi bazı bulgu metinleri işaret konmadan sabit bir uzunlukta kesilir.
+Bu kesim bir URL'nin kullanıcı adında, `:` karakterinden önce olursa kalan
+kısım host gibi görünür ve görünür kalır. Maskelenmiş bir raporu paylaşmadan
+önce gözden geçir.
 
 ### Çevrimdışı HTML raporları
 
