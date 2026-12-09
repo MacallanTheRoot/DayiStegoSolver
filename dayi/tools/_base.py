@@ -40,6 +40,8 @@ from typing import Any, Callable, Iterator, Optional, Protocol, TypeVar
 
 from dayi.messages import message as ui_message
 from dayi._spawn import INTEGRATION_CREDENTIAL_VARIABLES, start_spawn_process
+from dayi._worker_limits import apply_worker_limits
+from dayi._worker_limits import effective_limit as _effective_limit
 from dayi.filetype import FileFormat, detect_format
 from dayi.reporter import ToolResult
 from dayi.scanner import AnalysisLimit, record_analysis_limit
@@ -194,7 +196,11 @@ def _isolated_worker_entry(
     cpu_seconds: int,
     max_response_bytes: int,
 ) -> None:
-    """Execute a parser worker under resource limits and bounded IPC."""
+    """Execute a parser worker under resource limits and bounded IPC.
+
+    On POSIX a limit that cannot be established raises before ``worker``
+    runs; the parent receives it as the worker's error.
+    """
     sink = None
     try:
         # Only this worker's copy changes; programs it starts inherit it.
@@ -202,15 +208,12 @@ def _isolated_worker_entry(
             os.environ.pop(name, None)
         if os.name == "posix":
             os.setsid()
-            try:
-                import resource
-
-                resource.setrlimit(resource.RLIMIT_AS, (memory_bytes, memory_bytes))
-                resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
-                resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024,) * 2)
-                resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-            except (ImportError, OSError, ValueError):
-                pass
+        apply_worker_limits((
+            ("RLIMIT_AS", memory_bytes, memory_bytes),
+            ("RLIMIT_CPU", cpu_seconds, cpu_seconds + 1),
+            ("RLIMIT_FSIZE", 256 * 1024 * 1024, 256 * 1024 * 1024),
+            ("RLIMIT_NOFILE", 64, 64),
+        ))
         sink = open(os.devnull, "w", encoding="utf-8")
         sys.stdout = sink
         sys.stderr = sink
@@ -751,21 +754,6 @@ async def _write_stdin(
             await stream.wait_closed()
         except (BrokenPipeError, ConnectionResetError):
             pass
-
-
-def _effective_limit(
-    soft: int, hard: int, current: tuple[int, int],
-) -> tuple[int, int]:
-    """Return requested limits without raising the inherited ones."""
-    import resource
-
-    def lower(requested: int, existing: int) -> int:
-        if existing == resource.RLIM_INFINITY:
-            return requested
-        return min(requested, existing)
-
-    new_hard = lower(hard, current[1])
-    return min(lower(soft, current[0]), new_hard), new_hard
 
 
 def _limited_command(cmd: list[str], cwd: Optional[Path]) -> list[str]:
