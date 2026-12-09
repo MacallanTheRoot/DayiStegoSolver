@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import os
 import re
 import stat
 import sys
 import tarfile
+import tempfile
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
@@ -353,6 +355,15 @@ def _verify_checksums(path: Path, artifacts: tuple[Path, Path]) -> None:
         raise DistributionValidationError(f"{path.name} does not match the wheel and sdist")
 
 
+def _publish_checksums(path: Path, contents: bytes) -> None:
+    """Publish a complete manifest without replacing an existing destination."""
+    with tempfile.TemporaryDirectory(prefix=".checksums-", dir=path.parent) as scratch:
+        temporary = Path(scratch) / path.name
+        temporary.write_bytes(contents)
+        # A hard link atomically adds the final name and fails if it already exists.
+        os.link(temporary, path)
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -383,9 +394,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         wheel, sdist = validate_dist_directory(args.dist_dir)
         if args.write_checksums:
-            contents = _checksum_manifest((wheel, sdist))
-            with checksum_path.open("xb") as manifest:
-                manifest.write(contents)
+            _publish_checksums(checksum_path, _checksum_manifest((wheel, sdist)))
             print(f"Wrote checksums: {checksum_path}")
     except (DistributionValidationError, OSError) as exc:
         print(f"distribution validation failed: {exc}", file=sys.stderr)

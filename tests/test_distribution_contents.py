@@ -1,5 +1,6 @@
-import io
+import contextlib
 import hashlib
+import io
 import subprocess
 import sys
 import tarfile
@@ -8,6 +9,7 @@ import warnings
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from dayi import __version__
 from scripts.validate_distribution import (
@@ -15,6 +17,7 @@ from scripts.validate_distribution import (
     SDIST_REQUIRED,
     WHEEL_REQUIRED,
     DistributionValidationError,
+    main,
     validate_dist_directory,
     validate_sdist,
     validate_wheel,
@@ -232,6 +235,33 @@ class DistributionContentsTests(unittest.TestCase):
             manifest.write_bytes(expected.splitlines(keepends=True)[0])
             result = invoke("--verify-checksums")
             self.assertEqual(result.returncode, 1, result.stderr)
+
+    def test_interrupted_checksum_write_leaves_no_manifest_and_can_be_retried(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            dist = Path(temp_dir)
+            _write_wheel(dist / WHEEL_NAME)
+            _write_sdist(dist / SDIST_NAME)
+            args = ["--dist-dir", str(dist), "--write-checksums"]
+
+            real_open = Path.open
+
+            def interrupted_open(path: Path, mode: str = "r", *args, **kwargs):
+                if path.name == "SHA256SUMS" and mode in {"wb", "xb"}:
+                    with real_open(path, mode) as partial:
+                        partial.write(b"partial")
+                    raise OSError("synthetic write failure")
+                return real_open(path, mode, *args, **kwargs)
+
+            with (
+                patch.object(Path, "open", interrupted_open),
+                contextlib.redirect_stderr(io.StringIO()),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(args), 1)
+            self.assertEqual(set(path.name for path in dist.iterdir()), {WHEEL_NAME, SDIST_NAME})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args), 0)
+                self.assertEqual(main(["--dist-dir", str(dist), "--verify-checksums"]), 0)
 
 
 if __name__ == "__main__":
