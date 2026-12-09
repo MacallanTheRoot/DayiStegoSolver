@@ -69,11 +69,14 @@ def _add_tar_bytes(archive: tarfile.TarFile, name: str, data: bytes = b"fixture\
     archive.addfile(info, io.BytesIO(data))
 
 
-def _write_sdist(path: Path, *, extra: str | None = None, metadata: str = METADATA) -> None:
+def _write_sdist(
+    path: Path, *, extra: str | None = None, metadata: str = METADATA, omitted: str | None = None,
+) -> None:
     contents = {"PKG-INFO": metadata, "dayi/__init__.py": PACKAGE_INIT}
     with tarfile.open(path, mode="w:gz") as archive:
         for name in sorted(SDIST_REQUIRED):
-            _add_tar_bytes(archive, f"{DIST_ROOT}/{name}", contents.get(name, "fixture\n").encode("utf-8"))
+            if name != omitted:
+                _add_tar_bytes(archive, f"{DIST_ROOT}/{name}", contents.get(name, "fixture\n").encode("utf-8"))
         if extra is not None:
             _add_tar_bytes(archive, extra)
 
@@ -128,6 +131,13 @@ class DistributionContentsTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 DistributionValidationError, "unsafe archive member"
             ):
+                validate_sdist(sdist)
+
+    def test_sdist_requires_contributor_guidance(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            sdist = Path(temp_dir) / SDIST_NAME
+            _write_sdist(sdist, omitted="CONTRIBUTING.md")
+            with self.assertRaisesRegex(DistributionValidationError, "CONTRIBUTING.md"):
                 validate_sdist(sdist)
 
     def test_duplicate_wheel_member_is_rejected(self) -> None:

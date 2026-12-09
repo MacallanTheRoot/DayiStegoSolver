@@ -56,6 +56,7 @@ WHEEL_REQUIRED = {
 }
 SDIST_REQUIRED = {
     "CHANGELOG.md",
+    "CONTRIBUTING.md",
     "LICENSE",
     "MANIFEST.in",
     "README.md",
