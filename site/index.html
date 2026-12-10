@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
   <script src="./motion.js" defer></script>
+  <script src="./specimen.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">İçeriğe geç</a>
@@ -44,38 +45,113 @@
 
   <main class="layout" id="main" tabindex="-1">
     <section class="hero" id="overview" aria-labelledby="hero-title">
-      <div>
+      <div class="hero-copy">
         <p class="eyebrow">CTF dosya analizi</p>
-        <h1 id="hero-title">Kanıtın<br><span>izini sür.</span></h1>
-        <p class="lead">Dayı, CTF dosyalarını içeriğine göre inceler, ilgili araçları çalıştırır ve flag eşleşmelerini kaynaklarıyla gösterir.</p>
+        <h1 id="hero-title">Dosyada gizlenen veriyi bul.</h1>
+        <p class="lead">Dayı, CTF dosyalarını yerelde tarar ve bulguların kaynağını gösterir.</p>
         <div class="actions">
-          <a class="action" href="#install">Kurulum ve ilk tarama</a>
-          <a class="plain-link" href="https://github.com/MacallanTheRoot/DayiStegoSolver">Kaynak kod <span aria-hidden="true">↗</span></a>
+          <a class="action" href="#install">Kur ve tara</a>
+          <a class="plain-link" href="#reports">Raporu incele <span aria-hidden="true">↓</span></a>
         </div>
       </div>
 
-      <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-tr.json">
-        <figcaption class="terminal-heading">
-          <strong id="demo-title">Kayıtlı tarama</strong>
-          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+      <figure class="specimen" aria-labelledby="specimen-file" data-specimen>
+        <figcaption class="specimen-head" data-specimen-input>
+          <div><span class="specimen-kicker">Sentetik tarama örneği</span><br>
+            <code id="specimen-file">whitespace-positive.txt</code></div>
+          <span class="specimen-size">243 bayt</span>
         </figcaption>
-        <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json</span>
-<span class="line log">Tam tarama etkin.</span>
-<span class="line log">Eş zamanlı çalışan eklenti sayısı: 12.</span>
-<span class="line log">ARCHIVE aşaması başladı. Eklenti sayısı: 5.</span>
-<span class="line log">Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.</span>
-<span class="line log">MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.</span>
-<span class="line log">[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.</span>
-<span class="line log">MAIN_FALLBACK aşamasında uygun eklenti kalmadı.</span>
-<span class="line log">MAIN_FINAL aşamasında uygun eklenti kalmadı.</span>
-<span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
-<span class="line log">Rapor yazıldı: demo-report.json</span></code></pre>
-        <p class="terminal-note">Hallederiz yeğenim. <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">Sentetik veri kümesindeki</a> örneğin gerçek tam tarama çıktısından seçili satırlar.</p>
-        <div class="demo-controls" hidden>
-          <button type="button" data-replay>Yeniden oynat</button>
-          <button type="button" data-pause data-resume-label="Sürdür" aria-disabled="true">Duraklat</button>
+        <div class="specimen-image">
+          <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
+        </div>
+        <div class="specimen-excerpt" data-specimen-pattern>
+          <p class="specimen-kicker">Dosyadan gerçek bir kesit</p>
+          <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
+          <span class="specimen-sr"><span lang="en">An original synthetic observation.</span> </span>
+          <span class="specimen-sr" lang="tr">boşluk, sekme, boşluk, boşluk, boşluk, sekme, sekme, boşluk, boşluk, sekme, boşluk, boşluk, sekme, sekme, boşluk, boşluk.</span>
+          <p class="specimen-legend"><span><code>·</code> boşluk</span><span><code>→</code> sekme</span></p>
+        </div>
+        <div class="specimen-finding" data-specimen-finding>
+          <div><p class="specimen-kicker">Bulunan flag</p><code>FLAG{benchmark_whitespace}</code></div>
+          <div><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
+        </div>
+        <div class="specimen-controls">
+          <button type="button" data-specimen-replay data-reduced-label="Bulgu adımlarını göster" hidden><span aria-hidden="true">↻</span> <span>Bulgu akışını oynat</span></button>
+          <p class="specimen-sr" role="status" data-specimen-status></p>
+          <div hidden data-specimen-labels><span>Girdi dosyası</span><span>Boşluk ve sekme deseni</span><span>Raporlanan eşleşme</span></div>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>
+
+      <details class="hero-transcript">
+        <summary>Terminal kaydı</summary>
+        <p class="terminal-note">Tam terminal çıktısı. Hedefin yerel yolu yerine dosya adı gösterilir.</p>
+        <pre class="terminal-log full-transcript" tabindex="0" aria-label="Terminal kaydı"><code>$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json
+Dayı Stego Solver v4.5.2
+Taranacak dosya hazırlanıyor.
+
+Hedef dosya: whitespace-positive.txt
+Flag deseni: built-in common CTF patterns
+Desen kaynağı: builtin
+Sözcük listesi: Belirtilmedi
+Araç başına süre sınırı: 60.0 sn
+Parola denemesi işçisi: 8
+Parola denemesi sınırı: 1000
+Çalışma alanı üst dizini: Sistem geçici dizini
+Tam tarama etkin.
+
+Tarama başladı.
+
+Eş zamanlı çalışan eklenti sayısı: 12.
+Araç kullanılamıyor, atlandı: exiftool
+Araç kullanılamıyor, atlandı: strings
+Araç kullanılamıyor, atlandı: binwalk
+[zsteg] UTF-8 text biçimi desteklenmiyor ve atlandı.
+[lsb] UTF-8 text biçimi atlandı.
+[chi_square] Piksel dağılımı inceleniyor.
+[steghide] UTF-8 text biçimi desteklenmiyor ve atlandı.
+[outguess] UTF-8 text biçimi atlandı. OutGuess JPEG destekler.
+[chi_square] Analiz atlandı: chi-square analyzer supports PNG and BMP only
+CONCURRENT aşaması tamamlandı.
+ARCHIVE aşaması başladı. Eklenti sayısı: 5.
+ARCHIVE aşaması tamamlandı.
+Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.
+MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.
+[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.
+MAIN_PRIMARY aşaması tamamlandı.
+MAIN_FALLBACK aşamasında uygun eklenti kalmadı.
+MAIN_FINAL aşamasında uygun eklenti kalmadı.
+Flag bulundu.
+    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]
+[reporter] JSON raporu yazıldı: demo-report.json
+
+Rapor yazıldı: demo-report.json</code></pre>
+        <details>
+          <summary>Tarama aşamalarından seçili satırlar</summary>
+          <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-tr.json">
+            <figcaption class="terminal-heading">
+              <strong id="demo-title">Kayıtlı tarama</strong>
+              <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+            </figcaption>
+            <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json</span>
+    <span class="line log">Tam tarama etkin.</span>
+    <span class="line log">Eş zamanlı çalışan eklenti sayısı: 12.</span>
+    <span class="line log">ARCHIVE aşaması başladı. Eklenti sayısı: 5.</span>
+    <span class="line log">Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.</span>
+    <span class="line log">MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.</span>
+    <span class="line log">[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.</span>
+    <span class="line log">MAIN_FALLBACK aşamasında uygun eklenti kalmadı.</span>
+    <span class="line log">MAIN_FINAL aşamasında uygun eklenti kalmadı.</span>
+    <span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+    <span class="line log">Rapor yazıldı: demo-report.json</span></code></pre>
+            <p class="terminal-note">Hallederiz yeğenim. <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">Sentetik veri kümesindeki</a> örneğin gerçek tam tarama çıktısından seçili satırlar.</p>
+            <div class="demo-controls" hidden>
+              <button type="button" data-replay>Yeniden oynat</button>
+              <button type="button" data-pause data-resume-label="Sürdür" aria-disabled="true">Duraklat</button>
+            </div>
+          </figure>
+        </details>
+      </details>
     </section>
 
     <section class="section" id="pipeline" aria-labelledby="pipeline-title">
@@ -202,6 +278,35 @@
         <p class="eyebrow">Raporlar</p>
         <h2 id="reports-title">Eşleşmenin kaynağını gör.</h2>
         <p>Raporlanan bir flag, desen eşleşmesi veya adaydır. Yarışma yanıtını doğrulamak için kaynağı ve kanıtı incele.</p>
+      </div>
+      <div class="report-proof">
+        <div class="proof-heading">
+          <h3>Aynı taramanın JSON raporu</h3>
+          <span><code>schema_version: 3</code> · main</span>
+        </div>
+        <dl class="proof-fields">
+          <div class="proof-match"><dt>Eşleşme <code>all_flags_found</code></dt><dd><code>FLAG{benchmark_whitespace}</code></dd></div>
+          <div><dt>Dosya <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
+          <div><dt>Algılayan kaynak <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
+        </dl>
+        <details class="proof-json">
+          <summary>JSON alanlarını göster</summary>
+          <pre tabindex="0" aria-label="Aynı taramanın JSON raporu"><code>{
+  &quot;schema_version&quot;: 3,
+  &quot;meta&quot;: {
+    &quot;target_file&quot;: &quot;whitespace-positive.txt&quot;
+  },
+  &quot;all_flags_found&quot;: [
+    &quot;FLAG{benchmark_whitespace}&quot;
+  ],
+  &quot;flag_attribution&quot;: {
+    &quot;FLAG{benchmark_whitespace}&quot;: [
+      &quot;text_stego:whitespace&gt;binary&quot;
+    ]
+  }
+}</code></pre>
+        </details>
+        <p class="proof-note">Dosya yolu kısaltıldı. Rapor, eşleşmeyi çözümleyiciye bağlar ve dosyadaki kesin konumu belirtmez.</p>
       </div>
       <div class="pair">
         <div class="panel"><h3>Yayımlanan v4.5.2</h3><p>TXT, dosyaya sürümsüz JSON ve isteğe bağlı Markdown writeup.</p></div>

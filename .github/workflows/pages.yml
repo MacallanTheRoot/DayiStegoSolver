@@ -38,10 +38,13 @@ jobs:
             styles.css
             script.js
             motion.js
+            specimen.js
             assets/dayi-mark.svg
             assets/demo-en.json
             assets/demo-tr.json
             assets/plugins.json
+            assets/whitespace-specimen.webp
+            assets/vendor/gsap-3.15.1.min.js
             assets/fonts/instrument-sans.woff2
             assets/fonts/instrument-sans-OFL.txt
             assets/fonts/jetbrains-mono.woff2
@@ -56,8 +59,8 @@ jobs:
             install -D -m 0644 -- "$source" "$staged/$file"
           done
           count=$(find "$staged" -type f -printf '.' | wc -c)
-          if [[ "$count" -ne 13 ]]; then
-            printf 'Expected 13 site files, found %s\n' "$count" >&2
+          if [[ "$count" -ne 16 ]]; then
+            printf 'Expected 16 site files, found %s\n' "$count" >&2
             exit 1
           fi
 

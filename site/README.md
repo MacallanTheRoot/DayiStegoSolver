@@ -12,7 +12,7 @@ when previewing to check the same route shape as Pages.
 ```sh
 preview=$(mktemp -d)
 mkdir "$preview/DayiStegoSolver"
-cp site/index.html site/en.html site/styles.css site/script.js site/motion.js "$preview/DayiStegoSolver/"
+cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/specimen.js "$preview/DayiStegoSolver/"
 cp -R site/assets "$preview/DayiStegoSolver/"
 python3 -m http.server 8000 --bind 127.0.0.1 --directory "$preview"
 ```
@@ -53,12 +53,27 @@ Output lines stay in their original order. ANSI color codes, host paths and
 irrelevant lines were omitted from the excerpt. The flag is the public
 synthetic fixture's marker.
 
-The complete excerpt is visible on load. Replay reveals the recorded lines
-and highlights the corresponding pipeline stage. Pause holds that state
-until resumed. Stage details stay keyboard-operable with Tab and Enter.
-The arrow keys, Home and End also move between stages when scripts load.
-With reduced motion enabled or JavaScript disabled, the full excerpt and
-stage observations remain readable.
+The hero's paper specimen illustrates the first 16 whitespace characters
+after the fixture's sentence, with a dot for a space and an arrow for a
+tab. The finding and its attribution are visible on load. The recorded
+report identifies the file and decoder and contains no exact match
+offset. The report disclosure displays the recorded JSON fields with
+the local target path shortened to its basename.
+
+The desktop finding replay loads the self-hosted [GSAP 3.15.1][gsap]
+distribution on demand under the [GSAP Standard License][gsap-license].
+On mobile and with reduced motion, the button advances the evidence
+highlights without animation. The Blender rendering and its HTML
+labels are available with JavaScript disabled or WebGL unavailable.
+
+The terminal disclosure includes the full plain stdout with the same
+basename substitution. Its selected lines retain the existing replay,
+pause and phase highlighting. Stage details stay keyboard-operable with
+Tab and Enter. The arrow keys, Home and End also move between stages
+when scripts load.
+
+[gsap]: https://www.npmjs.com/package/gsap/v/3.15.1
+[gsap-license]: https://gsap.com/standard-license/
 
 ## Pages publication
 

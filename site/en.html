@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
   <script src="./motion.js" defer></script>
+  <script src="./specimen.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -44,38 +45,113 @@
 
   <main class="layout" id="main" tabindex="-1">
     <section class="hero" id="overview" aria-labelledby="hero-title">
-      <div>
-        <p class="eyebrow">CTF file triage</p>
-        <h1 id="hero-title">Follow the<br><span>evidence.</span></h1>
-        <p class="lead">Dayı reads CTF files by content, runs relevant analyzers and shows where each flag match came from.</p>
+      <div class="hero-copy">
+        <p class="eyebrow">CTF file analysis</p>
+        <h1 id="hero-title">Find what’s hidden in a file.</h1>
+        <p class="lead">Dayı scans CTF files locally and shows where each finding came from.</p>
         <div class="actions">
-          <a class="action" href="#install">Install and run a scan</a>
-          <a class="plain-link" href="https://github.com/MacallanTheRoot/DayiStegoSolver">Source code <span aria-hidden="true">↗</span></a>
+          <a class="action" href="#install">Install and scan</a>
+          <a class="plain-link" href="#reports">See the report <span aria-hidden="true">↓</span></a>
         </div>
       </div>
 
-      <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-en.json">
-        <figcaption class="terminal-heading">
-          <strong id="demo-title">Recorded scan</strong>
-          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+      <figure class="specimen" aria-labelledby="specimen-file" data-specimen>
+        <figcaption class="specimen-head" data-specimen-input>
+          <div><span class="specimen-kicker">Synthetic scan specimen</span><br>
+            <code id="specimen-file">whitespace-positive.txt</code></div>
+          <span class="specimen-size">243 bytes</span>
         </figcaption>
-        <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json</span>
-<span class="line log">Full scan enabled.</span>
-<span class="line log">Running 12 plugins concurrently.</span>
-<span class="line log">ARCHIVE phase started with 5 plugins.</span>
-<span class="line log">No password candidates in metadata. Skipping the mini-wordlist phase.</span>
-<span class="line log">MAIN_PRIMARY phase started with 1 plugins.</span>
-<span class="line log">[stegseek] Unsupported format UTF-8 text, skipped.</span>
-<span class="line log">No eligible plugins remain in MAIN_FALLBACK.</span>
-<span class="line log">No eligible plugins remain in MAIN_FINAL.</span>
-<span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
-<span class="line log">Report written: demo-report.json</span></code></pre>
-        <p class="terminal-note">Selected lines from a real full scan of a <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">public synthetic fixture</a>.</p>
-        <div class="demo-controls" hidden>
-          <button type="button" data-replay>Replay</button>
-          <button type="button" data-pause data-resume-label="Resume" aria-disabled="true">Pause</button>
+        <div class="specimen-image">
+          <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
+        </div>
+        <div class="specimen-excerpt" data-specimen-pattern>
+          <p class="specimen-kicker">A real excerpt from the file</p>
+          <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
+          <span class="specimen-sr"><span lang="en">An original synthetic observation.</span> </span>
+          <span class="specimen-sr" lang="en">space, tab, space, space, space, tab, tab, space, space, tab, space, space, tab, tab, space, space.</span>
+          <p class="specimen-legend"><span><code>·</code> space</span><span><code>→</code> tab</span></p>
+        </div>
+        <div class="specimen-finding" data-specimen-finding>
+          <div><p class="specimen-kicker">Flag found</p><code>FLAG{benchmark_whitespace}</code></div>
+          <div><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
+        </div>
+        <div class="specimen-controls">
+          <button type="button" data-specimen-replay data-reduced-label="Step through the finding" hidden><span aria-hidden="true">↻</span> <span>Replay the finding</span></button>
+          <p class="specimen-sr" role="status" data-specimen-status></p>
+          <div hidden data-specimen-labels><span>Input file</span><span>Whitespace pattern</span><span>Reported match</span></div>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>
+
+      <details class="hero-transcript">
+        <summary>Terminal recording</summary>
+        <p class="terminal-note">Full terminal output. The basename replaces the local input path.</p>
+        <pre class="terminal-log full-transcript" tabindex="0" aria-label="Terminal recording"><code>$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json
+Dayı Stego Solver v4.5.2
+Preparing input for scanning.
+
+Target file: whitespace-positive.txt
+Flag pattern: built-in common CTF patterns
+Pattern source: builtin
+Wordlist: Not specified
+Timeout per tool: 60.0s
+Password workers: 8
+Password attempt limit: 1000
+Workspace parent: System temporary directory
+Full scan enabled.
+
+Scan started.
+
+Running 12 plugins concurrently.
+Tool unavailable, skipped: exiftool
+Tool unavailable, skipped: strings
+Tool unavailable, skipped: binwalk
+[zsteg] Unsupported format UTF-8 text, skipped.
+[lsb] Skipping LSB analysis for UTF-8 text.
+[chi_square] Checking the pixel distribution.
+[steghide] Unsupported format UTF-8 text, skipped.
+[outguess] Skipped UTF-8 text. OutGuess supports JPEG.
+[chi_square] Analysis skipped: chi-square analyzer supports PNG and BMP only
+CONCURRENT phase completed.
+ARCHIVE phase started with 5 plugins.
+ARCHIVE phase completed.
+No password candidates in metadata. Skipping the mini-wordlist phase.
+MAIN_PRIMARY phase started with 1 plugins.
+[stegseek] Unsupported format UTF-8 text, skipped.
+MAIN_PRIMARY phase completed.
+No eligible plugins remain in MAIN_FALLBACK.
+No eligible plugins remain in MAIN_FINAL.
+Flag found.
+    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]
+[reporter] JSON report written: demo-report.json
+
+Report written: demo-report.json</code></pre>
+        <details>
+          <summary>Selected scan stages</summary>
+          <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-en.json">
+            <figcaption class="terminal-heading">
+              <strong id="demo-title">Recorded scan</strong>
+              <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+            </figcaption>
+            <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json</span>
+    <span class="line log">Full scan enabled.</span>
+    <span class="line log">Running 12 plugins concurrently.</span>
+    <span class="line log">ARCHIVE phase started with 5 plugins.</span>
+    <span class="line log">No password candidates in metadata. Skipping the mini-wordlist phase.</span>
+    <span class="line log">MAIN_PRIMARY phase started with 1 plugins.</span>
+    <span class="line log">[stegseek] Unsupported format UTF-8 text, skipped.</span>
+    <span class="line log">No eligible plugins remain in MAIN_FALLBACK.</span>
+    <span class="line log">No eligible plugins remain in MAIN_FINAL.</span>
+    <span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+    <span class="line log">Report written: demo-report.json</span></code></pre>
+            <p class="terminal-note">Selected lines from a real full scan of a <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">public synthetic fixture</a>.</p>
+            <div class="demo-controls" hidden>
+              <button type="button" data-replay>Replay</button>
+              <button type="button" data-pause data-resume-label="Resume" aria-disabled="true">Pause</button>
+            </div>
+          </figure>
+        </details>
+      </details>
     </section>
 
     <section class="section" id="pipeline" aria-labelledby="pipeline-title">
@@ -202,6 +278,35 @@
         <p class="eyebrow">Reports</p>
         <h2 id="reports-title">See where a match came from.</h2>
         <p>A reported flag is a pattern match or a candidate. Check its source and evidence to verify a challenge answer.</p>
+      </div>
+      <div class="report-proof">
+        <div class="proof-heading">
+          <h3>JSON report from the same scan</h3>
+          <span><code>schema_version: 3</code> · main</span>
+        </div>
+        <dl class="proof-fields">
+          <div class="proof-match"><dt>Finding <code>all_flags_found</code></dt><dd><code>FLAG{benchmark_whitespace}</code></dd></div>
+          <div><dt>Input file <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
+          <div><dt>Detector <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
+        </dl>
+        <details class="proof-json">
+          <summary>Show the JSON fields</summary>
+          <pre tabindex="0" aria-label="JSON report from the same scan"><code>{
+  &quot;schema_version&quot;: 3,
+  &quot;meta&quot;: {
+    &quot;target_file&quot;: &quot;whitespace-positive.txt&quot;
+  },
+  &quot;all_flags_found&quot;: [
+    &quot;FLAG{benchmark_whitespace}&quot;
+  ],
+  &quot;flag_attribution&quot;: {
+    &quot;FLAG{benchmark_whitespace}&quot;: [
+      &quot;text_stego:whitespace&gt;binary&quot;
+    ]
+  }
+}</code></pre>
+        </details>
+        <p class="proof-note">The file path is shortened. The report attributes the match to the decoder and gives no exact position in the file.</p>
       </div>
       <div class="pair">
         <div class="panel"><h3>Published v4.5.2</h3><p>TXT, unversioned JSON files and optional Markdown writeups.</p></div>
