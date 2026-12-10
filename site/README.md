@@ -12,7 +12,7 @@ when previewing to check the same route shape as Pages.
 ```sh
 preview=$(mktemp -d)
 mkdir "$preview/DayiStegoSolver"
-cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/specimen.js "$preview/DayiStegoSolver/"
+cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/specimen.js site/specimen-3d.js "$preview/DayiStegoSolver/"
 cp -R site/assets "$preview/DayiStegoSolver/"
 python3 -m http.server 8000 --bind 127.0.0.1 --directory "$preview"
 ```
@@ -53,23 +53,48 @@ Output lines stay in their original order. ANSI color codes, host paths and
 irrelevant lines were omitted from the excerpt. The flag is the public
 synthetic fixture's marker.
 
-The hero's paper specimen illustrates the first 16 whitespace characters
-after the fixture's sentence, with a dot for a space and an arrow for a
-tab. The finding and its attribution are visible on load. The recorded
-report identifies the file and decoder and contains no exact match
-offset. The report disclosure displays the recorded JSON fields with
+The hero specimen is a continuous-form listing of the fixture: the file
+name, its size and SHA-256 prefix, and the sentence, printed at 10 cpi and
+6 lines per inch on a 132-column page. Line 1 is soft-wrapped at column 132,
+so its 208 spaces and tabs fill the rest of row 1 and part of row 2. Each
+whitespace character sits in its own cell, in file order, and prints
+nothing until the inspection raises it. A space is a round dot and a tab is
+an arrow, in different colours. The selected row is the first 16 characters
+after the sentence, framed throughout the camera move.
+
+The decoding shown is the one Dayı reports for this file:
+`text_stego:whitespace>binary` with `trailing-space-vs-tab; 8-bit;
+msb-first; mapping=zero-one; offset=0`. A space is 0 and a tab is 1, so the
+selected 16 characters are `01000110 01001100`, `F` and `L`. The final step
+decodes all 26 bytes in order and prints the flag under the decoder name.
+The HTML excerpt repeats the 16 characters, the legend and the two byte
+mappings as text. The finding and its attribution are visible on load.
+The recorded report identifies the file and decoder and contains no exact
+match offset. The report disclosure displays the recorded JSON fields with
 the local target path shortened to its basename.
 
-The desktop finding replay loads the self-hosted [GSAP 3.15.1][gsap]
-distribution on demand under the [GSAP Standard License][gsap-license].
-The desktop replay frames the carrier excerpt, straightens the same
-selection into a front-facing typeset view, and holds the verified space
-and tab markers long enough to read. It then emphasizes the decoder
-attribution and the reported finding. The finding stays readable
-throughout. On mobile and with reduced motion, the next-step button
-advances the existing three highlights without movement. The Blender
-rendering and its HTML labels are available with JavaScript disabled or
-WebGL unavailable.
+With WebGL, `specimen.js` loads `specimen-3d.js` and a self-hosted
+[three.js 0.187.0][three] subset ([MIT](assets/vendor/three-LICENSE.txt))
+when the figure approaches the viewport. The scene renders only when its
+state changes: a replay step, a drag or a key press. The static image
+stays in place until the first frame is drawn. At the desktop 2:1 stage the
+opening frame matches it; narrow 4:3 stages use a closer camera. The replay loads the self-hosted [GSAP 3.15.1][gsap] distribution
+under the [GSAP Standard License][gsap-license]. It moves the camera to the
+selected row, raises its marks and holds the legend, prints the bits and
+bytes, then decodes the run and highlights the reported finding. A replay
+started mid-sequence restarts from the opening state. Pause holds the
+current step.
+
+The view can be turned and tilted within small limits by dragging, or with
+the arrow keys when the view has focus. Home or Escape resets it, as does
+the reset button. Mouse wheel and vertical touch movement keep scrolling
+the page. With reduced motion, GSAP is not loaded and the button steps
+through the same four states without camera movement. Without WebGL, or if
+the WebGL context is lost, the static image remains and the button
+advances the three HTML highlights. With JavaScript disabled, the image,
+excerpt, legend, decoder and finding are all present. Authoring sources
+for the vendored subset, the baked textures and the static image are in
+[authoring](authoring/README.md).
 
 The terminal disclosure includes the full plain stdout with the same
 basename substitution. Its selected lines retain the existing replay,
@@ -77,6 +102,7 @@ pause and phase highlighting. Stage details stay keyboard-operable with
 Tab and Enter. The arrow keys, Home and End also move between stages
 when scripts load.
 
+[three]: https://www.npmjs.com/package/three/v/0.187.0
 [gsap]: https://www.npmjs.com/package/gsap/v/3.15.1
 [gsap-license]: https://gsap.com/standard-license/
 
@@ -84,7 +110,8 @@ when scripts load.
 
 The [Pages workflow](../.github/workflows/pages.yml) accepts manual dispatch
 on the project repository's `main` branch. It checks catalog freshness and
-stages the two documents, local scripts and stylesheet, images, fonts and
-licenses, and the three JSON assets. Authoring notes and tests stay in the
+stages the two documents, local scripts and stylesheet, images and baked
+textures, vendored libraries, fonts and licenses, and the three JSON
+assets. Authoring notes and tests stay in the
 checkout. GitHub Pages must use GitHub Actions as its source before a
 maintainer dispatches the workflow.

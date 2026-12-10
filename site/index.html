@@ -61,12 +61,9 @@
             <code id="specimen-file">whitespace-positive.txt</code></div>
           <span class="specimen-size">243 bayt</span>
         </figcaption>
-        <div class="specimen-image">
-          <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
-          <div class="specimen-inspection" aria-hidden="true">
-            <div class="specimen-flat"></div>
-            <div class="specimen-trace"></div>
-          </div>
+        <div class="specimen-image" data-specimen-stage>
+          <img src="./assets/specimen-opening.webp" width="1280" height="640" alt="">
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Görünümü sürükleyerek ya da ok tuşlarıyla eğip döndür. Home tuşu sıfırlar.</p>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
           <p class="specimen-kicker">Dosyadan gerçek bir kesit</p>
@@ -74,15 +71,18 @@
           <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
           <span class="specimen-sr" lang="tr">boşluk, sekme, boşluk, boşluk, boşluk, sekme, sekme, boşluk, boşluk, sekme, boşluk, boşluk, sekme, sekme, boşluk, boşluk.</span>
           <p class="specimen-legend"><span><code>·</code> boşluk</span><span><code>→</code> sekme</span></p>
+          <p class="specimen-bytes"><span><code>01000110</code> → <code>F</code></span> <span><code>01001100</code> → <code>L</code></span> <span>Boşluk 0, sekme 1 sayılır; sekiz bit, en anlamlı bit önce.</span></p>
         </div>
         <div class="specimen-finding" data-specimen-finding>
           <div><p class="specimen-kicker">Bulunan flag</p><code>FLAG{benchmark_whitespace}</code></div>
           <div data-specimen-detector><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Dört adımlı gösterim" data-static-hint="Hareket olmadan üç adım" hidden></p>
-          <button type="button" data-specimen-replay data-reduced-label="Sonraki bulgu adımı" hidden><span aria-hidden="true">↻</span> <span>Bulgu akışını oynat</span></button>
-          <div hidden data-specimen-labels><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Dosyadan seçili kesit</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan eşleşme</span></div>
+          <p class="specimen-progress" role="status" data-specimen-status hidden></p>
+          <button type="button" data-specimen-replay hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg> <span>Satırı incele</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Duraklat</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Görünümü sıfırla</span></button>
+          <div hidden data-specimen-labels data-ready-hint="Dört adımlı 3B inceleme" data-reduced-hint="Hareket olmadan dört adım" data-static-hint="Hareket olmadan üç adım" data-play-label="Satırı incele" data-replay-label="Yeniden oynat" data-next-label="Sonraki adım" data-pause-label="Duraklat" data-resume-label="Sürdür" data-stage-label="Belgenin 3B görünümü"><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Seçili satır</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan flag</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

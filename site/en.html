@@ -61,12 +61,9 @@
             <code id="specimen-file">whitespace-positive.txt</code></div>
           <span class="specimen-size">243 bytes</span>
         </figcaption>
-        <div class="specimen-image">
-          <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
-          <div class="specimen-inspection" aria-hidden="true">
-            <div class="specimen-flat"></div>
-            <div class="specimen-trace"></div>
-          </div>
+        <div class="specimen-image" data-specimen-stage>
+          <img src="./assets/specimen-opening.webp" width="1280" height="640" alt="">
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Drag the view or use the arrow keys to tilt and turn it. Home resets it.</p>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
           <p class="specimen-kicker">A real excerpt from the file</p>
@@ -74,15 +71,18 @@
           <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
           <span class="specimen-sr" lang="en">space, tab, space, space, space, tab, tab, space, space, tab, space, space, tab, tab, space, space.</span>
           <p class="specimen-legend"><span><code>·</code> space</span><span><code>→</code> tab</span></p>
+          <p class="specimen-bytes"><span><code>01000110</code> → <code>F</code></span> <span><code>01001100</code> → <code>L</code></span> <span>A space counts as 0 and a tab as 1; eight bits, most significant first.</span></p>
         </div>
         <div class="specimen-finding" data-specimen-finding>
           <div><p class="specimen-kicker">Flag found</p><code>FLAG{benchmark_whitespace}</code></div>
           <div data-specimen-detector><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Four-step replay" data-static-hint="Three steps with no motion" hidden></p>
-          <button type="button" data-specimen-replay data-reduced-label="Next evidence step" hidden><span aria-hidden="true">↻</span> <span>Replay the finding</span></button>
-          <div hidden data-specimen-labels><span data-step="input">Input file</span><span data-step="excerpt">Selected file excerpt</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported match</span></div>
+          <p class="specimen-progress" role="status" data-specimen-status hidden></p>
+          <button type="button" data-specimen-replay hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg> <span>Inspect the line</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Pause</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Reset view</span></button>
+          <div hidden data-specimen-labels data-ready-hint="Four-step 3D inspection" data-reduced-hint="Four steps with no motion" data-static-hint="Three steps with no motion" data-play-label="Inspect the line" data-replay-label="Replay" data-next-label="Next step" data-pause-label="Pause" data-resume-label="Resume" data-stage-label="3D view of the document"><span data-step="input">Input file</span><span data-step="excerpt">Selected row</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported flag</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

@@ -51,3 +51,12 @@ text and 3:1 for relevant control boundaries and visual states.
 Recheck contrast for any pairing outside the roles above. Layout, focus
 visibility, keyboard navigation and responsive bilingual QA depend on the
 implemented site.
+
+## Hero specimen
+
+The listing paper is the one bright element on the first screen. Keep the
+desk at the panel colour so the canvas blends into its card. In the
+specimen, a space is a neutral round dot (`--ink-200` in HTML) and a tab is a
+sky-blue arrow (`--sky-300`), so shape and colour both tell them apart.
+Mint frames the selected row, as it marks selection elsewhere. Amber is kept
+for the decoded bytes and the reported flag.
