@@ -13,9 +13,9 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://macallantheroot.github.io/DayiStegoSolver/en.html">
   <link rel="canonical" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
-  <link rel="alternate" hreflang="tr" href="./">
-  <link rel="alternate" hreflang="en" href="./en.html">
-  <link rel="alternate" hreflang="x-default" href="./">
+  <link rel="alternate" hreflang="tr" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="alternate" hreflang="en" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="alternate" hreflang="x-default" href="https://macallantheroot.github.io/DayiStegoSolver/">
   <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <script src="./script.js" defer></script>
@@ -144,7 +144,7 @@
       <div class="catalog" id="plugins">
         <div class="catalog-heading">
           <h3>Plugin catalog</h3>
-          <a href="./assets/plugins.json">Catalog JSON</a>
+          <a href="./assets/plugins.json" download>Download catalog JSON</a>
         </div>
         <p>Browse plugins by scan stage and declared requirements. Your installation and file type determine which plugins can run.</p>
         <details>
@@ -244,10 +244,10 @@
     <section class="section" id="security" aria-labelledby="security-title">
       <div class="section-heading">
         <h2 id="security-title">Working with unknown files</h2>
-        <p>Dayı and its tools process inputs with your permissions. Worker resource and time controls leave filesystem and network access governed by the environment. Open unknown files in a disposable environment.</p>
+        <p>Dayı and its tools process inputs with your permissions. On current main, POSIX workers stop before reading input if a required resource limit cannot be applied. Filesystem and network access still depend on the environment. Inspect unknown files in a disposable environment.</p>
       </div>
       <div class="actions">
-        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#english">Security model and limits <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#isolated-workers-on-linux">Security model and limits <span aria-hidden="true">↗</span></a>
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#reporting-a-vulnerability">Report a vulnerability privately <span aria-hidden="true">↗</span></a>
       </div>
     </section>
