@@ -46,13 +46,18 @@ resource tracker start without the two integration secrets listed above.
 Linux tests inspect their initial environment. Other POSIX platforms use the
 same start-up path, which has been verified on Linux.
 
-Resource limits inside workers are best effort. Where available, parser
-workers attempt to limit address space, CPU time, writes to 256 MiB per file,
-and open descriptors to 64. The regex worker attempts address-space and CPU
-limits. If setup fails, the worker can continue without the affected limits
-and no analysis-limit event is emitted for that failure. This differs from
-the external-tool startup rule above. Deadlines and process cleanup still
-apply. Workers can read and write with the user's filesystem permissions and
+On POSIX, parser workers limit address space, CPU time, writes to 256 MiB per
+file, and open descriptors to 64. The regex worker limits address space and
+CPU time. Lower limits that already apply to Dayı are kept. If a limit cannot
+be applied, the worker stops before it reads the input, as external tools do,
+and the failure reaches Dayı in place of a result. Plugins handle it like any
+other worker failure: PDF, OLE and PCAP report a skipped result, document and
+text analysis an error result, and OCR an error for the image; QR decoding
+treats it as no symbols found. The regex worker records a
+`flag_regex_worker_failure` analysis limit and matches nothing. A CTFd or
+Discord request sent through a worker is reported as a failed delivery. Windows has no
+such limits, so workers there run without them.
+Deadlines and process cleanup apply on every platform. Workers can read and write with the user's filesystem permissions and
 can use the network. Prefer a disposable VM or the
 [network-disabled container workflow](INSTALLATION.md#container). Treat
 retained extracted files as untrusted and avoid opening them on the host.
@@ -211,13 +216,19 @@ izleyicisi yukarıdaki iki entegrasyon sırrı olmadan başlar. Linux testleri
 bu süreçlerin ilk ortamını denetler. Diğer POSIX platformları da Linux'ta
 doğrulanan aynı başlatma yolunu kullanır.
 
-İşçi içindeki kaynak sınırları işletim sistemine bağlıdır. Uygulanabildiğinde
-ayrıştırıcı işçileri adres alanına ve CPU süresine sınır koymayı, dosya başına
-yazmayı 256 MiB ve açık dosya tanıtıcılarını 64 ile sınırlamayı dener. Desen
-işçisi adres alanını ve CPU süresini sınırlamayı dener. Ayar başarısız olursa
-işçi ilgili sınır olmadan çalışabilir ve bu hata için analiz sınırı kaydı
-üretilmez. Bu davranış yukarıdaki harici araç başlatma kuralından farklıdır.
-Süre sınırları ve süreç temizliği yine uygulanır. İşçiler kullanıcının
+POSIX'te ayrıştırıcı işçileri adres alanını ve CPU süresini sınırlar, dosya
+başına yazmayı 256 MiB ve açık dosya tanıtıcılarını 64 ile sınırlar. Desen
+işçisi adres alanını ve CPU süresini sınırlar. Dayı'ya zaten uygulanan daha
+düşük sınırlar korunur. Bir sınır uygulanamazsa işçi, harici araçlarda olduğu
+gibi girdiyi okumadan durur ve hata, sonuç yerine Dayı'ya iletilir. Eklentiler
+bunu diğer işçi hataları gibi ele alır: PDF, OLE ve PCAP atlandı sonucu,
+belge ve metin analizi hata sonucu bildirir, OCR ise o görsel için hata
+kaydeder; QR çözümleme bunu sembol bulunmadı olarak değerlendirir. Desen
+işçisi `flag_regex_worker_failure` analiz sınırı kaydeder ve eşleşme yapmaz.
+İşçi üzerinden gönderilen bir CTFd veya Discord isteği başarısız gönderim
+olarak bildirilir. Windows'ta bu sınırlar yoktur; işçiler
+orada bunlar olmadan çalışır. Süre sınırları ve süreç temizliği her platformda
+uygulanır. İşçiler kullanıcının
 dosya sistemi yetkileriyle okuyup yazabilir ve ağı kullanabilir. Tek
 kullanımlık bir sanal makineyi veya [ağsız konteyneri](INSTALLATION.md#konteyner)
 tercih et. Saklanan çıkarılmış dosyaları güvenilmeyen veri olarak ele al ve ana

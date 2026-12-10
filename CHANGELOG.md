@@ -89,6 +89,14 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ### Security
 
+- Python parser and flag-regex workers now stop before reading their input
+  when a required resource limit (address space, CPU time, per-file writes,
+  open descriptors) cannot be applied on POSIX, instead of continuing without
+  it. Lower limits that already apply are kept. The failure reaches Dayı in
+  place of a result; the regex worker records a `flag_regex_worker_failure`
+  analysis limit. Windows workers still run without these limits. See
+  `docs/SECURITY_MODEL.md`.
+
 - External tools (steghide, stegseek, outguess, binwalk and the extractors
   it starts, zsteg, exiftool, exiv2, strings and zbarimg) now start with
   resource limits that the programs they start inherit: 4 GiB of address
