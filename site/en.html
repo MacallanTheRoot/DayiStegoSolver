@@ -73,12 +73,12 @@
         </div>
         <div class="specimen-finding" data-specimen-finding>
           <div><p class="specimen-kicker">Flag found</p><code>FLAG{benchmark_whitespace}</code></div>
-          <div><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
+          <div data-specimen-detector><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <button type="button" data-specimen-replay data-reduced-label="Step through the finding" hidden><span aria-hidden="true">↻</span> <span>Replay the finding</span></button>
-          <p class="specimen-sr" role="status" data-specimen-status></p>
-          <div hidden data-specimen-labels><span>Input file</span><span>Whitespace pattern</span><span>Reported match</span></div>
+          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Three-step replay" data-static-hint="Three steps with no motion" hidden></p>
+          <button type="button" data-specimen-replay data-reduced-label="Next evidence step" hidden><span aria-hidden="true">↻</span> <span>Replay the finding</span></button>
+          <div hidden data-specimen-labels><span>Input file</span><span>Whitespace decoder</span><span>Reported match</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

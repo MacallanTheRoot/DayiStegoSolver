@@ -73,12 +73,12 @@
         </div>
         <div class="specimen-finding" data-specimen-finding>
           <div><p class="specimen-kicker">Bulunan flag</p><code>FLAG{benchmark_whitespace}</code></div>
-          <div><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
+          <div data-specimen-detector><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <button type="button" data-specimen-replay data-reduced-label="Bulgu adımlarını göster" hidden><span aria-hidden="true">↻</span> <span>Bulgu akışını oynat</span></button>
-          <p class="specimen-sr" role="status" data-specimen-status></p>
-          <div hidden data-specimen-labels><span>Girdi dosyası</span><span>Boşluk ve sekme deseni</span><span>Raporlanan eşleşme</span></div>
+          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Üç adımlı gösterim" data-static-hint="Hareket olmadan üç adım" hidden></p>
+          <button type="button" data-specimen-replay data-reduced-label="Sonraki bulgu adımı" hidden><span aria-hidden="true">↻</span> <span>Bulgu akışını oynat</span></button>
+          <div hidden data-specimen-labels><span>Girdi dosyası</span><span>Boşluk çözümleyicisi</span><span>Raporlanan eşleşme</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

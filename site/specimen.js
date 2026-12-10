@@ -8,7 +8,8 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const animatedLabel = label.textContent;
   const status = specimen.querySelector("[data-specimen-status]");
   const labels = [...specimen.querySelector("[data-specimen-labels]").children];
-  const stages = ["input", "pattern", "finding"].map((stage) =>
+  const stepNames = ["input", "pattern", "finding"];
+  const stages = stepNames.map((stage) =>
     specimen.querySelector(`[data-specimen-${stage}]`));
   const image = specimen.querySelector(".specimen-image img");
   const staticView = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 45rem)");
@@ -19,11 +20,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
 
   function show(index) {
     current = index;
+    specimen.dataset.specimenStep = stepNames[index] ?? "";
     stages.forEach((stage, position) => {
       if (index === position) stage.setAttribute("aria-current", "step");
       else stage.removeAttribute("aria-current");
     });
-    status.textContent = labels[index]?.textContent ?? "";
+    status.textContent = index < 0
+      ? (staticView.matches ? status.dataset.staticHint : status.dataset.readyHint)
+      : `${index + 1}/${stages.length} · ${labels[index].textContent}`;
   }
 
   function setMotionMode() {
@@ -59,10 +63,10 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       library ??= await loadTimeline();
       if (!staticView.matches && library) {
         timeline ??= library.timeline({ paused: true, defaults: { ease: "power2.inOut" } })
-          .call(() => show(1), [], 0.45)
-          .to(image, { scale: 1.15, duration: 0.48 }, 0.45)
-          .call(() => show(2), [], 1.22)
-          .to(image, { scale: 1, duration: 0.45 }, 1.22);
+          .call(() => show(1), [], 0.7)
+          .to(image, { scale: 1.15, duration: 0.45 }, 0.7)
+          .call(() => show(2), [], 2.05)
+          .to(image, { scale: 1, duration: 0.45 }, 2.05);
         timeline.restart();
         show(0);
       } else {
@@ -77,5 +81,6 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
 
   staticView.addEventListener("change", setMotionMode);
   setMotionMode();
+  status.hidden = false;
   replay.hidden = false;
 }

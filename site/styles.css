@@ -277,7 +277,7 @@ button { font: inherit; }
   font: 400 var(--text-small)/1.45 var(--font-code);
 }
 .specimen-image { overflow: hidden; background: var(--ink-800); }
-.specimen-image img { display: block; inline-size: 100%; block-size: auto; }
+.specimen-image img { display: block; inline-size: 100%; block-size: auto; transform-origin: 50% 62%; }
 .specimen-excerpt {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -313,6 +313,11 @@ button { font: inherit; }
   font-weight: 600;
 }
 .specimen-controls { justify-content: flex-start; }
+.specimen-progress {
+  flex-basis: 100%;
+  color: var(--color-text);
+  font: 600 var(--text-small)/1.45 var(--font-prose);
+}
 .specimen-controls a { margin-inline-start: auto; }
 .specimen-controls button {
   min-block-size: var(--control-min-size);
@@ -327,7 +332,26 @@ button { font: inherit; }
 }
 .specimen-controls button:hover { color: var(--link-text-hover); }
 .specimen-controls button > span:first-child { margin-inline-end: var(--space-1); }
-.specimen [aria-current="step"] { box-shadow: inset 3px 0 var(--color-accent); }
+.specimen [aria-current="step"] {
+  background: var(--color-surface-raised);
+  box-shadow: inset 4px 0 var(--color-accent);
+}
+.specimen[data-specimen-step="pattern"] [data-specimen-detector] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+.specimen[data-specimen-step="pattern"] .specimen-glyphs span { background: var(--color-page); }
+.specimen[data-specimen-step="pattern"] .specimen-glyphs .tab {
+  background: var(--color-flag);
+  color: var(--color-page);
+}
+.specimen .specimen-finding[aria-current="step"] { box-shadow: inset 4px 0 var(--color-flag); }
+.specimen-finding[aria-current="step"] > div:first-child code {
+  background: var(--color-flag);
+  color: var(--color-page);
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--color-flag);
+}
 .specimen-sr {
   position: absolute;
   inline-size: 1px;
