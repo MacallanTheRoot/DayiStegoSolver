@@ -32,6 +32,7 @@ from typing import BinaryIO, Literal, Optional, Protocol
 
 from dayi.messages import message as ui_message
 from dayi._spawn import start_spawn_process
+from dayi._worker_limits import apply_worker_limits
 from dayi.cancellation import WorkCancelled, check_cancelled
 from dayi.text_stego import (
     MAX_DIRECT_FLAG_CHARACTERS,
@@ -313,21 +314,20 @@ def _flag_regex_worker(
 
     Replies per request: ``M``+match for each new unique match (so matches
     found before a kill are kept), then ``D`` (done), ``L`` (a further unique
-    match was refused) or ``E`` (error). ``R``/``E`` acknowledge startup.
+    match was refused) or ``E`` (error). ``R``/``E`` acknowledge startup;
+    ``E`` is sent before the pattern is compiled when a required resource
+    limit cannot be established.
     Frames use blocking I/O here; only the parent enforces deadlines.
     """
     if os.name == "posix":
         os.setsid()  # Terminal SIGINT goes to the parent, which owns this process.
-        try:
-            import resource
-
-            resource.setrlimit(resource.RLIMIT_AS, (memory_bytes, memory_bytes))
-            # Backstop only: the parent kills the worker at each deadline.
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
-        except (ImportError, OSError, ValueError):
-            pass
     fd = connection.fileno()
     try:
+        apply_worker_limits((
+            ("RLIMIT_AS", memory_bytes, memory_bytes),
+            # Backstop only: the parent kills the worker at each deadline.
+            ("RLIMIT_CPU", cpu_seconds, cpu_seconds + 1),
+        ))
         compiled = re.compile(pattern, flags)
         _send_frame(fd, b"R", math.inf)
     except BaseException:
