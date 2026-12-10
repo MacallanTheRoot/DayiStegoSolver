@@ -59,3 +59,12 @@ until resumed. Stage details stay keyboard-operable with Tab and Enter.
 The arrow keys, Home and End also move between stages when scripts load.
 With reduced motion enabled or JavaScript disabled, the full excerpt and
 stage observations remain readable.
+
+## Pages publication
+
+The [Pages workflow](../.github/workflows/pages.yml) accepts manual dispatch
+on the project repository's `main` branch. It checks catalog freshness and
+stages the two documents, local scripts and stylesheet, images, fonts and
+licenses, and the three JSON assets. Authoring notes and tests stay in the
+checkout. GitHub Pages must use GitHub Actions as its source before a
+maintainer dispatches the workflow.
