@@ -141,6 +141,60 @@
         <div><dt>Paket yakalamaları</dt><dd>Scapy ile pasif PCAP ve PCAPNG analizi.</dd></div>
       </dl>
       <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#turkish">Analiz kılavuzunu oku <span aria-hidden="true">↗</span></a></p>
+      <div class="catalog" id="plugins">
+        <div class="catalog-heading">
+          <h3>Eklenti kataloğu</h3>
+          <a href="./assets/plugins.json">Katalog JSON</a>
+        </div>
+        <p>Eklentileri tarama aşamasına göre incele. Listede bildirilen gereksinimler yer alır. Kurulum ve dosya türü, hangi eklentilerin çalışabileceğini belirler.</p>
+        <details>
+          <!-- catalog:begin -->
+          <summary>22 eklentiyi göster</summary>
+          <div class="catalog-body">
+            <h4>İlk analiz</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiftool.py"><code>exiftool</code></a> <span>Gerekenler <code>exiftool</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiv2.py"><code>exiv2</code></a> <span>Gerekenler <code>exiv2</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/strings.py"><code>strings</code></a> <span>Gerekenler <code>strings</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/binwalk.py"><code>binwalk</code></a> <span>Gerekenler <code>binwalk</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pdf_scanner.py"><code>pdf_scanner</code></a> <span>Gerekenler <code>pypdf</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ole_scanner.py"><code>ole_scanner</code></a> <span>Gerekenler <code>oletools</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pcap_scanner.py"><code>pcap_scanner</code></a> <span>Gerekenler <code>scapy</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zsteg.py"><code>zsteg</code></a> <span>Gerekenler <code>zsteg</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/lsb.py"><code>lsb_py</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/chi_square.py"><code>chi_square</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_empty</code></a> <span>Gerekenler <code>steghide</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_empty</code></a> <span>Gerekenler <code>outguess</code></span></li>
+            </ul>
+            <h4>Arşivler ve takip analizi</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/document_stego_scanner.py"><code>document_stego_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zip_cracker.py"><code>zip_cracker</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/text_stego_scanner.py"><code>text_stego_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/qr_scanner.py"><code>qr_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ocr_scanner.py"><code>ocr_scanner</code></a> <span>Gerekenler <code>tesseract</code>, <code>PIL</code>, <code>pytesseract</code></span></li>
+            </ul>
+            <h4>Küçük parola listesi</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_mini_bf</code></a> <span>Gerekenler <code>steghide</code>, Küçük parola listesi</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_mini_bf</code></a> <span>Gerekenler <code>outguess</code>, Küçük parola listesi</span></li>
+            </ul>
+            <h4>Ana parola listesi</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/stegseek.py"><code>stegseek_main</code></a> <span>Gerekenler <code>stegseek</code></span></li>
+            </ul>
+            <h4>Yedek parola denemesi</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_main_bf</code></a> <span>Gerekenler <code>steghide</code>, Ana parola listesi</span></li>
+            </ul>
+            <h4>Son parola denemesi</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_main_bf</code></a> <span>Gerekenler <code>outguess</code>, Ana parola listesi</span></li>
+            </ul>
+          </div>
+          <!-- catalog:end -->
+        </details>
+      </div>
     </section>
 
     <section class="section" id="reports" aria-labelledby="reports-title">

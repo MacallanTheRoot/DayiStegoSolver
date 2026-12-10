@@ -140,7 +140,61 @@
         <div><dt>Documents</dt><dd>OpenXML, OpenDocument and RTF. PDF and OLE/VBA with optional packages.</dd></div>
         <div><dt>Packet captures</dt><dd>Passive PCAP and PCAPNG analysis through Scapy.</dd></div>
       </dl>
-      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#english">undefined <span aria-hidden="true">↗</span></a></p>
+      <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#english">Read the analysis guide <span aria-hidden="true">↗</span></a></p>
+      <div class="catalog" id="plugins">
+        <div class="catalog-heading">
+          <h3>Plugin catalog</h3>
+          <a href="./assets/plugins.json">Catalog JSON</a>
+        </div>
+        <p>Browse plugins by scan stage and declared requirements. Your installation and file type determine which plugins can run.</p>
+        <details>
+          <!-- catalog:begin -->
+          <summary>Browse 22 plugins</summary>
+          <div class="catalog-body">
+            <h4>Initial analysis</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiftool.py"><code>exiftool</code></a> <span>Requires <code>exiftool</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiv2.py"><code>exiv2</code></a> <span>Requires <code>exiv2</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/strings.py"><code>strings</code></a> <span>Requires <code>strings</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/binwalk.py"><code>binwalk</code></a> <span>Requires <code>binwalk</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pdf_scanner.py"><code>pdf_scanner</code></a> <span>Requires <code>pypdf</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ole_scanner.py"><code>ole_scanner</code></a> <span>Requires <code>oletools</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pcap_scanner.py"><code>pcap_scanner</code></a> <span>Requires <code>scapy</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zsteg.py"><code>zsteg</code></a> <span>Requires <code>zsteg</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/lsb.py"><code>lsb_py</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/chi_square.py"><code>chi_square</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_empty</code></a> <span>Requires <code>steghide</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_empty</code></a> <span>Requires <code>outguess</code></span></li>
+            </ul>
+            <h4>Archives and follow-up analysis</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/document_stego_scanner.py"><code>document_stego_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zip_cracker.py"><code>zip_cracker</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/text_stego_scanner.py"><code>text_stego_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/qr_scanner.py"><code>qr_scanner</code></a></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ocr_scanner.py"><code>ocr_scanner</code></a> <span>Requires <code>tesseract</code>, <code>PIL</code>, <code>pytesseract</code></span></li>
+            </ul>
+            <h4>Small password list</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_mini_bf</code></a> <span>Requires <code>steghide</code>, Small wordlist</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_mini_bf</code></a> <span>Requires <code>outguess</code>, Small wordlist</span></li>
+            </ul>
+            <h4>Main wordlist</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/stegseek.py"><code>stegseek_main</code></a> <span>Requires <code>stegseek</code></span></li>
+            </ul>
+            <h4>Wordlist fallback</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_main_bf</code></a> <span>Requires <code>steghide</code>, Main wordlist</span></li>
+            </ul>
+            <h4>Final wordlist attempt</h4>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_main_bf</code></a> <span>Requires <code>outguess</code>, Main wordlist</span></li>
+            </ul>
+          </div>
+          <!-- catalog:end -->
+        </details>
+      </div>
     </section>
 
     <section class="section" id="reports" aria-labelledby="reports-title">

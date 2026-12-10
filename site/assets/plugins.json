@@ -1,0 +1,357 @@
+{
+  "registry_schema_version": 1,
+  "plugin_count": 22,
+  "plugins": [
+    {
+      "plugin_id": "exiftool",
+      "phase": "CONCURRENT",
+      "priority": 10,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.exiftool",
+      "required_executables": [
+        "exiftool"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "exiv2",
+      "phase": "CONCURRENT",
+      "priority": 20,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.exiv2",
+      "required_executables": [
+        "exiv2"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "strings",
+      "phase": "CONCURRENT",
+      "priority": 30,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.strings",
+      "required_executables": [
+        "strings"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "binwalk",
+      "phase": "CONCURRENT",
+      "priority": 40,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.binwalk",
+      "required_executables": [
+        "binwalk"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "pdf_scanner",
+      "phase": "CONCURRENT",
+      "priority": 45,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.pdf_scanner",
+      "required_executables": [],
+      "required_python_modules": [
+        "pypdf"
+      ]
+    },
+    {
+      "plugin_id": "ole_scanner",
+      "phase": "CONCURRENT",
+      "priority": 46,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.ole_scanner",
+      "required_executables": [],
+      "required_python_modules": [
+        "oletools"
+      ]
+    },
+    {
+      "plugin_id": "pcap_scanner",
+      "phase": "CONCURRENT",
+      "priority": 47,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": true,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.pcap_scanner",
+      "required_executables": [],
+      "required_python_modules": [
+        "scapy"
+      ]
+    },
+    {
+      "plugin_id": "zsteg",
+      "phase": "CONCURRENT",
+      "priority": 50,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.zsteg",
+      "required_executables": [
+        "zsteg"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "lsb_py",
+      "phase": "CONCURRENT",
+      "priority": 60,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.lsb",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "chi_square",
+      "phase": "CONCURRENT",
+      "priority": 70,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.chi_square",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "steghide_empty",
+      "phase": "CONCURRENT",
+      "priority": 80,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.steghide",
+      "required_executables": [
+        "steghide"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "outguess_empty",
+      "phase": "CONCURRENT",
+      "priority": 90,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.outguess",
+      "required_executables": [
+        "outguess"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "document_stego_scanner",
+      "phase": "ARCHIVE",
+      "priority": 5,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.document_stego_scanner",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "zip_cracker",
+      "phase": "ARCHIVE",
+      "priority": 10,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.zip_cracker",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "text_stego_scanner",
+      "phase": "ARCHIVE",
+      "priority": 12,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.text_stego_scanner",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "qr_scanner",
+      "phase": "ARCHIVE",
+      "priority": 15,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.qr_scanner",
+      "required_executables": [],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "ocr_scanner",
+      "phase": "ARCHIVE",
+      "priority": 20,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": false,
+      "module": "dayi.tools.ocr_scanner",
+      "required_executables": [
+        "tesseract"
+      ],
+      "required_python_modules": [
+        "PIL",
+        "pytesseract"
+      ]
+    },
+    {
+      "plugin_id": "steghide_mini_bf",
+      "phase": "MINI_BRUTE_FORCE",
+      "priority": 10,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": true,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.steghide",
+      "required_executables": [
+        "steghide"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "outguess_mini_bf",
+      "phase": "MINI_BRUTE_FORCE",
+      "priority": 20,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": true,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.outguess",
+      "required_executables": [
+        "outguess"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "stegseek_main",
+      "phase": "MAIN_PRIMARY",
+      "priority": 10,
+      "requires_wordlist": false,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [
+        "MINI_BRUTE_FORCE"
+      ],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.stegseek",
+      "required_executables": [
+        "stegseek"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "steghide_main_bf",
+      "phase": "MAIN_FALLBACK",
+      "priority": 10,
+      "requires_wordlist": true,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [
+        "MINI_BRUTE_FORCE"
+      ],
+      "skip_if_plugins_succeeded": [
+        "stegseek_main"
+      ],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.steghide",
+      "required_executables": [
+        "steghide"
+      ],
+      "required_python_modules": []
+    },
+    {
+      "plugin_id": "outguess_main_bf",
+      "phase": "MAIN_FINAL",
+      "priority": 10,
+      "requires_wordlist": true,
+      "requires_mini_wordlist": false,
+      "contributes_to_mini_wordlist": false,
+      "skip_if_phase_succeeded": [
+        "MINI_BRUTE_FORCE"
+      ],
+      "skip_if_plugins_succeeded": [],
+      "has_custom_success_evaluator": true,
+      "module": "dayi.tools.outguess",
+      "required_executables": [
+        "outguess"
+      ],
+      "required_python_modules": []
+    }
+  ]
+}
