@@ -63,11 +63,15 @@
         </figcaption>
         <div class="specimen-image">
           <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
+          <div class="specimen-inspection" aria-hidden="true">
+            <div class="specimen-flat"></div>
+            <div class="specimen-trace"></div>
+          </div>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
           <p class="specimen-kicker">A real excerpt from the file</p>
           <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
-          <span class="specimen-sr"><span lang="en">An original synthetic observation.</span> </span>
+          <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
           <span class="specimen-sr" lang="en">space, tab, space, space, space, tab, tab, space, space, tab, space, space, tab, tab, space, space.</span>
           <p class="specimen-legend"><span><code>·</code> space</span><span><code>→</code> tab</span></p>
         </div>
@@ -76,9 +80,9 @@
           <div data-specimen-detector><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Three-step replay" data-static-hint="Three steps with no motion" hidden></p>
+          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Four-step replay" data-static-hint="Three steps with no motion" hidden></p>
           <button type="button" data-specimen-replay data-reduced-label="Next evidence step" hidden><span aria-hidden="true">↻</span> <span>Replay the finding</span></button>
-          <div hidden data-specimen-labels><span>Input file</span><span>Whitespace decoder</span><span>Reported match</span></div>
+          <div hidden data-specimen-labels><span data-step="input">Input file</span><span data-step="excerpt">Selected file excerpt</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported match</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

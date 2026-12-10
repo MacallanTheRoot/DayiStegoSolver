@@ -276,8 +276,82 @@ button { font: inherit; }
   color: var(--color-text-muted);
   font: 400 var(--text-small)/1.45 var(--font-code);
 }
-.specimen-image { overflow: hidden; background: var(--ink-800); }
-.specimen-image img { display: block; inline-size: 100%; block-size: auto; transform-origin: 50% 62%; }
+.specimen-image { position: relative; overflow: hidden; background: var(--ink-800); }
+.specimen-image img { display: block; inline-size: 100%; block-size: auto; }
+.specimen-inspection {
+  --specimen-band-inset: 11%;
+  --specimen-band-top: 46%;
+  --specimen-band-height: 16%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.specimen-flat {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-900);
+  color: var(--ink-950);
+  opacity: 0;
+}
+.specimen-flat::before {
+  content: "";
+  position: absolute;
+  inset: 16% 7% 15%;
+  border-radius: var(--radius-2);
+  background: #dce7d3;
+  box-shadow: 0 4px 0 #789485;
+}
+.specimen-flat-line, .specimen-flat .specimen-glyphs, .specimen-flat .specimen-legend, .specimen-trace {
+  position: absolute;
+  inset-inline: var(--specimen-band-inset);
+}
+.specimen-flat-line {
+  inset-block-start: 30%;
+  font-size: clamp(var(--text-small), 1.55vw, var(--text-lead));
+  opacity: 0;
+  white-space: pre;
+}
+.specimen-flat .specimen-glyphs, .specimen-trace {
+  inset-block-start: var(--specimen-band-top);
+  block-size: var(--specimen-band-height);
+}
+.specimen-flat .specimen-glyphs {
+  gap: clamp(2px, 0.35vw, 5px);
+  inline-size: auto;
+  padding: var(--space-1);
+  opacity: 0;
+}
+.specimen-flat .specimen-glyphs span {
+  display: grid;
+  place-items: center;
+  border: 1px solid #789485;
+  border-radius: 3px;
+  background: #b9cabb;
+  color: var(--ink-950);
+  font-size: clamp(0.875rem, 1.6vw, 1.35rem);
+  line-height: 1;
+}
+.specimen-flat .specimen-glyphs .tab { border-color: #ab792f; background: var(--color-flag); }
+.specimen-flat .specimen-legend {
+  inset-block-start: 68%;
+  color: var(--ink-950);
+  opacity: 0;
+}
+.specimen-flat .specimen-legend code {
+  padding-inline: var(--space-1);
+  border-radius: 3px;
+  background: #b9cabb;
+  color: var(--ink-950);
+}
+.specimen-flat .specimen-legend > span + span code { background: var(--color-flag); color: var(--ink-950); }
+.specimen-trace {
+  border: 2px solid #26785f;
+  border-radius: var(--radius-2);
+  outline: 1px solid var(--color-accent-hover);
+  opacity: 0;
+  transform: rotate(6.7deg);
+}
+.specimen[data-specimen-mode="manual"] .specimen-inspection { display: none; }
 .specimen-excerpt {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -332,16 +406,17 @@ button { font: inherit; }
 }
 .specimen-controls button:hover { color: var(--link-text-hover); }
 .specimen-controls button > span:first-child { margin-inline-end: var(--space-1); }
-.specimen [aria-current="step"] {
+.specimen :is(.specimen-head, .specimen-excerpt, .specimen-finding)[aria-current="step"] {
   background: var(--color-surface-raised);
   box-shadow: inset 4px 0 var(--color-accent);
 }
-.specimen[data-specimen-step="pattern"] [data-specimen-detector] {
+.specimen[data-specimen-mode="manual"][data-specimen-step="pattern"] [data-specimen-detector],
+.specimen [data-specimen-detector][aria-current="step"] {
   outline: 2px solid var(--color-accent);
   outline-offset: var(--space-1);
 }
-.specimen[data-specimen-step="pattern"] .specimen-glyphs span { background: var(--color-page); }
-.specimen[data-specimen-step="pattern"] .specimen-glyphs .tab {
+.specimen[data-specimen-step="pattern"] .specimen-excerpt .specimen-glyphs span { background: var(--color-page); }
+.specimen[data-specimen-step="pattern"] .specimen-excerpt .specimen-glyphs .tab {
   background: var(--color-flag);
   color: var(--color-page);
 }
@@ -351,6 +426,9 @@ button { font: inherit; }
   color: var(--color-page);
   border-radius: 2px;
   box-shadow: 0 0 0 2px var(--color-flag);
+}
+.specimen[data-specimen-mode="animated"] :is(.specimen-excerpt, .specimen-finding, [data-specimen-detector]) {
+  transition: background-color 160ms ease-out, box-shadow 160ms ease-out, outline-color 160ms ease-out;
 }
 .specimen-sr {
   position: absolute;
@@ -568,6 +646,10 @@ summary:hover { color: var(--link-text-hover); }
   .header-inner { display: grid; grid-template-columns: 1fr auto; }
   .site-nav { grid-column: 1 / -1; grid-row: 2; }
   .hero { column-gap: var(--space-6); }
+}
+
+@media (max-width: 45rem), (prefers-reduced-motion: reduce) {
+  .specimen-inspection { display: none; }
 }
 
 @media (max-width: 45rem) {

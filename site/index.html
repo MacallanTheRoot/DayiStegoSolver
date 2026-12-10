@@ -63,11 +63,15 @@
         </figcaption>
         <div class="specimen-image">
           <img src="./assets/whitespace-specimen.webp" width="1280" height="640" alt="">
+          <div class="specimen-inspection" aria-hidden="true">
+            <div class="specimen-flat"></div>
+            <div class="specimen-trace"></div>
+          </div>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
           <p class="specimen-kicker">Dosyadan gerçek bir kesit</p>
           <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
-          <span class="specimen-sr"><span lang="en">An original synthetic observation.</span> </span>
+          <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
           <span class="specimen-sr" lang="tr">boşluk, sekme, boşluk, boşluk, boşluk, sekme, sekme, boşluk, boşluk, sekme, boşluk, boşluk, sekme, sekme, boşluk, boşluk.</span>
           <p class="specimen-legend"><span><code>·</code> boşluk</span><span><code>→</code> sekme</span></p>
         </div>
@@ -76,9 +80,9 @@
           <div data-specimen-detector><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
         </div>
         <div class="specimen-controls">
-          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Üç adımlı gösterim" data-static-hint="Hareket olmadan üç adım" hidden></p>
+          <p class="specimen-progress" role="status" data-specimen-status data-ready-hint="Dört adımlı gösterim" data-static-hint="Hareket olmadan üç adım" hidden></p>
           <button type="button" data-specimen-replay data-reduced-label="Sonraki bulgu adımı" hidden><span aria-hidden="true">↻</span> <span>Bulgu akışını oynat</span></button>
-          <div hidden data-specimen-labels><span>Girdi dosyası</span><span>Boşluk çözümleyicisi</span><span>Raporlanan eşleşme</span></div>
+          <div hidden data-specimen-labels><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Dosyadan seçili kesit</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan eşleşme</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
       </figure>

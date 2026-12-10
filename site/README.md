@@ -62,11 +62,14 @@ the local target path shortened to its basename.
 
 The desktop finding replay loads the self-hosted [GSAP 3.15.1][gsap]
 distribution on demand under the [GSAP Standard License][gsap-license].
-The visible step indicator follows the input, the whitespace excerpt and
-decoder, and the reported finding. The finding stays readable throughout.
-On mobile and with reduced motion, the next-step button advances the same
-highlights without movement. The Blender rendering and its HTML labels are
-available with JavaScript disabled or WebGL unavailable.
+The desktop replay frames the carrier excerpt, straightens the same
+selection into a front-facing typeset view, and holds the verified space
+and tab markers long enough to read. It then emphasizes the decoder
+attribution and the reported finding. The finding stays readable
+throughout. On mobile and with reduced motion, the next-step button
+advances the existing three highlights without movement. The Blender
+rendering and its HTML labels are available with JavaScript disabled or
+WebGL unavailable.
 
 The terminal disclosure includes the full plain stdout with the same
 basename substitution. Its selected lines retain the existing replay,

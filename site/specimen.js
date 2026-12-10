@@ -7,39 +7,44 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const label = replay.lastElementChild;
   const animatedLabel = label.textContent;
   const status = specimen.querySelector("[data-specimen-status]");
-  const labels = [...specimen.querySelector("[data-specimen-labels]").children];
-  const stepNames = ["input", "pattern", "finding"];
-  const stages = stepNames.map((stage) =>
-    specimen.querySelector(`[data-specimen-${stage}]`));
-  const image = specimen.querySelector(".specimen-image img");
+  const labels = new Map([...specimen.querySelector("[data-specimen-labels]").children]
+    .map((item) => [item.dataset.step, item.textContent]));
+  const manualSteps = ["input", "pattern", "finding"];
+  const animatedSteps = ["excerpt", "pattern", "decoder", "finding"];
+  const evidence = Object.fromEntries([...manualSteps, "detector"].map((step) =>
+    [step, specimen.querySelector(`[data-specimen-${step}]`)]));
   const staticView = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 45rem)");
   let library;
   let timeline;
-  let current = -1;
+  let current = "";
   let loading = false;
+  let manual = staticView.matches;
 
-  function show(index) {
-    current = index;
-    specimen.dataset.specimenStep = stepNames[index] ?? "";
-    stages.forEach((stage, position) => {
-      if (index === position) stage.setAttribute("aria-current", "step");
-      else stage.removeAttribute("aria-current");
-    });
-    status.textContent = index < 0
-      ? (staticView.matches ? status.dataset.staticHint : status.dataset.readyHint)
-      : `${index + 1}/${stages.length} · ${labels[index].textContent}`;
-  }
-
-  function setMotionMode() {
-    if (staticView.matches) {
-      timeline?.pause(0);
-      image.style.removeProperty("transform");
+  function show(step) {
+    current = step;
+    specimen.dataset.specimenStep = step;
+    const active = { excerpt: "pattern", decoder: "detector" }[step] ?? step;
+    for (const [name, region] of Object.entries(evidence)) {
+      if (name === active) region.setAttribute("aria-current", "step");
+      else region.removeAttribute("aria-current");
     }
-    show(-1);
-    label.textContent = staticView.matches ? replay.dataset.reducedLabel : animatedLabel;
+    const steps = manual ? manualSteps : animatedSteps;
+    const index = steps.indexOf(step);
+    const annotation = manual && step === "pattern" ? "decoder" : step;
+    status.textContent = index < 0
+      ? (manual ? status.dataset.staticHint : status.dataset.readyHint)
+      : `${index + 1}/${steps.length} · ${labels.get(annotation)}`;
   }
 
-  function loadTimeline() {
+  function setMotionMode(useManual) {
+    timeline?.pause(0);
+    manual = useManual;
+    specimen.dataset.specimenMode = manual ? "manual" : "animated";
+    show("");
+    label.textContent = manual ? replay.dataset.reducedLabel : animatedLabel;
+  }
+
+  function loadLibrary() {
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = replayLibrary.href;
@@ -52,35 +57,58 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     });
   }
 
+  function createTimeline() {
+    const flat = specimen.querySelector(".specimen-flat");
+    const trace = specimen.querySelector(".specimen-trace");
+    const sentence = document.createElement("code");
+    sentence.className = "specimen-flat-line";
+    sentence.textContent = evidence.pattern.querySelector("[data-specimen-line]").textContent;
+    const markers = evidence.pattern.querySelector(".specimen-glyphs").cloneNode(true);
+    const legend = evidence.pattern.querySelector(".specimen-legend").cloneNode(true);
+    flat.append(sentence, markers, legend);
+
+    return library.timeline({ paused: true, defaults: { ease: "power2.inOut" } })
+      .to(trace, { opacity: 1, duration: 0.32 }, 0)
+      .to(flat, { opacity: 1, duration: 0.56 }, 0.62)
+      .to(trace, { rotation: 0, duration: 0.56 }, 0.62)
+      .call(() => show("pattern"), [], 1.18)
+      .to(sentence, { opacity: 1, duration: 0.24 }, 1.18)
+      .to(markers, { opacity: 1, duration: 0.32 }, 1.18)
+      .to(legend, { opacity: 1, duration: 0.32 }, 1.34)
+      .call(() => show("decoder"), [], 3.28)
+      .to(trace, { opacity: 0.75, duration: 0.36 }, 3.28)
+      .call(() => show("finding"), [], 4.25)
+      .to(trace, { opacity: 0.53, duration: 0.48 }, 4.25);
+  }
+
+  function nextStep() {
+    show(manualSteps[(manualSteps.indexOf(current) + 1) % manualSteps.length]);
+  }
+
   replay.addEventListener("click", async () => {
-    if (staticView.matches) {
-      show((current + 1) % stages.length);
+    if (manual) {
+      nextStep();
       return;
     }
     if (loading) return;
     loading = true;
     try {
-      library ??= await loadTimeline();
-      if (!staticView.matches && library) {
-        timeline ??= library.timeline({ paused: true, defaults: { ease: "power2.inOut" } })
-          .call(() => show(1), [], 0.7)
-          .to(image, { scale: 1.15, duration: 0.45 }, 0.7)
-          .call(() => show(2), [], 2.05)
-          .to(image, { scale: 1, duration: 0.45 }, 2.05);
+      library ??= await loadLibrary();
+      if (!manual) {
+        timeline ??= createTimeline();
         timeline.restart();
-        show(0);
-      } else {
-        show((current + 1) % stages.length);
+        show("excerpt");
       }
     } catch {
-      show((current + 1) % stages.length);
+      setMotionMode(true);
+      nextStep();
     } finally {
       loading = false;
     }
   });
 
-  staticView.addEventListener("change", setMotionMode);
-  setMotionMode();
+  staticView.addEventListener("change", () => setMotionMode(staticView.matches));
+  setMotionMode(staticView.matches);
   status.hidden = false;
   replay.hidden = false;
 }
