@@ -133,9 +133,43 @@ envelope, the vendored subset, the baked textures and the posters are in
 
 The terminal disclosure includes the full plain stdout with the same
 basename substitution. Its selected lines retain the existing replay,
-pause and phase highlighting. Stage details stay keyboard-operable with
-Tab and Enter. The arrow keys, Home and End also move between stages
-when scripts load.
+pause and stage highlighting.
+
+## Sections below the hero
+
+Each section has its own composition; all content is in the HTML, so it
+reads in full without JavaScript and with browser find.
+
+- Header: sticky above 58rem, with the current section underlined by
+  `motion.js`. Sections carry a scroll margin, so anchors land with their
+  heading below the header.
+- Analysis: the recorded file, its command, stage counts and flag stay in a
+  sticky summary beside the six stages of the same scan. Each stage shows
+  its status and the original log line. Completed stages have a filled
+  marker, a stage whose tool skipped the input a ring, and skipped stages
+  a dashed ring. Above 64rem, `motion.js` reads the page position on each
+  scroll frame and marks the stage under a reading line at 40 % of the
+  viewport, fills the rule to that line and names the stage in the summary.
+  The state is computed from positions, so fast, reverse and anchor jumps
+  agree. The summary is sticky only inside its own grid, so it releases at
+  the end of the sequence. Below 64rem the stages are a plain timeline.
+- Coverage: the file families are a numbered list, followed by the
+  generated plugin catalog grouped by registered stage. Each group is a
+  native disclosure; focus and hover mark rows the same way.
+- Reports: the recorded report is set as a sheet of the envelope's paper.
+  "Raporu gör" / "See the report" is a normal `#reports` link. With motion
+  allowed, `specimen.js` lets the anchor jump happen and moves an amber
+  copy of the finding from the specimen to the report's finding over
+  620 ms; the copy is `aria-hidden` and removed afterwards. The `:target`
+  style marks the destination row, so reduced motion, modified clicks and
+  direct links to `#reports` get the same mark without the movement.
+  Browser Back and "Belgeye dön" / "Back to the document" return to the
+  envelope in its state.
+- Install: the published release is one numbered path (download, verify,
+  install, first scan) with the README's commands; main-only options sit
+  in a separate aside. With the Clipboard API, `script.js` adds copy
+  buttons that confirm in place and through a status line.
+- Security and questions close the page side by side.
 
 [three]: https://www.npmjs.com/package/three/v/0.187.0
 [gsap]: https://www.npmjs.com/package/gsap/v/3.15.1

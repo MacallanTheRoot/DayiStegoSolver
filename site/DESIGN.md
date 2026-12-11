@@ -16,7 +16,7 @@ copy stays direct. Keep `Dayı` with the dotless `ı` in both.
 
 | Role | Token | Usage |
 | --- | --- | --- |
-| Display and titles | `--font-prose`, `--text-display`, `--text-heading` | Instrument Sans at 600–700 with `--leading-heading`. Let Turkish headings wrap and keep their accents visible. |
+| Display and titles | `--font-prose`, `--text-display`, `--text-section`, `--text-heading` | Instrument Sans at 600–700 with `--leading-heading`. Let Turkish headings wrap and keep their accents visible. |
 | Body and supporting text | `--font-prose`, `--text-body`, `--text-lead`, `--text-small` | Instrument Sans at 400–600 with `--leading-prose`. Keep long copy within `--measure-prose`. |
 | Commands and report keys | `--font-code`, `--text-small`, `--leading-code` | JetBrains Mono at 400–600. Keep long commands horizontally scrollable in their own block. |
 | Layout | `--page-width`, `--page-gutter`, `--section-gap` | Use a 4 px spacing base, responsive gutters, and larger gaps between sections. Use the shared panel and control tokens for inset spacing. |
@@ -47,6 +47,12 @@ pairs at least 4.43:1. These exceed the AA thresholds of 4.5:1 for normal
 text and 3:1 for relevant control boundaries and visual states.
 [WCAG 2.2 text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) ·
 [Non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
+
+The report sheet is the one light surface: `#142224` text (13.39:1), muted
+`#4b5b58` (5.85:1) and links `#0b6650` (5.67:1) on `#eee8da`; its focus ring
+uses the text colour. The arrival tint `#e4d9bf` keeps links at 4.94:1 and
+its ochre marker `#8c5d0a` at 4.06:1. The finding stays an amber highlight
+with dark text (12.88:1), as in the specimen.
 
 Recheck contrast for any pairing outside the roles above. Layout, focus
 visibility, keyboard navigation and responsive bilingual QA depend on the

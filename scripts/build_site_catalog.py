@@ -74,16 +74,18 @@ def read_catalog() -> dict:
 
 def render_catalog(catalog: dict, language: str) -> str:
     turkish = language == "tr"
-    count = catalog["plugin_count"]
-    summary = f"{count} eklentiyi göster" if turkish else f"Browse {count} plugins"
     requires = "Gerekenler" if turkish else "Requires"
-    lines = [f"          <summary>{summary}</summary>", '          <div class="catalog-body">']
+    lines = []
     groups: dict[str, list[dict]] = {}
     for plugin in catalog["plugins"]:
         groups.setdefault(plugin["phase"], []).append(plugin)
     for phase, members in groups.items():
         label = PHASE_LABELS[phase][0 if turkish else 1]
-        lines.extend([f"            <h4>{label}</h4>", '            <ul class="catalog-entries" role="list">'])
+        lines.extend([
+            '          <details class="catalog-group">',
+            f'            <summary><span>{label}</span> <span class="catalog-count">{len(members)} {"eklenti" if turkish else "plugin" if len(members) == 1 else "plugins"}</span></summary>',
+            '            <ul class="catalog-entries" role="list">',
+        ])
         for plugin in members:
             path = plugin["module"].replace(".", "/") + ".py"
             source = f"{SOURCE_BASE}{path}"
@@ -96,11 +98,25 @@ def render_catalog(catalog: dict, language: str) -> str:
                 requirements.append("Ana parola listesi" if turkish else "Main wordlist")
             if plugin["requires_mini_wordlist"]:
                 requirements.append("Küçük parola listesi" if turkish else "Small wordlist")
+            notes = []
+            for skipped_phase in plugin["skip_if_phase_succeeded"]:
+                phase_label = PHASE_LABELS[skipped_phase][0 if turkish else 1]
+                notes.append(f"{phase_label} aşaması başarılı olursa atlanır" if turkish
+                             else f"Skipped if the {phase_label.lower()} stage succeeds")
+            for skipped_plugin in plugin["skip_if_plugins_succeeded"]:
+                name = f"<code>{escape(skipped_plugin)}</code>"
+                notes.append(f"{name} başarılı olursa atlanır" if turkish else f"Skipped if {name} succeeds")
+            if plugin["contributes_to_mini_wordlist"]:
+                notes.append("Küçük parola listesine aday ekleyebilir" if turkish
+                             else "Can add candidates to the small wordlist")
             detail = ", ".join(requirements)
-            requirement = f" <span>{requires} {detail}</span>" if detail else ""
-            lines.append(f'              <li><a href="{source}"><code>{plugin_id}</code></a>{requirement}</li>')
-        lines.append("            </ul>")
-    lines.append("          </div>")
+            parts = [f'<a href="{source}"><code>{plugin_id}</code></a>', f'<span class="catalog-file">{escape(path)}</span>']
+            if detail:
+                parts.append(f'<span>{requires} {detail}</span>')
+            if notes:
+                parts.append(f'<span>{". ".join(notes)}.</span>')
+            lines.append(f'              <li>{" ".join(parts)}</li>')
+        lines.extend(["            </ul>", "          </details>"])
     return "\n".join(lines) + "\n"
 
 

@@ -30,3 +30,38 @@ if ((requestedLanguage === "tr" || requestedLanguage === "en") && requestedLangu
     link.replaceWith(button);
   }
 }
+
+// Commands copy with a visible and announced result.
+const copyStatus = document.querySelector("[data-copy-status]");
+if (copyStatus && navigator.clipboard) {
+  const labels = copyStatus.dataset;
+  for (const block of document.querySelectorAll("pre[data-copy]")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-button";
+    button.textContent = labels.copyLabel;
+    const step = block.closest("li").querySelector("h3").textContent;
+    button.setAttribute("aria-label", `${labels.copyLabel}: ${step}`);
+    let timer;
+    button.addEventListener("click", async () => {
+      window.clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(block.querySelector("code").textContent);
+        button.textContent = labels.copiedLabel;
+        button.setAttribute("data-copied", "");
+        copyStatus.textContent = `${labels.copiedLabel}: ${step}`;
+      } catch {
+        copyStatus.textContent = labels.copyFailed;
+      }
+      timer = window.setTimeout(() => {
+        button.textContent = labels.copyLabel;
+        button.removeAttribute("data-copied");
+        copyStatus.textContent = "";
+      }, 2400);
+    });
+    const wrap = document.createElement("div");
+    wrap.className = "command-wrap";
+    block.before(wrap);
+    wrap.append(block, button);
+  }
+}

@@ -544,8 +544,41 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     if (phase === "sealed") openEnvelope();
     else if (phase === "open") closeEnvelope();
   });
-  // The report is further down the page; the document stays as it is.
-  report.addEventListener("click", remember);
+  // The report is further down the page; the document stays as it is. The
+  // anchor navigates natively (history entry, :target highlight, Back). With
+  // motion allowed, an amber copy of the finding stays where it was across the
+  // jump and settles on the report's finding.
+  report.addEventListener("click", (event) => {
+    remember();
+    const proof = document.querySelector("[data-report-proof]");
+    const destination = proof?.querySelector("[data-report-finding]");
+    const source = specimen.querySelector("[data-specimen-finding] code");
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+        reducedMotion.matches || !destination || !source || !source.animate) return;
+    event.preventDefault();
+    const from = source.getBoundingClientRect();
+    const ghost = document.createElement("span");
+    ghost.className = "finding-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.textContent = source.textContent;
+    ghost.style.left = `${from.left}px`;
+    ghost.style.top = `${from.top}px`;
+    ghost.style.fontSize = getComputedStyle(source).fontSize;
+    document.body.append(ghost);
+    proof.setAttribute("data-handoff", "");
+    if (window.location.hash === "#reports") document.getElementById("reports").scrollIntoView();
+    else window.location.hash = "reports";
+    const to = destination.getBoundingClientRect();
+    const toSize = getComputedStyle(destination).fontSize;
+    const flight = ghost.animate([
+      { left: `${from.left}px`, top: `${from.top}px`, fontSize: ghost.style.fontSize },
+      { left: `${to.left}px`, top: `${to.top}px`, fontSize: toSize },
+    ], { duration: 620, easing: "cubic-bezier(0.3, 0, 0.2, 1)", fill: "forwards" });
+    flight.finished.catch(() => {}).finally(() => {
+      proof.removeAttribute("data-handoff");
+      ghost.remove();
+    });
+  });
   restart.addEventListener("click", async () => {
     await sceneSettled();
     startOver();

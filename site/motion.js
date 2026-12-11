@@ -1,23 +1,61 @@
 "use strict";
 
-const phaseItems = [...document.querySelectorAll(".phases [data-phase]")];
-const phaseSummaries = phaseItems.map((item) => item.querySelector("summary"));
+const phaseItems = [...document.querySelectorAll(".stages [data-phase]")];
 const phaseByName = new Map(phaseItems.map((item) => [item.dataset.phase, item]));
 
-phaseSummaries.forEach((summary, index) => {
-  summary.addEventListener("keydown", (event) => {
-    const last = phaseSummaries.length - 1;
-    const target = {
-      ArrowUp: Math.max(0, index - 1),
-      ArrowDown: Math.min(last, index + 1),
-      Home: 0,
-      End: last,
-    }[event.key];
-    if (target === undefined) return;
-    event.preventDefault();
-    phaseSummaries[target].focus();
+// One passive scroll reading drives the section marker in the header and the
+// active analysis stage. Both are computed from positions, so fast or reverse
+// scrolling and anchor jumps land in the same state as slow scrolling.
+const navLinks = [...document.querySelectorAll(".site-nav a[href^='#']")];
+const navTargets = navLinks.map((link) => document.getElementById(link.hash.slice(1)));
+const stages = document.querySelector("[data-stages]");
+const scanNow = document.querySelector("[data-scan-now]");
+const wide = window.matchMedia("(min-width: 64.0625rem)");
+let pending = false;
+
+function readScroll() {
+  pending = false;
+  const line = window.innerHeight * 0.4;
+  let current = -1;
+  navTargets.forEach((target, index) => {
+    if (target && target.getBoundingClientRect().top <= line) current = index;
   });
-});
+  if (current >= 0 && navTargets[current].getBoundingClientRect().bottom < line) current = -1;
+  navLinks.forEach((link, index) => link.toggleAttribute("data-current", index === current));
+
+  if (!stages) return;
+  if (!wide.matches) {
+    stages.removeAttribute("data-live");
+    phaseItems.forEach((item) => item.removeAttribute("data-active"));
+    if (scanNow) scanNow.textContent = "";
+    return;
+  }
+  stages.setAttribute("data-live", "");
+  const bounds = stages.getBoundingClientRect();
+  let active = -1;
+  phaseItems.forEach((item, index) => {
+    if (item.getBoundingClientRect().top <= line) active = index;
+  });
+  const progress = Math.min(1, Math.max(0, (line - bounds.top) / bounds.height));
+  stages.style.setProperty("--progress", progress.toFixed(4));
+  phaseItems.forEach((item, index) => item.toggleAttribute("data-active", index === active));
+  if (scanNow) {
+    scanNow.textContent = active < 0 ? "" :
+      `${phaseItems[active].querySelector(".stage-number").textContent} / ${String(phaseItems.length).padStart(2, "0")} · ${phaseItems[active].querySelector(".stage-state").textContent}`;
+  }
+}
+
+function requestRead() {
+  if (pending) return;
+  pending = true;
+  window.requestAnimationFrame(readScroll);
+}
+
+window.addEventListener("scroll", requestRead, { passive: true });
+window.addEventListener("resize", requestRead);
+window.addEventListener("hashchange", requestRead);
+wide.addEventListener("change", requestRead);
+readScroll();
 
 async function enableReplay(terminal) {
   const lines = [...terminal.querySelectorAll(".terminal-log .line")];
