@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Dayı Stego Solver · CTF dosya analizi</title>
+  <meta name="description" content="CTF dosyalarını yerelde incele. Dayı steganografi ve dosya analizi bulgularını kaynaklarıyla raporlar.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Dayı Stego Solver">
+  <meta property="og:title" content="Dayı Stego Solver · CTF dosya analizi">
+  <meta property="og:description" content="CTF dosyalarını yerelde incele. Dayı steganografi ve dosya analizi bulgularını kaynaklarıyla raporlar.">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:url" content="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="canonical" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="alternate" hreflang="tr" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="alternate" hreflang="en" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="alternate" hreflang="x-default" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+  <script src="./motion.js" defer></script>
+  <script src="./specimen.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="layout header-inner">
+      <a class="brand" href="#overview">
+        <img src="./assets/dayi-mark.svg" alt="" width="36" height="36">
+        <span>Dayı Stego Solver</span>
+      </a>
+      <nav class="site-nav" aria-label="Ana gezinme">
+        <a href="#pipeline">Analiz</a>
+        <a href="#formats">Kapsam</a>
+        <a href="#reports">Raporlar</a>
+        <a href="#install">Kurulum</a>
+        <a href="#faq">SSS</a>
+      </nav>
+      <nav class="languages" aria-label="Dil seç">
+        <a href="./" lang="tr" hreflang="tr" data-language="tr" aria-current="true">Türkçe</a>
+        <a href="./en.html" lang="en" hreflang="en" data-language="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout" id="main" tabindex="-1">
+    <section class="hero" id="overview" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">CTF dosya analizi</p>
+        <h1 id="hero-title">Dosyada gizlenen veriyi bul.</h1>
+        <p class="lead">Dayı, CTF dosyalarını yerelde tarar ve bulguların kaynağını gösterir.</p>
+        <div class="actions">
+          <a class="action" href="#install">Kur ve tara</a>
+          <a class="plain-link" href="#reports">Raporu incele <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+
+      <figure class="specimen" aria-labelledby="specimen-file" data-specimen>
+        <figcaption class="specimen-head" data-specimen-input><span class="specimen-kicker">Sentetik tarama örneği</span> <code id="specimen-file">whitespace-positive.txt</code> <span class="specimen-size">243 bayt</span></figcaption>
+        <div class="specimen-image" data-specimen-stage>
+          <img src="./assets/letter-closed.webp" width="1280" height="960" alt="" data-open-src="./assets/letter-open.webp">
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Zarfa tıklayarak çevir ya da aç; kâğıdın kenarını sürükleyerek çek. Görünümü sürükleyerek ya da ok tuşlarıyla eğip döndür; Home tuşu sıfırlar.</p>
+        </div>
+        <div class="specimen-controls">
+          <p class="specimen-progress" role="status" data-specimen-status hidden></p>
+          <div class="specimen-choices">
+            <button type="button" data-specimen-choice="first" hidden>Zarfı çevir</button>
+            <button type="button" data-specimen-choice="second" hidden>Zarfı aç</button>
+            <a class="specimen-choice" href="#reports" data-specimen-report hidden>Raporu gör</a>
+          </div>
+          <button type="button" class="specimen-secondary" data-specimen-restart hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4 3.5v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.5 3.5v9l-7-4.5z" fill="currentColor"/></svg> <span>Baştan başla</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Duraklat</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Görünümü sıfırla</span></button>
+          <div hidden data-specimen-labels data-front-hint="Zarf ön yüzü üstte duruyor. Çevirebilir ya da doğrudan açabilirsin." data-back-hint="Arka yüzde kapak ve pencereden dosya adı görünüyor." data-open-hint="Kapak açık, kâğıdın kenarı dışarıda. Kenarı sürükle ya da “Kâğıdı çek” düğmesini kullan." data-partial-hint="Kâğıdın bir kısmı dışarıda. Kenarı yeniden tutabilir ya da “Kâğıdı çek” ile tamamlayabilirsin." data-closed-hint="Zarf mühürlü. Açmak için “Zarfı aç” düğmesini kullan." data-ready-hint="Belge zarftan çıktı. Satırı dört adımda incele ya da raporu gör." data-reduced-hint="Belge zarftan çıktı. Satırı hareketsiz dört adımda incele ya da raporu gör." data-static-hint="Belge zarftan çıktı. Satırı hareketsiz üç adımda incele ya da raporu gör." data-turn-label="Zarfı çevir" data-front-label="Ön yüzü göster" data-open-label="Zarfı aç" data-pull-label="Kâğıdı çek" data-close-label="Zarfı kapat" data-play-label="Satırı incele" data-replay-label="Yeniden incele" data-next-label="Sonraki adım" data-pause-label="Duraklat" data-resume-label="Sürdür" data-stage-label="Belgenin 3B görünümü"><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Seçili satır</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan flag</span></div>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+        </div>
+        <div class="specimen-excerpt" data-specimen-pattern>
+          <p class="specimen-kicker">Dosyadan gerçek bir kesit</p>
+          <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
+          <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
+          <span class="specimen-sr" lang="tr">boşluk, sekme, boşluk, boşluk, boşluk, sekme, sekme, boşluk, boşluk, sekme, boşluk, boşluk, sekme, sekme, boşluk, boşluk.</span>
+          <p class="specimen-legend"><span><code>·</code> boşluk</span><span><code>→</code> sekme</span></p>
+          <p class="specimen-bytes"><span><code>01000110</code> → <code>F</code></span> <span><code>01001100</code> → <code>L</code></span> <span>Boşluk 0, sekme 1 sayılır; sekiz bit, en anlamlı bit önce.</span></p>
+        </div>
+        <div class="specimen-finding" data-specimen-finding>
+          <div><p class="specimen-kicker">Bulunan flag</p><code>FLAG{benchmark_whitespace}</code></div>
+          <div data-specimen-detector><p class="specimen-kicker">Boşluk çözümleyicisi</p><code>text_stego:whitespace&gt;binary</code></div>
+        </div>
+      </figure>
+
+      <details class="hero-transcript">
+        <summary>Terminal kaydı</summary>
+        <p class="terminal-note">Tam terminal çıktısı. Hedefin yerel yolu yerine dosya adı gösterilir.</p>
+        <pre class="terminal-log full-transcript" tabindex="0" aria-label="Terminal kaydı"><code>$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json
+Dayı Stego Solver v4.5.2
+Taranacak dosya hazırlanıyor.
+
+Hedef dosya: whitespace-positive.txt
+Flag deseni: built-in common CTF patterns
+Desen kaynağı: builtin
+Sözcük listesi: Belirtilmedi
+Araç başına süre sınırı: 60.0 sn
+Parola denemesi işçisi: 8
+Parola denemesi sınırı: 1000
+Çalışma alanı üst dizini: Sistem geçici dizini
+Tam tarama etkin.
+
+Tarama başladı.
+
+Eş zamanlı çalışan eklenti sayısı: 12.
+Araç kullanılamıyor, atlandı: exiftool
+Araç kullanılamıyor, atlandı: strings
+Araç kullanılamıyor, atlandı: binwalk
+[zsteg] UTF-8 text biçimi desteklenmiyor ve atlandı.
+[lsb] UTF-8 text biçimi atlandı.
+[chi_square] Piksel dağılımı inceleniyor.
+[steghide] UTF-8 text biçimi desteklenmiyor ve atlandı.
+[outguess] UTF-8 text biçimi atlandı. OutGuess JPEG destekler.
+[chi_square] Analiz atlandı: chi-square analyzer supports PNG and BMP only
+CONCURRENT aşaması tamamlandı.
+ARCHIVE aşaması başladı. Eklenti sayısı: 5.
+ARCHIVE aşaması tamamlandı.
+Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.
+MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.
+[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.
+MAIN_PRIMARY aşaması tamamlandı.
+MAIN_FALLBACK aşamasında uygun eklenti kalmadı.
+MAIN_FINAL aşamasında uygun eklenti kalmadı.
+Flag bulundu.
+    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]
+[reporter] JSON raporu yazıldı: demo-report.json
+
+Rapor yazıldı: demo-report.json</code></pre>
+        <details>
+          <summary>Tarama aşamalarından seçili satırlar</summary>
+          <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-tr.json">
+            <figcaption class="terminal-heading">
+              <strong id="demo-title">Kayıtlı tarama</strong>
+              <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+            </figcaption>
+            <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json</span>
+    <span class="line log">Tam tarama etkin.</span>
+    <span class="line log">Eş zamanlı çalışan eklenti sayısı: 12.</span>
+    <span class="line log">ARCHIVE aşaması başladı. Eklenti sayısı: 5.</span>
+    <span class="line log">Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.</span>
+    <span class="line log">MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1.</span>
+    <span class="line log">[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.</span>
+    <span class="line log">MAIN_FALLBACK aşamasında uygun eklenti kalmadı.</span>
+    <span class="line log">MAIN_FINAL aşamasında uygun eklenti kalmadı.</span>
+    <span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+    <span class="line log">Rapor yazıldı: demo-report.json</span></code></pre>
+            <p class="terminal-note">Hallederiz yeğenim. <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">Sentetik veri kümesindeki</a> örneğin gerçek tam tarama çıktısından seçili satırlar.</p>
+            <div class="demo-controls" hidden>
+              <button type="button" data-replay>Yeniden oynat</button>
+              <button type="button" data-pause data-resume-label="Sürdür" aria-disabled="true">Duraklat</button>
+            </div>
+          </figure>
+        </details>
+      </details>
+    </section>
+
+    <section class="section section-scan" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="section-heading">
+        <p class="eyebrow">Analiz akışı</p>
+        <h2 id="pipeline-title">Aynı dosya, altı aşama.</h2>
+        <p>Bu kayıtta tam tarama açıktı, bu yüzden tarama flag bulunduktan sonra da kalan aşamalara geçti. Varsayılan tarama ilk flag’de durabilir. Dosya türü, kurulu araçlar ve parola listeleri hangi aşamaların çalışacağını belirler.</p>
+      </div>
+      <div class="scan">
+        <aside class="scan-file" aria-labelledby="scan-file-title">
+          <p class="eyebrow">Kayıtlı tarama · main · b23a772</p>
+          <h3 id="scan-file-title"><code>whitespace-positive.txt</code></h3>
+          <p class="scan-size">243 bayt · UTF-8 metin</p>
+          <pre class="scan-command"><code>dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json</code></pre>
+          <dl class="scan-tally">
+            <div data-state="ran"><dt>Tamamlandı</dt><dd>2</dd></div>
+            <div data-state="tool"><dt>Başladı, araç atladı</dt><dd>1</dd></div>
+            <div data-state="skipped"><dt>Atlandı</dt><dd>3</dd></div>
+          </dl>
+          <div class="scan-result">
+            <p class="eyebrow">Bulunan flag</p>
+            <code class="scan-flag">FLAG{benchmark_whitespace}</code>
+            <code>text_stego:whitespace&gt;binary</code>
+          </div>
+          <p class="scan-now" aria-hidden="true" data-scan-now></p>
+        </aside>
+        <ol class="stages" role="list" data-stages>
+          <li data-phase="CONCURRENT" data-state="ran">
+            <h3><span class="stage-number">01</span> İlk analiz</h3>
+            <p class="stage-state">Tamamlandı · 12 eklenti</p>
+            <p>Uyumlu eklentiler dosya, metadata ve metin gibi kanıtları eşzamanlı inceler. Eksik araçlar ve desteklenmeyen biçimler bu kayıtta atlandı.</p>
+            <p class="stage-log"><code>Eş zamanlı çalışan eklenti sayısı: 12.</code></p>
+          </li>
+          <li data-phase="ARCHIVE" data-state="ran" data-finding>
+            <h3><span class="stage-number">02</span> Arşivler ve takip analizi</h3>
+            <p class="stage-state">Tamamlandı · 5 eklenti · flag burada</p>
+            <p>Uygun girdilerde arşiv, belge, metin, QR ve OCR analizi yürütülür. Raporlanan flag bu aşamadaki <code>text_stego_scanner</code> eklentisinden geldi.</p>
+            <p class="stage-log"><code>ARCHIVE aşaması başladı. Eklenti sayısı: 5.</code></p>
+          </li>
+          <li data-phase="MINI_BRUTE_FORCE" data-state="skipped">
+            <h3><span class="stage-number">03</span> Küçük parola listesi</h3>
+            <p class="stage-state">Atlandı</p>
+            <p>Uygun araçlar taramada derlenen kısa parola listesini dener. Bu kayıtta liste boştu.</p>
+            <p class="stage-log"><code>Üstveride parola adayı bulunamadı. Kısa liste turu atlandı.</code></p>
+          </li>
+          <li data-phase="MAIN_PRIMARY" data-state="tool">
+            <h3><span class="stage-number">04</span> Ana parola listesi</h3>
+            <p class="stage-state">Başladı · araç atladı</p>
+            <p>Uygun olduğunda StegSeek verilen parola listesini dener. Aşama başladı, StegSeek UTF-8 metin girdisini atladı.</p>
+            <p class="stage-log"><code>[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı.</code></p>
+          </li>
+          <li data-phase="MAIN_FALLBACK" data-state="skipped">
+            <h3><span class="stage-number">05</span> Yedek parola denemesi</h3>
+            <p class="stage-state">Atlandı · uygun eklenti yok</p>
+            <p>Koşullar sağlanırsa Steghide ana listeyle devreye girer. Ana parola listesi verilmedi.</p>
+            <p class="stage-log"><code>MAIN_FALLBACK aşamasında uygun eklenti kalmadı.</code></p>
+          </li>
+          <li data-phase="MAIN_FINAL" data-state="skipped">
+            <h3><span class="stage-number">06</span> Son parola denemesi</h3>
+            <p class="stage-state">Atlandı · uygun eklenti yok</p>
+            <p>Koşullar sağlanırsa OutGuess ana listeyi dener. Ana parola listesi verilmedi.</p>
+            <p class="stage-log"><code>MAIN_FINAL aşamasında uygun eklenti kalmadı.</code></p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section section-coverage" id="formats" aria-labelledby="formats-title">
+      <div class="section-heading">
+        <p class="eyebrow">Kapsam</p>
+        <h2 id="formats-title">Hangi dosyalar incelenir?</h2>
+        <p>Kapsam dosyanın yapısına, kurulu araçlara ve analiz sınırlarına bağlıdır.</p>
+      </div>
+      <dl class="families">
+        <div><dt>Görseller</dt><dd>PNG ve BMP bit analizi. Uygun görsellerde metadata, QR ve OCR.</dd></div>
+        <div><dt>Arşiv ve metin</dt><dd>ZIP bulma ve sınırlı çıkarma. Metin steganografisi ve iç içe Hex/Base64.</dd></div>
+        <div><dt>Belgeler</dt><dd>OpenXML, OpenDocument ve RTF. Ek paketlerle PDF ve OLE/VBA.</dd></div>
+        <div><dt>Paket yakalamaları</dt><dd>Scapy ile pasif PCAP ve PCAPNG analizi.</dd></div>
+      </dl>
+      <p class="families-link"><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#turkish">Analiz kılavuzunu oku <span aria-hidden="true">↗</span></a></p>
+      <div class="catalog" id="plugins">
+        <div class="catalog-heading">
+          <h3>Eklenti kataloğu</h3>
+          <p>22 eklenti, kayıttaki tarama aşamalarına göre. Kurulum ve dosya türü, hangilerinin çalışabileceğini belirler.</p>
+          <a href="./assets/plugins.json" download>JSON kataloğunu indir</a>
+        </div>
+        <div class="catalog-groups">
+          <!-- catalog:begin -->
+          <details class="catalog-group">
+            <summary><span>İlk analiz</span> <span class="catalog-count">12 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiftool.py"><code>exiftool</code></a> <span class="catalog-file">dayi/tools/exiftool.py</span> <span>Gerekenler <code>exiftool</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiv2.py"><code>exiv2</code></a> <span class="catalog-file">dayi/tools/exiv2.py</span> <span>Gerekenler <code>exiv2</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/strings.py"><code>strings</code></a> <span class="catalog-file">dayi/tools/strings.py</span> <span>Gerekenler <code>strings</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/binwalk.py"><code>binwalk</code></a> <span class="catalog-file">dayi/tools/binwalk.py</span> <span>Gerekenler <code>binwalk</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pdf_scanner.py"><code>pdf_scanner</code></a> <span class="catalog-file">dayi/tools/pdf_scanner.py</span> <span>Gerekenler <code>pypdf</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ole_scanner.py"><code>ole_scanner</code></a> <span class="catalog-file">dayi/tools/ole_scanner.py</span> <span>Gerekenler <code>oletools</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pcap_scanner.py"><code>pcap_scanner</code></a> <span class="catalog-file">dayi/tools/pcap_scanner.py</span> <span>Gerekenler <code>scapy</code></span> <span>Küçük parola listesine aday ekleyebilir.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zsteg.py"><code>zsteg</code></a> <span class="catalog-file">dayi/tools/zsteg.py</span> <span>Gerekenler <code>zsteg</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/lsb.py"><code>lsb_py</code></a> <span class="catalog-file">dayi/tools/lsb.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/chi_square.py"><code>chi_square</code></a> <span class="catalog-file">dayi/tools/chi_square.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_empty</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Gerekenler <code>steghide</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_empty</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Gerekenler <code>outguess</code></span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Arşivler ve takip analizi</span> <span class="catalog-count">5 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/document_stego_scanner.py"><code>document_stego_scanner</code></a> <span class="catalog-file">dayi/tools/document_stego_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zip_cracker.py"><code>zip_cracker</code></a> <span class="catalog-file">dayi/tools/zip_cracker.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/text_stego_scanner.py"><code>text_stego_scanner</code></a> <span class="catalog-file">dayi/tools/text_stego_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/qr_scanner.py"><code>qr_scanner</code></a> <span class="catalog-file">dayi/tools/qr_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ocr_scanner.py"><code>ocr_scanner</code></a> <span class="catalog-file">dayi/tools/ocr_scanner.py</span> <span>Gerekenler <code>tesseract</code>, <code>PIL</code>, <code>pytesseract</code></span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Küçük parola listesi</span> <span class="catalog-count">2 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_mini_bf</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Gerekenler <code>steghide</code>, Küçük parola listesi</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_mini_bf</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Gerekenler <code>outguess</code>, Küçük parola listesi</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Ana parola listesi</span> <span class="catalog-count">1 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/stegseek.py"><code>stegseek_main</code></a> <span class="catalog-file">dayi/tools/stegseek.py</span> <span>Gerekenler <code>stegseek</code></span> <span>Küçük parola listesi aşaması başarılı olursa atlanır.</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Yedek parola denemesi</span> <span class="catalog-count">1 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_main_bf</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Gerekenler <code>steghide</code>, Ana parola listesi</span> <span>Küçük parola listesi aşaması başarılı olursa atlanır. <code>stegseek_main</code> başarılı olursa atlanır.</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Son parola denemesi</span> <span class="catalog-count">1 eklenti</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_main_bf</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Gerekenler <code>outguess</code>, Ana parola listesi</span> <span>Küçük parola listesi aşaması başarılı olursa atlanır.</span></li>
+            </ul>
+          </details>
+          <!-- catalog:end -->
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-reports" id="reports" aria-labelledby="reports-title">
+      <div class="section-heading">
+        <p class="eyebrow">Raporlar</p>
+        <h2 id="reports-title">Eşleşmenin kaynağını gör.</h2>
+        <p>Raporlanan bir flag, desen eşleşmesi veya adaydır. Yarışma yanıtını doğrulamak için kaynağı ve kanıtı incele.</p>
+      </div>
+      <div class="report-proof" data-report-proof>
+        <div class="proof-heading">
+          <h3>Aynı taramanın JSON raporu</h3>
+          <span><code>schema_version: 3</code> · main</span>
+        </div>
+        <dl class="proof-fields">
+          <div class="proof-match"><dt>Eşleşme <code>all_flags_found</code></dt><dd><code data-report-finding>FLAG{benchmark_whitespace}</code></dd></div>
+          <div><dt>Dosya <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
+          <div><dt>Algılayan kaynak <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
+        </dl>
+        <p class="proof-back"><a class="plain-link" href="#overview">Belgeye dön <span aria-hidden="true">↑</span></a></p>
+        <details class="proof-json">
+          <summary>JSON alanlarını göster</summary>
+          <pre tabindex="0" aria-label="Aynı taramanın JSON raporu"><code>{
+  &quot;schema_version&quot;: 3,
+  &quot;meta&quot;: {
+    &quot;target_file&quot;: &quot;whitespace-positive.txt&quot;
+  },
+  &quot;all_flags_found&quot;: [
+    &quot;FLAG{benchmark_whitespace}&quot;
+  ],
+  &quot;flag_attribution&quot;: {
+    &quot;FLAG{benchmark_whitespace}&quot;: [
+      &quot;text_stego:whitespace&gt;binary&quot;
+    ]
+  }
+}</code></pre>
+        </details>
+        <p class="proof-note">Dosya yolu kısaltıldı. Rapor, eşleşmeyi çözümleyiciye bağlar ve dosyadaki kesin konumu belirtmez.</p>
+      </div>
+      <div class="reports-detail">
+        <dl class="report-builds">
+          <div><dt>v4.5.2</dt><dd>TXT, dosyaya sürümsüz JSON ve isteğe bağlı Markdown writeup.</dd></div>
+          <div><dt>main</dt><dd>JSON v3; tarama durumu, kanıtın güven düzeyi ve varsa çıkarım kaynak zinciri. Çevrimdışı HTML de kullanılabilir.</dd></div>
+        </dl>
+        <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#turkish">Rapor biçimleri ve kanıt <span aria-hidden="true">↗</span></a></p>
+        <aside class="notice" aria-labelledby="redact-title">
+          <h3 id="redact-title">Rapor maskeleme · yalnız main</h3>
+          <p><code>--redact</code>, stdout’a yazılan JSON dahil TXT ve JSON raporlarında seçili kimlik bilgilerini ve URL değerlerini maskeler. Flag alanları, terminal ve günlükler maskelenmez. HTML ve Markdown writeup bu seçenekle kullanılamaz. Paylaşmadan önce raporu incele.</p>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#maskelenmiş-raporlar---redact">Maskeleme kapsamı ve sınırları <span aria-hidden="true">↗</span></a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section section-install" id="install" aria-labelledby="install-title">
+      <div class="section-heading">
+        <p class="eyebrow">Kurulum</p>
+        <h2 id="install-title">Kur ve çalıştır.</h2>
+        <p>CPython 3.10–3.13 kullan. Çekirdeğin zorunlu üçüncü taraf çalışma zamanı bağımlılığı yoktur.</p>
+      </div>
+      <div class="install" id="releases">
+        <ol class="install-steps" role="list" aria-label="Yayımlanan v4.5.2 sürümünü kur">
+          <li>
+            <h3>İndir</h3>
+            <p>v4.5.2 wheel, kaynak arşivi ve <code>SHA256SUMS</code> dosyalarını aynı GitHub sürümünden aynı klasöre indir.</p>
+            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 dosyaları</a></p>
+          </li>
+          <li>
+            <h3>Doğrula</h3>
+            <pre class="command" data-copy tabindex="0"><code>sha256sum --check --strict SHA256SUMS</code></pre>
+            <p>Yalnızca iki dosya da <code>OK</code> olarak doğrulanırsa devam et.</p>
+          </li>
+          <li>
+            <h3>Kur</h3>
+            <pre class="command" data-copy tabindex="0"><code>python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+dayi --version
+dayi doctor</code></pre>
+            <p>Desteklenen yorumlayıcın farklı bir adla kuruluysa <code>python3.13</code> yerine onu kullan.</p>
+          </li>
+          <li>
+            <h3>İlk taramayı yap</h3>
+            <pre class="command" data-copy tabindex="0"><code>printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
+dayi scan sample.txt --output first-report.txt</code></pre>
+            <p>Terminalde ve <code>first-report.txt</code> içinde <code>CTF{dayi_demo}</code> ifadesini ara. Bu örnek main dalında da çalışır.</p>
+          </li>
+        </ol>
+        <aside class="main-only" aria-labelledby="main-only-title">
+          <h3 id="main-only-title">Yalnız güncel main</h3>
+          <p>Kaynaktan kurulumda bunlar da kullanılabilir:</p>
+          <ul role="list">
+            <li><code>--full-scan</code> ile ilk flag’den sonra da süren tarama</li>
+            <li><code>--neutral</code>, <code>--lang en</code> ve <code>DAYI_LANG</code></li>
+            <li>JSON v3, çevrimdışı HTML, <code>--quiet</code> ve stdout’a JSON</li>
+            <li>TXT ve JSON için <code>--redact</code></li>
+            <li>Kaynak koddan yerel Docker imajı</li>
+          </ul>
+          <div class="text-links">
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#güncel-main-dalını-kur">Kaynaktan kurulum ve Docker <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/USAGE.md#turkish">Komut satırı seçenekleri <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#turkish">Kurulum ve doğrulama <span aria-hidden="true">↗</span></a>
+          </div>
+        </aside>
+      </div>
+      <p class="copy-status" role="status" data-copy-status data-copy-label="Kopyala" data-copied-label="Kopyalandı" data-copy-failed="Kopyalanamadı. Komutu seçip kopyala."></p>
+    </section>
+
+    <div class="closing">
+      <section class="section" id="security" aria-labelledby="security-title">
+        <h2 id="security-title">Bilinmeyen dosyalarla çalışırken</h2>
+        <p>Dayı ve çağırdığı araçlar girdi dosyasını kullanıcının yetkileriyle işler. Güncel main dalında POSIX işçileri, gerekli bir kaynak sınırı uygulanamazsa girdiyi okumadan durur. Dosya sistemi ve ağ erişimi çalışma ortamına bağlıdır. Bilinmeyen dosyaları tek kullanımlık bir ortamda incele.</p>
+        <div class="text-links">
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#linuxta-ayrı-çalışan-işçiler">Güvenlik modeli ve sınırlar <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#güvenlik-politikası">Güvenlik açığını özel bildir <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="section" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Sık sorulan sorular</h2>
+        <div class="faq">
+          <details>
+            <summary>Dayı neden ilk flag’de durdu?</summary>
+            <p>Varsayılan tarama ilk bildirilen flag’den sonra durabilir. Main dalındaki <code>--full-scan</code> bu durmayı kapatır, eklenti ve analiz sınırları devam eder.</p>
+          </details>
+          <details>
+            <summary>Eksik bir araç taramayı engeller mi?</summary>
+            <p>Çekirdek çalışır. Eksik araç veya paket yalnız ona bağlı analizlerin kapsamını daraltır. <code>dayi doctor</code> ile kurulumu denetle.</p>
+          </details>
+          <details>
+            <summary>Tarama sırasında ağ kullanılıyor mu?</summary>
+            <p>CTFd ve Discord bildirimleri isteğe bağlıdır. Harici analiz araçlarının erişimi çalışma ortamına bağlıdır.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="layout footer-inner">
+      <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
+      <div class="footer-links">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#turkish">Kılavuzlar</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Sürüm notları</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Sorun bildir</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT lisansı</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

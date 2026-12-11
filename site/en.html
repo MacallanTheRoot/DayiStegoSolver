@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Dayı Stego Solver · CTF file triage</title>
+  <meta name="description" content="Inspect CTF files locally. Dayı reports steganography and file forensics findings with their sources.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Dayı Stego Solver">
+  <meta property="og:title" content="Dayı Stego Solver · CTF file triage">
+  <meta property="og:description" content="Inspect CTF files locally. Dayı reports steganography and file forensics findings with their sources.">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="canonical" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="alternate" hreflang="tr" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="alternate" hreflang="en" href="https://macallantheroot.github.io/DayiStegoSolver/en.html">
+  <link rel="alternate" hreflang="x-default" href="https://macallantheroot.github.io/DayiStegoSolver/">
+  <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+  <script src="./motion.js" defer></script>
+  <script src="./specimen.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="layout header-inner">
+      <a class="brand" href="#overview">
+        <img src="./assets/dayi-mark.svg" alt="" width="36" height="36">
+        <span>Dayı Stego Solver</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#pipeline">Analysis</a>
+        <a href="#formats">Coverage</a>
+        <a href="#reports">Reports</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <nav class="languages" aria-label="Select language">
+        <a href="./" lang="tr" hreflang="tr" data-language="tr">Türkçe</a>
+        <a href="./en.html" lang="en" hreflang="en" data-language="en" aria-current="true">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout" id="main" tabindex="-1">
+    <section class="hero" id="overview" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">CTF file analysis</p>
+        <h1 id="hero-title">Find what’s hidden in a file.</h1>
+        <p class="lead">Dayı scans CTF files locally and shows where each finding came from.</p>
+        <div class="actions">
+          <a class="action" href="#install">Install and scan</a>
+          <a class="plain-link" href="#reports">See the report <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+
+      <figure class="specimen" aria-labelledby="specimen-file" data-specimen>
+        <figcaption class="specimen-head" data-specimen-input><span class="specimen-kicker">Synthetic scan specimen</span> <code id="specimen-file">whitespace-positive.txt</code> <span class="specimen-size">243 bytes</span></figcaption>
+        <div class="specimen-image" data-specimen-stage>
+          <img src="./assets/letter-closed.webp" width="1280" height="960" alt="" data-open-src="./assets/letter-open.webp">
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Select the envelope to turn or open it; drag the sheet’s edge to pull it out. Drag the view or use the arrow keys to tilt and turn it; Home resets it.</p>
+        </div>
+        <div class="specimen-controls">
+          <p class="specimen-progress" role="status" data-specimen-status hidden></p>
+          <div class="specimen-choices">
+            <button type="button" data-specimen-choice="first" hidden>Turn envelope</button>
+            <button type="button" data-specimen-choice="second" hidden>Open envelope</button>
+            <a class="specimen-choice" href="#reports" data-specimen-report hidden>See the report</a>
+          </div>
+          <button type="button" class="specimen-secondary" data-specimen-restart hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4 3.5v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.5 3.5v9l-7-4.5z" fill="currentColor"/></svg> <span>Start over</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Pause</span></button>
+          <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Reset view</span></button>
+          <div hidden data-specimen-labels data-front-hint="The envelope lies front up. Turn it over, or open it directly." data-back-hint="The back shows the flap and, through the window, the file name." data-open-hint="The flap is open and the sheet’s edge is out. Drag the edge, or use “Pull out the sheet”." data-partial-hint="The sheet is partly out. Take hold of the edge again, or use “Pull out the sheet” to finish." data-closed-hint="The envelope is sealed. Use “Open envelope” to open it." data-ready-hint="The sheet is out of the envelope. Inspect the line in four steps, or see the report." data-reduced-hint="The sheet is out of the envelope. Inspect the line in four steps without motion, or see the report." data-static-hint="The sheet is out of the envelope. Inspect the line in three steps without motion, or see the report." data-turn-label="Turn envelope" data-front-label="Show the front" data-open-label="Open envelope" data-pull-label="Pull out the sheet" data-close-label="Close envelope" data-play-label="Inspect the line" data-replay-label="Inspect again" data-next-label="Next step" data-pause-label="Pause" data-resume-label="Resume" data-stage-label="3D view of the document"><span data-step="input">Input file</span><span data-step="excerpt">Selected row</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported flag</span></div>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+        </div>
+        <div class="specimen-excerpt" data-specimen-pattern>
+          <p class="specimen-kicker">A real excerpt from the file</p>
+          <code class="specimen-glyphs" aria-hidden="true"><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span><span class="tab">→</span><span class="tab">→</span><span class="space">·</span><span class="space">·</span></code>
+          <span class="specimen-sr"><span lang="en" data-specimen-line>An original synthetic observation.</span> </span>
+          <span class="specimen-sr" lang="en">space, tab, space, space, space, tab, tab, space, space, tab, space, space, tab, tab, space, space.</span>
+          <p class="specimen-legend"><span><code>·</code> space</span><span><code>→</code> tab</span></p>
+          <p class="specimen-bytes"><span><code>01000110</code> → <code>F</code></span> <span><code>01001100</code> → <code>L</code></span> <span>A space counts as 0 and a tab as 1; eight bits, most significant first.</span></p>
+        </div>
+        <div class="specimen-finding" data-specimen-finding>
+          <div><p class="specimen-kicker">Flag found</p><code>FLAG{benchmark_whitespace}</code></div>
+          <div data-specimen-detector><p class="specimen-kicker">Whitespace decoder</p><code>text_stego:whitespace&gt;binary</code></div>
+        </div>
+      </figure>
+
+      <details class="hero-transcript">
+        <summary>Terminal recording</summary>
+        <p class="terminal-note">Full terminal output. The basename replaces the local input path.</p>
+        <pre class="terminal-log full-transcript" tabindex="0" aria-label="Terminal recording"><code>$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json
+Dayı Stego Solver v4.5.2
+Preparing input for scanning.
+
+Target file: whitespace-positive.txt
+Flag pattern: built-in common CTF patterns
+Pattern source: builtin
+Wordlist: Not specified
+Timeout per tool: 60.0s
+Password workers: 8
+Password attempt limit: 1000
+Workspace parent: System temporary directory
+Full scan enabled.
+
+Scan started.
+
+Running 12 plugins concurrently.
+Tool unavailable, skipped: exiftool
+Tool unavailable, skipped: strings
+Tool unavailable, skipped: binwalk
+[zsteg] Unsupported format UTF-8 text, skipped.
+[lsb] Skipping LSB analysis for UTF-8 text.
+[chi_square] Checking the pixel distribution.
+[steghide] Unsupported format UTF-8 text, skipped.
+[outguess] Skipped UTF-8 text. OutGuess supports JPEG.
+[chi_square] Analysis skipped: chi-square analyzer supports PNG and BMP only
+CONCURRENT phase completed.
+ARCHIVE phase started with 5 plugins.
+ARCHIVE phase completed.
+No password candidates in metadata. Skipping the mini-wordlist phase.
+MAIN_PRIMARY phase started with 1 plugins.
+[stegseek] Unsupported format UTF-8 text, skipped.
+MAIN_PRIMARY phase completed.
+No eligible plugins remain in MAIN_FALLBACK.
+No eligible plugins remain in MAIN_FINAL.
+Flag found.
+    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]
+[reporter] JSON report written: demo-report.json
+
+Report written: demo-report.json</code></pre>
+        <details>
+          <summary>Selected scan stages</summary>
+          <figure class="terminal" id="demo" aria-labelledby="demo-title" data-recording="./assets/demo-en.json">
+            <figcaption class="terminal-heading">
+              <strong id="demo-title">Recorded scan</strong>
+              <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
+            </figcaption>
+            <pre class="terminal-log" tabindex="0" aria-labelledby="demo-title"><code><span class="line command">$ dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json</span>
+    <span class="line log">Full scan enabled.</span>
+    <span class="line log">Running 12 plugins concurrently.</span>
+    <span class="line log">ARCHIVE phase started with 5 plugins.</span>
+    <span class="line log">No password candidates in metadata. Skipping the mini-wordlist phase.</span>
+    <span class="line log">MAIN_PRIMARY phase started with 1 plugins.</span>
+    <span class="line log">[stegseek] Unsupported format UTF-8 text, skipped.</span>
+    <span class="line log">No eligible plugins remain in MAIN_FALLBACK.</span>
+    <span class="line log">No eligible plugins remain in MAIN_FINAL.</span>
+    <span class="line flag">    FLAG{benchmark_whitespace} ← text_stego:whitespace&gt;binary [confirmed]</span>
+    <span class="line log">Report written: demo-report.json</span></code></pre>
+            <p class="terminal-note">Selected lines from a real full scan of a <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/tree/main/benchmarks">public synthetic fixture</a>.</p>
+            <div class="demo-controls" hidden>
+              <button type="button" data-replay>Replay</button>
+              <button type="button" data-pause data-resume-label="Resume" aria-disabled="true">Pause</button>
+            </div>
+          </figure>
+        </details>
+      </details>
+    </section>
+
+    <section class="section section-scan" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="section-heading">
+        <p class="eyebrow">Analysis pipeline</p>
+        <h2 id="pipeline-title">One file, six stages.</h2>
+        <p>This recording used full scan, so the scan moved on to the remaining stages after the flag was found. The default scan can stop at the first flag. File type, installed tools and wordlists decide which stages run.</p>
+      </div>
+      <div class="scan">
+        <aside class="scan-file" aria-labelledby="scan-file-title">
+          <p class="eyebrow">Recorded scan · main · b23a772</p>
+          <h3 id="scan-file-title"><code>whitespace-positive.txt</code></h3>
+          <p class="scan-size">243 bytes · UTF-8 text</p>
+          <pre class="scan-command"><code>dayi scan whitespace-positive.txt --lang en --full-scan --format json --output demo-report.json</code></pre>
+          <dl class="scan-tally">
+            <div data-state="ran"><dt>Completed</dt><dd>2</dd></div>
+            <div data-state="tool"><dt>Started, tool skipped</dt><dd>1</dd></div>
+            <div data-state="skipped"><dt>Skipped</dt><dd>3</dd></div>
+          </dl>
+          <div class="scan-result">
+            <p class="eyebrow">Reported flag</p>
+            <code class="scan-flag">FLAG{benchmark_whitespace}</code>
+            <code>text_stego:whitespace&gt;binary</code>
+          </div>
+          <p class="scan-now" aria-hidden="true" data-scan-now></p>
+        </aside>
+        <ol class="stages" role="list" data-stages>
+          <li data-phase="CONCURRENT" data-state="ran">
+            <h3><span class="stage-number">01</span> Initial analysis</h3>
+            <p class="stage-state">Completed · 12 plugins</p>
+            <p>Eligible plugins examine evidence such as file data, metadata and printable text concurrently. Missing tools and unsupported formats were skipped in this recording.</p>
+            <p class="stage-log"><code>Running 12 plugins concurrently.</code></p>
+          </li>
+          <li data-phase="ARCHIVE" data-state="ran" data-finding>
+            <h3><span class="stage-number">02</span> Archives and follow-up analysis</h3>
+            <p class="stage-state">Completed · 5 plugins · flag found here</p>
+            <p>Eligible inputs can reach archive, document, text, QR and OCR analysis. The reported flag came from <code>text_stego_scanner</code> in this stage.</p>
+            <p class="stage-log"><code>ARCHIVE phase started with 5 plugins.</code></p>
+          </li>
+          <li data-phase="MINI_BRUTE_FORCE" data-state="skipped">
+            <h3><span class="stage-number">03</span> Small password list</h3>
+            <p class="stage-state">Skipped</p>
+            <p>Eligible tools try the short password list collected during the scan. The list was empty in this recording.</p>
+            <p class="stage-log"><code>No password candidates in metadata. Skipping the mini-wordlist phase.</code></p>
+          </li>
+          <li data-phase="MAIN_PRIMARY" data-state="tool">
+            <h3><span class="stage-number">04</span> Main wordlist</h3>
+            <p class="stage-state">Started · tool skipped</p>
+            <p>StegSeek tries the supplied wordlist when eligible. The stage started and StegSeek skipped the UTF-8 text input.</p>
+            <p class="stage-log"><code>[stegseek] Unsupported format UTF-8 text, skipped.</code></p>
+          </li>
+          <li data-phase="MAIN_FALLBACK" data-state="skipped">
+            <h3><span class="stage-number">05</span> Wordlist fallback</h3>
+            <p class="stage-state">Skipped · no eligible plugins</p>
+            <p>Steghide uses the main wordlist when its conditions are met. No main wordlist was given.</p>
+            <p class="stage-log"><code>No eligible plugins remain in MAIN_FALLBACK.</code></p>
+          </li>
+          <li data-phase="MAIN_FINAL" data-state="skipped">
+            <h3><span class="stage-number">06</span> Final wordlist attempt</h3>
+            <p class="stage-state">Skipped · no eligible plugins</p>
+            <p>OutGuess uses the main wordlist when its conditions are met. No main wordlist was given.</p>
+            <p class="stage-log"><code>No eligible plugins remain in MAIN_FINAL.</code></p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section section-coverage" id="formats" aria-labelledby="formats-title">
+      <div class="section-heading">
+        <p class="eyebrow">Coverage</p>
+        <h2 id="formats-title">What can Dayı inspect?</h2>
+        <p>Coverage depends on the file, available tools and analysis limits.</p>
+      </div>
+      <dl class="families">
+        <div><dt>Images</dt><dd>PNG and BMP bit analysis. Metadata, QR and OCR on eligible images.</dd></div>
+        <div><dt>Archives and text</dt><dd>ZIP discovery and bounded extraction. Text steganography and nested Hex/Base64.</dd></div>
+        <div><dt>Documents</dt><dd>OpenXML, OpenDocument and RTF. PDF and OLE/VBA with optional packages.</dd></div>
+        <div><dt>Packet captures</dt><dd>Passive PCAP and PCAPNG analysis through Scapy.</dd></div>
+      </dl>
+      <p class="families-link"><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/ANALYSIS.md#english">Read the analysis guide <span aria-hidden="true">↗</span></a></p>
+      <div class="catalog" id="plugins">
+        <div class="catalog-heading">
+          <h3>Plugin catalog</h3>
+          <p>22 plugins by registered scan stage. Your installation and file type determine which of them can run.</p>
+          <a href="./assets/plugins.json" download>Download catalog JSON</a>
+        </div>
+        <div class="catalog-groups">
+          <!-- catalog:begin -->
+          <details class="catalog-group">
+            <summary><span>Initial analysis</span> <span class="catalog-count">12 plugins</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiftool.py"><code>exiftool</code></a> <span class="catalog-file">dayi/tools/exiftool.py</span> <span>Requires <code>exiftool</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/exiv2.py"><code>exiv2</code></a> <span class="catalog-file">dayi/tools/exiv2.py</span> <span>Requires <code>exiv2</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/strings.py"><code>strings</code></a> <span class="catalog-file">dayi/tools/strings.py</span> <span>Requires <code>strings</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/binwalk.py"><code>binwalk</code></a> <span class="catalog-file">dayi/tools/binwalk.py</span> <span>Requires <code>binwalk</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pdf_scanner.py"><code>pdf_scanner</code></a> <span class="catalog-file">dayi/tools/pdf_scanner.py</span> <span>Requires <code>pypdf</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ole_scanner.py"><code>ole_scanner</code></a> <span class="catalog-file">dayi/tools/ole_scanner.py</span> <span>Requires <code>oletools</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/pcap_scanner.py"><code>pcap_scanner</code></a> <span class="catalog-file">dayi/tools/pcap_scanner.py</span> <span>Requires <code>scapy</code></span> <span>Can add candidates to the small wordlist.</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zsteg.py"><code>zsteg</code></a> <span class="catalog-file">dayi/tools/zsteg.py</span> <span>Requires <code>zsteg</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/lsb.py"><code>lsb_py</code></a> <span class="catalog-file">dayi/tools/lsb.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/chi_square.py"><code>chi_square</code></a> <span class="catalog-file">dayi/tools/chi_square.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_empty</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Requires <code>steghide</code></span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_empty</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Requires <code>outguess</code></span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Archives and follow-up analysis</span> <span class="catalog-count">5 plugins</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/document_stego_scanner.py"><code>document_stego_scanner</code></a> <span class="catalog-file">dayi/tools/document_stego_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/zip_cracker.py"><code>zip_cracker</code></a> <span class="catalog-file">dayi/tools/zip_cracker.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/text_stego_scanner.py"><code>text_stego_scanner</code></a> <span class="catalog-file">dayi/tools/text_stego_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/qr_scanner.py"><code>qr_scanner</code></a> <span class="catalog-file">dayi/tools/qr_scanner.py</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/ocr_scanner.py"><code>ocr_scanner</code></a> <span class="catalog-file">dayi/tools/ocr_scanner.py</span> <span>Requires <code>tesseract</code>, <code>PIL</code>, <code>pytesseract</code></span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Small password list</span> <span class="catalog-count">2 plugins</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_mini_bf</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Requires <code>steghide</code>, Small wordlist</span></li>
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_mini_bf</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Requires <code>outguess</code>, Small wordlist</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Main wordlist</span> <span class="catalog-count">1 plugin</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/stegseek.py"><code>stegseek_main</code></a> <span class="catalog-file">dayi/tools/stegseek.py</span> <span>Requires <code>stegseek</code></span> <span>Skipped if the small password list stage succeeds.</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Wordlist fallback</span> <span class="catalog-count">1 plugin</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/steghide.py"><code>steghide_main_bf</code></a> <span class="catalog-file">dayi/tools/steghide.py</span> <span>Requires <code>steghide</code>, Main wordlist</span> <span>Skipped if the small password list stage succeeds. Skipped if <code>stegseek_main</code> succeeds.</span></li>
+            </ul>
+          </details>
+          <details class="catalog-group">
+            <summary><span>Final wordlist attempt</span> <span class="catalog-count">1 plugin</span></summary>
+            <ul class="catalog-entries" role="list">
+              <li><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/dayi/tools/outguess.py"><code>outguess_main_bf</code></a> <span class="catalog-file">dayi/tools/outguess.py</span> <span>Requires <code>outguess</code>, Main wordlist</span> <span>Skipped if the small password list stage succeeds.</span></li>
+            </ul>
+          </details>
+          <!-- catalog:end -->
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-reports" id="reports" aria-labelledby="reports-title">
+      <div class="section-heading">
+        <p class="eyebrow">Reports</p>
+        <h2 id="reports-title">See where a match came from.</h2>
+        <p>A reported flag is a pattern match or a candidate. Check its source and evidence to verify a challenge answer.</p>
+      </div>
+      <div class="report-proof" data-report-proof>
+        <div class="proof-heading">
+          <h3>JSON report from the same scan</h3>
+          <span><code>schema_version: 3</code> · main</span>
+        </div>
+        <dl class="proof-fields">
+          <div class="proof-match"><dt>Finding <code>all_flags_found</code></dt><dd><code data-report-finding>FLAG{benchmark_whitespace}</code></dd></div>
+          <div><dt>Input file <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
+          <div><dt>Detector <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
+        </dl>
+        <p class="proof-back"><a class="plain-link" href="#overview">Back to the document <span aria-hidden="true">↑</span></a></p>
+        <details class="proof-json">
+          <summary>Show the JSON fields</summary>
+          <pre tabindex="0" aria-label="JSON report from the same scan"><code>{
+  &quot;schema_version&quot;: 3,
+  &quot;meta&quot;: {
+    &quot;target_file&quot;: &quot;whitespace-positive.txt&quot;
+  },
+  &quot;all_flags_found&quot;: [
+    &quot;FLAG{benchmark_whitespace}&quot;
+  ],
+  &quot;flag_attribution&quot;: {
+    &quot;FLAG{benchmark_whitespace}&quot;: [
+      &quot;text_stego:whitespace&gt;binary&quot;
+    ]
+  }
+}</code></pre>
+        </details>
+        <p class="proof-note">The file path is shortened. The report attributes the match to the decoder and gives no exact position in the file.</p>
+      </div>
+      <div class="reports-detail">
+        <dl class="report-builds">
+          <div><dt>v4.5.2</dt><dd>TXT, unversioned JSON files and optional Markdown writeups.</dd></div>
+          <div><dt>main</dt><dd>JSON v3 with scan status, evidence confidence and artifact provenance when observed. Offline HTML is also available.</dd></div>
+        </dl>
+        <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#english">Report formats and evidence <span aria-hidden="true">↗</span></a></p>
+        <aside class="notice" aria-labelledby="redact-title">
+          <h3 id="redact-title">Report redaction · main only</h3>
+          <p><code>--redact</code> masks selected credential and URL values in TXT and JSON reports, including JSON on stdout. Flag fields, terminal output and logs are unmasked. HTML and Markdown writeups are refused with the option. Review the report before sharing.</p>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#redacted-reports---redact">Redaction scope and limitations <span aria-hidden="true">↗</span></a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section section-install" id="install" aria-labelledby="install-title">
+      <div class="section-heading">
+        <p class="eyebrow">Install</p>
+        <h2 id="install-title">Install and run.</h2>
+        <p>Use CPython 3.10–3.13. The core has no mandatory third-party runtime dependencies.</p>
+      </div>
+      <div class="install" id="releases">
+        <ol class="install-steps" role="list" aria-label="Install the published v4.5.2 release">
+          <li>
+            <h3>Download</h3>
+            <p>Download the v4.5.2 wheel, source archive and <code>SHA256SUMS</code> from the same GitHub release into one directory.</p>
+            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 downloads</a></p>
+          </li>
+          <li>
+            <h3>Verify</h3>
+            <pre class="command" data-copy tabindex="0"><code>sha256sum --check --strict SHA256SUMS</code></pre>
+            <p>Continue only if both files report <code>OK</code>.</p>
+          </li>
+          <li>
+            <h3>Install</h3>
+            <pre class="command" data-copy tabindex="0"><code>python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+dayi --version
+dayi doctor</code></pre>
+            <p>If your supported interpreter has a different name, use it instead of <code>python3.13</code>.</p>
+          </li>
+          <li>
+            <h3>Run a first scan</h3>
+            <pre class="command" data-copy tabindex="0"><code>printf '%s\n' 'CTF{dayi_demo}' &gt; sample.txt
+dayi scan sample.txt --output first-report.txt</code></pre>
+            <p>Look for <code>CTF{dayi_demo}</code> in the terminal and in <code>first-report.txt</code>. This example also works on main.</p>
+          </li>
+        </ol>
+        <aside class="main-only" aria-labelledby="main-only-title">
+          <h3 id="main-only-title">Current main only</h3>
+          <p>A source install also offers:</p>
+          <ul role="list">
+            <li><code>--full-scan</code> to keep scanning after the first flag</li>
+            <li><code>--neutral</code>, <code>--lang en</code> and <code>DAYI_LANG</code></li>
+            <li>JSON v3, offline HTML, <code>--quiet</code> and JSON on stdout</li>
+            <li><code>--redact</code> for TXT and JSON</li>
+            <li>A local Docker image built from source</li>
+          </ul>
+          <div class="text-links">
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#install-current-main">Source installation and Docker <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/USAGE.md#english">Command-line options <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/INSTALLATION.md#english">Installation and verification <span aria-hidden="true">↗</span></a>
+          </div>
+        </aside>
+      </div>
+      <p class="copy-status" role="status" data-copy-status data-copy-label="Copy" data-copied-label="Copied" data-copy-failed="Could not copy. Select the command and copy it."></p>
+    </section>
+
+    <div class="closing">
+      <section class="section" id="security" aria-labelledby="security-title">
+        <h2 id="security-title">Working with unknown files</h2>
+        <p>Dayı and its tools process inputs with your permissions. On current main, POSIX workers stop before reading input if a required resource limit cannot be applied. Filesystem and network access still depend on the environment. Inspect unknown files in a disposable environment.</p>
+        <div class="text-links">
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#isolated-workers-on-linux">Security model and limits <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#reporting-a-vulnerability">Report a vulnerability privately <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="section" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Common questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Why did Dayı stop after the first flag?</summary>
+            <p>The default scan can stop after the first reported flag. Main’s <code>--full-scan</code> disables that stop. Plugin and analysis limits still apply.</p>
+          </details>
+          <details>
+            <summary>Can I scan without every optional tool?</summary>
+            <p>The core works. Missing tools or packages reduce the analysis coverage that depends on them. Run <code>dayi doctor</code> to check your installation.</p>
+          </details>
+          <details>
+            <summary>Does a scan use the network?</summary>
+            <p>CTFd and Discord notifications are optional. External tools have the network access allowed by their environment.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="layout footer-inner">
+      <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
+      <div class="footer-links">
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#english">Guides</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Release notes</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Report an issue</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT license</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
