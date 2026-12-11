@@ -112,7 +112,13 @@ const HOLD_FILL = { wide: 0.62, compact: 0.92 };
 // In the booth the envelope lies the other way round: the flap is hinged on
 // Dayı's side, so it lifts away from the visitor and the sheet comes out of
 // the far edge, top first, still reading the right way up.
-const BOOTH_FLAP_OPEN = 0.88;
+// Open, the flap stands well up from the far edge, so its triangle and its
+// crease read from the visitor's eye.
+const BOOTH_FLAP_OPEN = 0.6;
+// The booth's flap narrows to a point: its width at the tip, as a share of
+// the authored flap's (the stamp is drawn wider to match).
+const BOOTH_FLAP_TAPER = 0.62;
+const flapNarrowing = (s) => 1 - BOOTH_FLAP_TAPER * MathUtils.clamp(s / FLAP_UV.h, 0, 1);
 const COLOR_LAMP = new Color("#ffb46a");
 const COLOR_KEY = new Color("#fff4e4");
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
@@ -374,7 +380,7 @@ function flapTexture(fibres, inside, stamped = false) {
     context.fill();
   } else if (stamped) {
     // Turned with the booth's envelope, so it reads the right way up.
-    drawStamp(context, middle, tip * 0.42, scale, Math.PI);
+    drawStamp(context, middle, tip * 0.42, scale, Math.PI, 1 / flapNarrowing(FLAP_UV.h * 0.42));
   } else {
     drawSeal(context, middle, tip, SEAL.r * scale, true);
   }
@@ -382,9 +388,10 @@ function flapTexture(fibres, inside, stamped = false) {
 }
 
 // "DOSYA 001": a red rubber stamp on the flap, where the seal used to be.
-function drawStamp(context, x, y, scale, turn = 0) {
+function drawStamp(context, x, y, scale, turn = 0, widen = 1) {
   context.save();
   context.translate(x, y);
+  context.scale(widen, 1);
   context.rotate(turn - 0.06);
   context.scale(1, -1);
   context.globalAlpha = 0.82;
@@ -716,6 +723,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   // changes. The same geometry carries an outside and an inside material.
   const flapGeometry = own(authored.flap);
   const flapRest = flapGeometry.attributes.position.array.slice();
+  // In the booth the flap is a clear triangle, its sides meeting at the clasp.
+  if (booth) {
+    for (let index = 0; index < flapRest.length; index += 3) flapRest[index] *= flapNarrowing(flapRest[index + 2]);
+    flapGeometry.attributes.position.array.set(flapRest);
+  }
   flapGeometry.computeVertexNormals();
   const upward = flapGeometry.attributes.normal.getY(0) > 0;
   const flapMap = (inside) => {
@@ -780,6 +792,17 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     polygonOffset: true, polygonOffsetUnits: -6,
   })));
   envelope.add(flapEdge);
+  // The open mouth's inner shadow along the body's edge (booth only).
+  const mouthMap = own(new CanvasTexture(fadeStrip()));
+  mouthMap.flipY = false;
+  const mouthShade = new Mesh(own(new PlaneGeometry(ENVELOPE.w - 0.2, 0.55)), own(new MeshBasicMaterial({
+    color: "#000000", alphaMap: mouthMap, transparent: true, opacity: 0, depthWrite: false,
+    polygonOffset: true, polygonOffsetUnits: -8,
+  })));
+  mouthShade.rotation.x = -Math.PI / 2;
+  mouthShade.position.set(0, ENVELOPE.top + 0.003, -0.275);
+  mouthShade.visible = booth;
+  envelope.add(mouthShade);
 
   const envelopeContact = contactShadow(ENVELOPE.w + 2.1, ENVELOPE.h + 2.1);
   envelopeContact.rotation.x = -Math.PI / 2;
@@ -799,7 +822,9 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   const paperGeometry = own(new PlaneGeometry(PAGE.w, PAGE.h, 96, 44));
   paperGeometry.rotateX(-Math.PI / 2);
   paperGeometry.translate(PAGE.w / 2, 0, PAGE.h / 2);
-  const paperMaterial = own(new MeshStandardMaterial({ map: paperMap, roughness: 0.88, alphaTest: 0.5 }));
+  const paperMaterial = own(new MeshStandardMaterial({ map: paperMap, roughness: 0.88, alphaTest: 0.5, vertexColors: booth }));
+  // In the booth the sheet darkens where it is still in the envelope's mouth.
+  if (booth) paperGeometry.setAttribute("color", new BufferAttribute(new Float32Array(paperGeometry.attributes.position.count * 3).fill(1), 3));
   if (grain) {
     const bump = own(new Texture(grain));
     bump.wrapS = bump.wrapT = RepeatWrapping;
@@ -836,26 +861,35 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   }));
   let sheetPose = "";
   // In the booth the sheet leaves by the far edge and lies up the open flap
-  // (`slope`, the flap's rise per inch) until it is clear of it.
-  function bendSheet(mouth, bend, settle, slope = null) {
-    const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}:${slope?.toFixed(4)}`;
+  // (`rise`, the flap's angle from flat) until it is clear of it; `shade`
+  // darkens it in and just out of the mouth.
+  function bendSheet(mouth, bend, settle, rise = null, shade = 0) {
+    const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}:${rise?.toFixed(4)}:${shade.toFixed(3)}`;
     const reach = Math.max(1, PAGE.h - mouth);
     if (key === sheetPose) return;
     sheetPose = key;
     for (const { geometry, rest, lift } of sheetSurfaces) {
       const position = geometry.attributes.position;
+      const colour = geometry.attributes.color;
       for (let index = 0; index < position.count; index += 1) {
         const x = rest[index * 3];
         const z = rest[index * 3 + 2];
-        if (slope !== null) {
+        if (rise !== null) {
           const beyond = Math.max(0, mouth - z);
-          position.setY(index, lift + curl(x) * settle + slope * Math.min(beyond, FLAP_UV.h) + 0.05 * Math.min(1, beyond / 0.4) * Math.sign(slope));
+          const clear = 0.05 * Math.min(1, beyond / 0.4) * Math.min(1, rise / 0.1);
+          position.setY(index, lift + curl(x) * settle + beyond * Math.sin(rise) + clear);
+          position.setZ(index, z + beyond * (1 - Math.cos(rise)));
+          if (colour) {
+            const tone = 1 - shade * (1 - MathUtils.smoothstep(beyond, 0, 0.6));
+            colour.setXYZ(index, tone, tone, tone * 0.97);
+          }
           continue;
         }
         const outside = Math.max(0, z - mouth);
         position.setY(index, lift + curl(x) * settle + bend * (outside / reach) ** 2);
       }
       position.needsUpdate = true;
+      if (geometry.attributes.color) geometry.attributes.color.needsUpdate = true;
       geometry.computeVertexNormals();
     }
   }
@@ -942,9 +976,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     mesh.position.set(LEFT + (column + 0.5) * CELL, 0.0015, OUTPUT_Z - 0.02);
     return mesh;
   });
+  // A little tighter on a phone, so the whole result fits the portrait view.
+  const flagCell = compact && booth ? CELL * 1.85 : CELL * 2;
   const charLabels = DECODED.map((_, index) => {
-    const mesh = label(`char:${index}`, CELL * 2);
-    mesh.position.set(LEFT + (index + 0.5) * CELL * 2, 0.0015, FLAG_Z - 0.04);
+    const mesh = label(`char:${index}`, flagCell);
+    mesh.position.set(LEFT + (index + 0.5) * flagCell, 0.0015, FLAG_Z - 0.04);
     return mesh;
   });
 
@@ -1313,21 +1349,41 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       // Lifted off the counter first, then brought forward.
       carry.position.lerp(handed, t);
       carry.position.y += 2.2 * Math.sin(Math.PI * Math.min(1, reach * 1.4));
-      carry.rotation.set(HOLD_TILT * ease(clamp01(reach * 1.25)), 0, 0);
+      // Last of all the sheet is turned square to the visitor.
+      const square = ease(clamp01((state.view - 0.35) / 0.65));
+      carry.rotation.set(HOLD_TILT * ease(clamp01(reach * 1.25)) + (Math.PI / 2 - HOLD_TILT) * square, 0, 0);
     }
     carry.updateMatrixWorld(true);
   }
 
-  // Desk-frame points (the shots and their light) as carried.
-  // The booth's sheet lies beyond the envelope's far edge instead of its
-  // near one: the shots move with it.
-  const carried = (point) => {
-    if (!booth) return point;
-    point.z += 2 * CENTRE.z - PAGE.h - 2 * INSIDE_Z * (1 - clamp01(state.slide));
-    return pivot.localToWorld(point);
-  };
-  const carriedUp = new Vector3(0, 1, 0);
+  // In the booth every shot looks square at the sheet and stays within it,
+  // so the paper fills the view to its corners: the shot's region is fitted,
+  // the distance capped by the page, and the centre kept on the page. Where
+  // the page is too narrow for the region (a portrait screen), the view
+  // keeps the inspected text: the file name, the line and the result.
+  const TEXT = { x0: LEFT, x1: SELECTED.x1 };
   const lightPoint = new Vector3();
+  const pageUp = new Vector3();
+  function squareShot(frame, aspect) {
+    const tanV = Math.tan(MathUtils.degToRad(frame.fov) / 2);
+    const tanH = tanV * aspect;
+    const most = Math.min(PAGE.w / 2 / tanH, PAGE.h / 2 / tanV) * 0.99;
+    const wanted = Math.max(frame.fit[0] / 2 / tanH, frame.fit[1] / 2 / tanV) * 1.06;
+    const distance = Math.min(most, wanted);
+    const halfW = distance * tanH;
+    const halfH = distance * tanV;
+    const x = wanted > most && frame.fit[0] / 2 > halfW ? (TEXT.x0 + TEXT.x1) / 2 : frame.target[0];
+    target.set(MathUtils.clamp(x, halfW, PAGE.w - halfW), 0, MathUtils.clamp(frame.target[2], halfH, PAGE.h - halfH));
+    const yaw = state.yaw;
+    const tilt = state.tilt;
+    camera.position.set(
+      target.x + distance * Math.sin(yaw) * Math.cos(tilt),
+      distance * Math.cos(yaw) * Math.cos(tilt),
+      target.z + distance * Math.sin(tilt),
+    );
+    sheet.localToWorld(camera.position);
+    sheet.localToWorld(target);
+  }
 
   function placeCamera() {
     placeCarry();
@@ -1354,10 +1410,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       target.z + distance * Math.cos(az) * Math.cos(el),
     );
     let light = frame.light;
-    if (booth) {
-      carried(camera.position);
-      carried(target);
-    }
+    if (booth) squareShot(frame, aspect);
     camera.up.set(0, 1, 0);
     // From the booth (view 0) the eye moves to the sheet's shot (view 1).
     if (booth && state.view < 1) {
@@ -1374,8 +1427,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       }
       light = pose.light.map((value, axis) => value + (frame.light[axis] - value) * t);
     }
-    // The sheet's shots keep their own up as they are carried.
-    if (booth) camera.up.lerp(carriedUp.set(0, 1, 0).applyQuaternion(carry.quaternion), ease(clamp01(state.view))).normalize();
+    // The sheet's shots keep the page's top up.
+    if (booth) {
+      pageUp.set(0, 0, -1).applyQuaternion(carry.quaternion);
+      camera.up.lerp(pageUp, ease(clamp01(state.view))).normalize();
+    }
     camera.lookAt(target);
     const [lx, ly, lz, reach, angle, fillLevel] = light;
     key.target.position.set(lx, ly, lz);
@@ -1383,10 +1439,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // The lamp stays over the counter; the sheet's own light goes with it.
     if (booth) {
       const shotLight = ease(clamp01(state.view));
-      key.target.position.lerp(carried(lightPoint.copy(key.target.position)), shotLight);
-      key.position.lerp(carried(lightPoint.copy(key.position)), shotLight);
+      key.target.position.lerp(sheet.localToWorld(lightPoint.set(lx, 0, lz)), shotLight);
+      key.position.lerp(sheet.localToWorld(lightPoint.set(lx + LIGHT_OFFSET[0] * reach, LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach)), shotLight);
     }
-    key.angle = angle;
+    // On the sheet the key's pool takes in the whole view, so no edge of it
+    // crosses the page.
+    key.angle = booth ? angle + (1.05 - angle) * ease(clamp01(state.view)) : angle;
     if (booth) key.color.lerpColors(COLOR_LAMP, COLOR_KEY, ease(clamp01(state.view)));
     // Faces that stand up, the turning envelope or the lifting flap, face
     // away from the key light; the fill rises while they do.
@@ -1394,7 +1452,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // In the booth the lamp lights the flap; the fill boost would light the whole kiosk.
     fill.intensity = fillLevel + 0.9 * standing * (booth ? ease(clamp01(state.view)) : 1);
     // Carried out of the lamp's pool, the envelope is lit from the visitor's side.
-    if (booth) fill.intensity += 1.3 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
+    if (booth) fill.intensity += 1.8 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
     fill.target.position.copy(target);
     fill.position.set(target.x + 2, target.y + 6, target.z + 14);
   }
@@ -1424,19 +1482,22 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5)) * (1 - carriedOff);
     // A standing envelope would throw a long shadow over the whole desk.
     desk.material.opacity = 0.5 * (1 - 0.75 * sin);
-    // In the booth the flap stands open; it falls back flat as the sheet leaves.
+    // In the booth the flap stays standing as the sheet leaves, clear of it
+    // (and, square to the sheet, out of view); the sheet straightens.
     const free = booth ? ease(clamp01((state.slide - 0.3) / 0.45)) : 1;
-    const flapOpen = Math.PI * (1 - (BOOTH_FLAP_OPEN + (1 - BOOTH_FLAP_OPEN) * free) * ease(clamp01(state.flap)));
+    const flapOpen = Math.PI * (1 - BOOTH_FLAP_OPEN * ease(clamp01(state.flap)));
     foldFlap(booth ? flapOpen : Math.PI * (1 - ease(clamp01(state.flap))));
     flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6));
+    mouthShade.material.opacity = 0.8 * clamp01(state.flap * 2);
 
     const slide = clamp01(state.slide);
     const offset = INSIDE_Z * (1 - slide);
     if (booth) {
       // Out of the far edge, top first.
       sheet.position.set(-CENTRE.x, SHEET_Y, CENTRE.z - offset - PAGE.h);
-      const slope = flapOpen < Math.PI / 2 - 0.05 ? Math.tan(flapOpen) * (1 - free) : 0;
-      bendSheet(-ENVELOPE.h / 2 - sheet.position.z, 0, clamp01(state.settle), slope);
+      // Out of the mouth it lies up the open flap's inner face.
+      const rise = Math.min(flapOpen, Math.PI / 2) * (1 - free);
+      bendSheet(-ENVELOPE.h / 2 - sheet.position.z, 0, clamp01(state.settle), rise, 0.5 * (1 - free));
     } else {
       sheet.position.set(-CENTRE.x, SHEET_Y, offset - CENTRE.z);
       const mouth = MOUTH_Z - offset;
@@ -1503,8 +1564,9 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   function render() {
     frameRequested = false;
     if (disposed || !width) return;
-    placeCamera();
+    // The delivery first: the booth's shots are framed on the sheet.
     placeDelivery();
+    placeCamera();
     placeBooth();
     placeMarks();
     placeLabels();

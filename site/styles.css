@@ -1157,6 +1157,16 @@ body { overflow-x: clip; }
   backdrop-filter: blur(8px);
   transition: opacity 0.4s ease-out;
 }
+/* With the file in hand the paper reaches the view's corners: no fade at
+   the foot, no shade from the header; the name and the languages keep a
+   small dark ground of their own. */
+.specimen:not([data-specimen-desk]) > .specimen-image { mask-image: none; }
+body:has(.specimen:not([data-specimen-desk])) .site-header:not([data-docked]) { background: none; }
+body:has(.specimen:not([data-specimen-desk])) .site-header:not([data-docked]) :is(.brand, .languages) {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-2);
+  background: rgb(6 14 16 / 0.86);
+}
 /* While the file is on its way the scene has the whole view. */
 .specimen[data-specimen-delivering] > .specimen-controls { opacity: 0; pointer-events: none; transition: none; }
 /* Over the scene the header carries only the name and the languages; the

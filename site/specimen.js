@@ -156,7 +156,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     note.hidden = !shown;
     if (!shown) return;
     const [x, y] = scene.pencil();
-    note.style.setProperty("--note-left", `${x.toFixed(1)}px`);
+    // Kept inside the view on a narrow screen.
+    const room = stage.clientWidth - note.offsetWidth - 22;
+    note.style.setProperty("--note-left", `${Math.min(x, room).toFixed(1)}px`);
     note.style.setProperty("--note-top", `${y.toFixed(1)}px`);
   }
 
