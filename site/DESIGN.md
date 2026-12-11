@@ -54,8 +54,10 @@ implemented site.
 
 ## Hero specimen
 
-The listing paper is the one bright element on the first screen. Keep the
-desk at the panel colour so the canvas blends into its card. In the
+The envelope and its listing are the warm elements of the first screen.
+The stage has no card: the canvas is transparent over a soft pool of light
+that fades into the page colour, and the desk only adds shadows. The
+envelope is manila; its seal carries the Dayı mark. In the
 specimen, a space is a neutral round dot (`--ink-200` in HTML) and a tab is a
 sky-blue arrow (`--sky-300`), so shape and colour both tell them apart.
 Mint frames the selected row, as it marks selection elsewhere. Amber is kept

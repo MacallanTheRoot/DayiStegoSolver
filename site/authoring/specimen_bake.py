@@ -206,4 +206,5 @@ def main():
     bake_grain(out)
 
 
-main()
+if __name__ == "__main__":
+    main()

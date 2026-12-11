@@ -12,7 +12,7 @@ when previewing to check the same route shape as Pages.
 ```sh
 preview=$(mktemp -d)
 mkdir "$preview/DayiStegoSolver"
-cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/specimen.js site/specimen-3d.js "$preview/DayiStegoSolver/"
+cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/letter-intro.js site/specimen.js site/specimen-3d.js "$preview/DayiStegoSolver/"
 cp -R site/assets "$preview/DayiStegoSolver/"
 python3 -m http.server 8000 --bind 127.0.0.1 --directory "$preview"
 ```
@@ -53,7 +53,13 @@ Output lines stay in their original order. ANSI color codes, host paths and
 irrelevant lines were omitted from the excerpt. The flag is the public
 synthetic fixture's marker.
 
-The hero specimen is a continuous-form listing of the fixture: the file
+The hero opens with a sealed evidence envelope lying on the page. Its
+window shows the top of the listing inside: the sprocket holes, the file
+name and the first printed line. "Zarfı aç" / "Open envelope", or a click or
+tap on the envelope, folds the flap back around its crease and slides the
+sheet out towards the viewer. Opening and inspecting are separate actions.
+
+The sheet is a continuous-form listing of the fixture: the file
 name, its size and SHA-256 prefix, and the sentence, printed at 10 cpi and
 6 lines per inch on a 132-column page. Line 1 is soft-wrapped at column 132,
 so its 208 spaces and tabs fill the rest of row 1 and part of row 2. Each
@@ -73,27 +79,40 @@ The recorded report identifies the file and decoder and contains no exact
 match offset. The report disclosure displays the recorded JSON fields with
 the local target path shortened to its basename.
 
-With WebGL, `specimen.js` loads `specimen-3d.js` and a self-hosted
-[three.js 0.187.0][three] subset ([MIT](assets/vendor/three-LICENSE.txt))
-when the figure approaches the viewport. The scene renders only when its
-state changes: a replay step, a drag or a key press. The static image
-stays in place until the first frame is drawn. At the desktop 2:1 stage the
-opening frame matches it; narrow 4:3 stages use a closer camera. The replay loads the self-hosted [GSAP 3.15.1][gsap] distribution
-under the [GSAP Standard License][gsap-license]. It moves the camera to the
-selected row, raises its marks and holds the legend, prints the bits and
-bytes, then decodes the run and highlights the reported finding. A replay
-started mid-sequence restarts from the opening state. Pause holds the
-current step.
+With WebGL, `specimen.js` loads `specimen-3d.js`, the authored envelope
+(`envelope.glb`) and a self-hosted [three.js 0.187.0][three] subset
+([MIT](assets/vendor/three-LICENSE.txt)) when the figure approaches the
+viewport, together with the self-hosted [GSAP 3.15.1][gsap] distribution
+under the [GSAP Standard License][gsap-license]. The canvas is transparent,
+so the envelope lies on the page itself and casts its shadows there. The
+scene renders only when its state changes: an arrival, opening or
+inspection step, a drag or a key press.
+
+On the first visit in a session, `letter-intro.js` runs before first paint
+and hides the poster, and the envelope arrives on the empty desk in about a
+second once the stage is mostly in view. If the arrival cannot play (no
+WebGL, the scene is slow to load, or no script runs at all), the poster
+slides in instead. Later visits in the session show the envelope at rest,
+and "Baştan oynat" / "Start over" replays the arrival. The poster is the
+scene's own resting frame, so the switch to the live canvas does not jump.
+The visitor's place (sealed, open, or an inspection step) is kept in
+session storage, so switching language reopens the same state.
+
+The inspection moves the camera to the selected row, raises its marks and
+holds the legend, prints the bits and bytes, then decodes the run and
+highlights the reported finding. An inspection started mid-sequence
+restarts from the open sheet. Pause holds the current step.
 
 The view can be turned and tilted within small limits by dragging, or with
 the arrow keys when the view has focus. Home or Escape resets it, as does
 the reset button. Mouse wheel and vertical touch movement keep scrolling
-the page. With reduced motion, GSAP is not loaded and the button steps
-through the same four states without camera movement. Without WebGL, or if
-the WebGL context is lost, the static image remains and the button
-advances the three HTML highlights. With JavaScript disabled, the image,
-excerpt, legend, decoder and finding are all present. Authoring sources
-for the vendored subset, the baked textures and the static image are in
+the page. With reduced motion, there is no arrival and GSAP is not loaded:
+the button shows the sealed, open and four inspection states without
+movement. Without WebGL, or if the WebGL context is lost, the button swaps
+the sealed poster for a still of the open sheet and then advances the three
+HTML highlights. With JavaScript disabled, the sealed poster, excerpt,
+legend, decoder and finding are all present. Authoring sources for the
+envelope, the vendored subset, the baked textures and the posters are in
 [authoring](authoring/README.md).
 
 The terminal disclosure includes the full plain stdout with the same
@@ -110,8 +129,9 @@ when scripts load.
 
 The [Pages workflow](../.github/workflows/pages.yml) accepts manual dispatch
 on the project repository's `main` branch. It checks catalog freshness and
-stages the two documents, local scripts and stylesheet, images and baked
-textures, vendored libraries, fonts and licenses, and the three JSON
+stages the two documents, local scripts and stylesheet, images, the
+envelope model and baked textures, vendored libraries, fonts and licenses,
+and the three JSON
 assets. Authoring notes and tests stay in the
 checkout. GitHub Pages must use GitHub Actions as its source before a
 maintainer dispatches the workflow.

@@ -1,11 +1,13 @@
-// Realtime specimen for whitespace-positive.txt. Loaded on demand by specimen.js.
-// The scene is a pure function of `state`, so a replay can restart at any point.
+// Realtime specimen for whitespace-positive.txt, delivered in an envelope.
+// Loaded on demand by specimen.js. The scene is a pure function of `state`,
+// so any sequence can restart at any point.
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Object3D,
-  PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
-  MeshStandardMaterial, MeshBasicMaterial, CanvasTexture, Texture,
-  HemisphereLight, SpotLight, Vector3, Color, MathUtils,
+  BufferGeometry, BufferAttribute, PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
+  MeshStandardMaterial, MeshBasicMaterial, ShadowMaterial, CanvasTexture, Texture,
+  HemisphereLight, SpotLight, DirectionalLight, Vector2, Vector3, Raycaster, MathUtils,
   SRGBColorSpace, NoColorSpace, PCFShadowMap, NeutralToneMapping, RepeatWrapping,
+  FrontSide, BackSide, DoubleSide,
 } from "./assets/vendor/three-0.187.0.subset.min.js";
 
 // Fixture facts (benchmarks/generate.py, sha256 2341d4ab…cc730). The sentence
@@ -32,6 +34,18 @@ const FLAG_Z = 2.0 + LINE * 5.4;
 const CURL_START = 11.2;
 const curl = (x) => (x > CURL_START ? 0.42 * ((x - CURL_START) / (PAGE.w - CURL_START)) ** 2.2 : 0);
 
+// The envelope (authoring/envelope_build.py) lies with its mouth towards the
+// viewer. Inside, the sheet rests on the floor panel with its top edge
+// furthest away; it leaves through the mouth bottom edge first, so it reads
+// the right way up once it is out.
+const ENVELOPE = { w: 15.5, h: 11.9, floor: 0.002, top: 0.030, crease: 0.0503 };
+const MOUTH_Z = -0.3;
+const SHEET_Y = 0.012;
+const INSIDE_Z = MOUTH_Z - 11.55;
+const CENTRE = { x: PAGE.w / 2, z: MOUTH_Z - ENVELOPE.h / 2 };
+// Seal across the flap tip, in envelope coordinates (mouth at z = 0).
+const SEAL = { r: 0.42, z: -(4.65 - ENVELOPE.crease) };
+
 const cells = [...RUN].map((symbol, index) => {
   const column = SENTENCE.length + index;
   const row = Math.floor(column / COLUMNS);
@@ -42,25 +56,24 @@ const SELECTED = { x0: cells[0].x - CELL / 2, x1: cells[15].x + CELL / 2, z: ROW
 
 const INK = "#1d2a2b";
 const DECODE_INK = "#9a4b12";
-// The desk never falls below the card panel colour, so the canvas blends into the page.
-const PANEL = "#102023";
-const COLORS = { paper: "#f5f1e6", desk: "#0f1d1f", space: "#8db4ad", tab: "#3d8fe6", band: "#1fae7e" };
+const COLORS = {
+  paper: "#f5f1e6", space: "#8db4ad", tab: "#3d8fe6", band: "#1fae7e",
+  envelope: "#d9c59e", lining: "#a48c66", inside: "#7d6c52", seal: "#123336",
+};
 
+// Camera shots: the envelope on the desk, the sheet out of it, the selected
+// row, and the decoder output. Each frames a region of the desk by width and
+// depth; `light` places the key light over the subject (target x, y, z,
+// distance scale, cone angle) and sets a shadowless fill from the viewer's
+// side that keeps the opening flap readable.
 export const FRAMES = {
-  opening: { target: [3.55, 0, 1.78], fit: [6.6, 2.7], az: -0.3, el: 0.92 },
-  row: { target: [SELECTED.x0 + 0.45, 0, SELECTED.z + 0.02], fit: [2.5, 0.75], az: -0.28, el: 0.7 },
-  resolve: { target: [3.75, 0, 2.5], fit: [6.6, 2.0], az: -0.16, el: 1.0 },
+  envelope: { target: [CENTRE.x, 0, CENTRE.z + 0.35], fit: [19.2, 14.6], az: -0.05, el: 0.92, fov: 34, light: [CENTRE.x - 1, 0, CENTRE.z, 1.75, 0.62, 0.32] },
+  ready: { target: [4.7, 0, 1.15], fit: [8.6, 5.4], az: -0.2, el: 0.96, fov: 30, light: [5.2, 0, 1.2, 1.3, 0.56, 0.3] },
+  row: { target: [SELECTED.x0 + 0.78, 0, SELECTED.z + 0.03], fit: [2.15, 0.9], az: -0.24, el: 0.8, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
+  resolve: { target: [3.3, 0, 2.55], fit: [6.0, 2.3], az: -0.14, el: 1.02, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
 };
-// Narrow stages (4:3 on phones) frame less width and more depth.
-export const COMPACT_FRAMES = {
-  opening: { target: [2.75, 0, 1.72], fit: [4.3, 2.6], az: -0.3, el: 0.95 },
-  row: { target: [SELECTED.x0 + 0.78, 0, SELECTED.z + 0.03], fit: [2.15, 0.9], az: -0.24, el: 0.8 },
-  resolve: { target: [3.3, 0, 2.55], fit: [6.0, 2.3], az: -0.14, el: 1.02 },
-};
-const shotsFor = (aspect) => {
-  const frames = aspect < 1.6 ? COMPACT_FRAMES : FRAMES;
-  return [frames.opening, frames.row, frames.resolve];
-};
+const SHOTS = [FRAMES.envelope, FRAMES.ready, FRAMES.row, FRAMES.resolve];
+const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
 
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -217,17 +230,177 @@ function loadImage(url) {
   });
 }
 
+// Minimal reader for the authored GLB: one primitive per node, float
+// positions, normals and UVs, integer indices. No materials or transforms.
+async function loadMeshes(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`envelope unavailable: ${response.status}`);
+  const buffer = await response.arrayBuffer();
+  const view = new DataView(buffer);
+  if (view.getUint32(0, true) !== 0x46546c67) throw new Error("envelope is not a GLB file");
+  const jsonLength = view.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
+  const binary = 20 + jsonLength + 8;
+  const read = (index) => {
+    const accessor = json.accessors[index];
+    const bufferView = json.bufferViews[accessor.bufferView];
+    const size = { SCALAR: 1, VEC2: 2, VEC3: 3 }[accessor.type];
+    const Type = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }[accessor.componentType];
+    const offset = binary + (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    return new BufferAttribute(new Type(buffer, offset, accessor.count * size), size);
+  };
+  const meshes = {};
+  for (const node of json.nodes) {
+    if (node.mesh === undefined) continue;
+    const primitive = json.meshes[node.mesh].primitives[0];
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", read(primitive.attributes.POSITION));
+    geometry.setAttribute("normal", read(primitive.attributes.NORMAL));
+    geometry.setAttribute("uv", read(primitive.attributes.TEXCOORD_0));
+    geometry.setIndex(read(primitive.indices));
+    meshes[node.name] = geometry;
+  }
+  return meshes;
+}
+
+// The Dayı mark on a round seal, drawn into a canvas context at (x, y).
+const MARK = new Path2D("M17 23v-6h6m-6 24v6h6M28 17h6a15 15 0 0 1 0 30h-6");
+function drawSeal(context, x, y, radius, mirrored = false) {
+  context.save();
+  context.translate(x, y);
+  if (mirrored) context.scale(1, -1);
+  context.fillStyle = COLORS.seal;
+  context.beginPath();
+  context.arc(0, 0, radius, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = "rgba(115, 231, 186, 0.55)";
+  context.lineWidth = radius * 0.04;
+  context.beginPath();
+  context.arc(0, 0, radius * 0.86, 0, Math.PI * 2);
+  context.stroke();
+  const scale = (radius * 1.1) / 64;
+  context.scale(scale, scale);
+  context.translate(-32, -32);
+  context.strokeStyle = "#73e7ba";
+  context.lineWidth = 4;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.stroke(MARK);
+  context.fillStyle = "#ffcf79";
+  context.fillRect(28, 28, 8, 8);
+  context.restore();
+}
+
+// Flap faces: the outside carries the seal's lower half; the inside shows a
+// gum strip along the tip. Canvas y runs from the crease (0) to the tip, so
+// the outside, seen folded over, shows the canvas mirrored top to bottom.
+const FLAP_UV = { w: ENVELOPE.w, h: 4.65 };
+function flapTexture(fibres, inside) {
+  const scale = 132;
+  const element = canvas(Math.round(FLAP_UV.w * scale), Math.round(FLAP_UV.h * scale));
+  const context = element.getContext("2d");
+  context.fillStyle = inside ? COLORS.lining : COLORS.envelope;
+  context.fillRect(0, 0, element.width, element.height);
+  if (fibres) {
+    context.save();
+    context.globalCompositeOperation = "multiply";
+    context.scale(0.8, 0.8);
+    context.fillStyle = context.createPattern(fibres, "repeat");
+    context.fillRect(0, 0, element.width / 0.8, element.height / 0.8);
+    context.restore();
+  }
+  const middle = element.width / 2;
+  const tip = element.height;
+  if (inside) {
+    context.fillStyle = "rgba(160, 120, 50, 0.28)";
+    context.beginPath();
+    context.ellipse(middle, tip, 4.2 * scale, 0.55 * scale, 0, Math.PI, Math.PI * 2);
+    context.fill();
+  } else {
+    drawSeal(context, middle, tip, SEAL.r * scale, true);
+  }
+  return element;
+}
+
+function sealHalfTexture() {
+  const size = 256;
+  const element = canvas(size, size / 2);
+  drawSeal(element.getContext("2d"), size / 2, size / 2, size / 2);
+  return element;
+}
+
+// Height of the envelope's top panel (authoring/envelope_build.py).
+const smooth = (t) => ease(clamp01(t));
+const panelHeight = (x, z) => 0.004 + 0.026 * smooth((ENVELOPE.w / 2 - Math.abs(x)) / 0.32) * smooth((z + ENVELOPE.h) / 0.32);
+
+// Closed position of a flap point stored open at (x, s).
+const closedFlap = (x, s) => [x, ENVELOPE.floor + (2 * ENVELOPE.crease) / Math.PI, -(s - ENVELOPE.crease)];
+
+// A ribbon along the sealed flap's outline (sides and tip), fading outwards.
+function flapEdgeGeometry(rest, row) {
+  const rows = rest.length / 3 / row;
+  const loop = [];
+  for (let j = 0; j < rows; j += 1) loop.push(j * row);
+  for (let i = 1; i < row; i += 1) loop.push((rows - 1) * row + i);
+  for (let j = rows - 2; j >= 0; j -= 1) loop.push(j * row + row - 1);
+  const points = loop.map((index) => closedFlap(rest[index * 3], rest[index * 3 + 2]));
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  points.forEach((point, index) => {
+    const previous = points[Math.max(0, index - 1)];
+    const next = points[Math.min(points.length - 1, index + 1)];
+    const dx = next[0] - previous[0];
+    const dz = next[2] - previous[2];
+    const length = Math.hypot(dx, dz) || 1;
+    // The loop runs anticlockwise seen from above, so outwards is (dz, -dx).
+    const nx = -dz / length;
+    const nz = dx / length;
+    for (const [reach, v] of [[0, 0], [0.1, 1]]) {
+      const x = point[0] + nx * reach;
+      const z = point[2] + nz * reach;
+      positions.push(x, panelHeight(x, z) + 0.0004, z);
+      uvs.push(0.5, 1 - v);
+    }
+    if (index > 0) {
+      const a = (index - 1) * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+function fadeStrip() {
+  const element = canvas(4, 64);
+  const context = element.getContext("2d");
+  const gradient = context.createLinearGradient(0, 0, 0, 64);
+  gradient.addColorStop(0, "#fff");
+  gradient.addColorStop(0.35, "#777");
+  gradient.addColorStop(1, "#000");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 4, 64);
+  return element;
+}
+
 export async function createSpecimenScene(host, { assetBase, compact = false } = {}) {
   await Promise.all([
     document.fonts.load(`600 40px "JetBrains Mono"`),
     document.fonts.load(`400 40px "JetBrains Mono"`),
   ]).catch(() => {});
-  const [grain, contact] = await Promise.all([
+  const [grain, contact, fibres, authored] = await Promise.all([
     loadImage(new URL("paper-grain.webp", assetBase).href),
     loadImage(new URL("contact-shadow.webp", assetBase).href),
+    loadImage(new URL("envelope-fibres.webp", assetBase).href),
+    loadMeshes(new URL("envelope.glb", assetBase).href),
   ]);
 
-  const renderer = new WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
+  // The canvas is transparent: the desk only darkens the page with shadows,
+  // so the scene sits on the page background itself.
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 2 : 1.75));
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = NeutralToneMapping;
@@ -235,61 +408,185 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = true;
-  renderer.setClearColor(new Color(PANEL));
+  renderer.setClearColor(0x000000, 0);
   const element = renderer.domElement;
   element.className = "specimen-canvas";
   element.setAttribute("aria-hidden", "true");
 
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new Scene();
-  const camera = new PerspectiveCamera(28, 2, 0.05, 80);
+  const camera = new PerspectiveCamera(28, 4 / 3, 0.05, 120);
+  const disposable = [];
+  const own = (resource) => {
+    disposable.push(resource);
+    return resource;
+  };
 
   scene.add(new HemisphereLight("#e8f1ec", "#0a1416", 0.36));
   const key = new SpotLight("#fff4e4", 3.6, 0, 0.5, 1, 0);
-  key.position.set(-1.0, 6.6, -0.9);
-  key.target.position.set(4.2, 0, 2.2);
   key.castShadow = true;
   key.shadow.mapSize.set(compact ? 1024 : 2048, compact ? 1024 : 2048);
   key.shadow.camera.near = 2;
-  key.shadow.camera.far = 20;
+  key.shadow.camera.far = 40;
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.004;
   key.shadow.radius = 2.5;
   key.shadow.intensity = 0.86;
   scene.add(key, key.target);
+  const fill = new DirectionalLight("#f3efe6", 0);
+  scene.add(fill, fill.target);
 
-  // Desk and baked contact shadow from the Blender authoring scene.
-  const desk = new Mesh(new PlaneGeometry(60, 40), new MeshStandardMaterial({ color: COLORS.desk, emissive: PANEL, roughness: 0.92 }));
+  const desk = new Mesh(own(new PlaneGeometry(90, 90)), own(new ShadowMaterial({ opacity: 0.5, depthWrite: false })));
   desk.rotation.x = -Math.PI / 2;
-  desk.position.set(PAGE.w / 2, -0.002, PAGE.h / 2);
+  desk.position.set(CENTRE.x, -0.002, CENTRE.z);
   desk.receiveShadow = true;
   scene.add(desk);
-  if (contact) {
-    const texture = new Texture(contact);
-    texture.colorSpace = NoColorSpace;
-    texture.needsUpdate = true;
-    const shadow = new Mesh(new PlaneGeometry(PAGE.w + 2, PAGE.h + 2), new MeshBasicMaterial({
-      color: "#000000", alphaMap: texture, transparent: true, opacity: 0.85, depthWrite: false,
-    }));
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(PAGE.w / 2, -0.001, PAGE.h / 2);
-    scene.add(shadow);
+  const contactMap = contact ? own(new Texture(contact)) : null;
+  if (contactMap) {
+    contactMap.colorSpace = NoColorSpace;
+    contactMap.needsUpdate = true;
+  }
+  const contactShadow = (width, depth) => new Mesh(own(new PlaneGeometry(width, depth)), own(new MeshBasicMaterial({
+    color: "#000000", alphaMap: contactMap, transparent: true, opacity: 0, depthWrite: false, visible: Boolean(contactMap),
+  })));
+
+  // Everything delivered moves together: the envelope and the sheet inside.
+  // The group's origin is the envelope's centre, so it turns about it.
+  const delivery = new Group();
+  scene.add(delivery);
+  const envelope = new Group();
+  envelope.position.set(0, 0, ENVELOPE.h / 2);
+  delivery.add(envelope);
+
+  const fibreMap = fibres ? own(new Texture(fibres)) : null;
+  if (fibreMap) {
+    fibreMap.colorSpace = NoColorSpace;
+    fibreMap.wrapS = fibreMap.wrapT = RepeatWrapping;
+    fibreMap.repeat.set(5, 7.7);
+    fibreMap.anisotropy = anisotropy;
+    fibreMap.needsUpdate = true;
+  }
+  // The body's UV atlas holds the top panel (v < 0.5) and the floor panel.
+  const bodyGeometry = own(authored.body);
+  {
+    const index = bodyGeometry.index.array;
+    const uv = bodyGeometry.attributes.uv;
+    const top = [];
+    const floor = [];
+    for (let face = 0; face < index.length; face += 3) {
+      const v = uv.getY(index[face]) + uv.getY(index[face + 1]) + uv.getY(index[face + 2]);
+      (v > 1.5 ? top : floor).push(index[face], index[face + 1], index[face + 2]);
+    }
+    bodyGeometry.setIndex([...top, ...floor]);
+    bodyGeometry.addGroup(0, top.length, 0);
+    bodyGeometry.addGroup(top.length, floor.length, 1);
+  }
+  const body = new Mesh(bodyGeometry, [
+    own(new MeshStandardMaterial({ color: COLORS.envelope, map: fibreMap, roughness: 0.86 })),
+    own(new MeshStandardMaterial({ color: COLORS.inside, roughness: 0.95 })),
+  ]);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  const film = new Mesh(own(authored.film), own(new MeshStandardMaterial({
+    color: "#ffffff", transparent: true, opacity: 0.16, roughness: 0.14, depthWrite: false,
+  })));
+  const sealHalf = own(new CanvasTexture(sealHalfTexture()));
+  sealHalf.colorSpace = SRGBColorSpace;
+  const seal = new Mesh(own(new PlaneGeometry(SEAL.r * 2, SEAL.r)), own(new MeshStandardMaterial({
+    map: sealHalf, transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetUnits: -6,
+  })));
+  seal.rotation.x = -Math.PI / 2;
+  seal.position.set(0, ENVELOPE.top + 0.0004, SEAL.z - SEAL.r / 2);
+  seal.receiveShadow = true;
+  envelope.add(body, film, seal);
+
+  // The flap is stored open; it is folded around its crease every frame it
+  // changes. The same geometry carries an outside and an inside material.
+  const flapGeometry = own(authored.flap);
+  const flapRest = flapGeometry.attributes.position.array.slice();
+  flapGeometry.computeVertexNormals();
+  const upward = flapGeometry.attributes.normal.getY(0) > 0;
+  const flapMap = (inside) => {
+    const texture = own(new CanvasTexture(flapTexture(fibres, inside)));
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = anisotropy;
+    return texture;
+  };
+  // Open, the inside faces up; closed, the outside does.
+  const flapInside = new Mesh(flapGeometry, own(new MeshStandardMaterial({
+    map: flapMap(true), roughness: 0.84, side: upward ? FrontSide : BackSide,
+  })));
+  const flapOutside = new Mesh(flapGeometry, own(new MeshStandardMaterial({
+    map: flapMap(false), roughness: 0.84, side: upward ? BackSide : FrontSide, shadowSide: DoubleSide,
+  })));
+  flapOutside.castShadow = true;
+  flapOutside.receiveShadow = true;
+  flapInside.receiveShadow = true;
+  envelope.add(flapInside, flapOutside);
+  let flapAngle = -1;
+  function foldFlap(angle) {
+    if (Math.abs(angle - flapAngle) < 1e-5) return;
+    flapAngle = angle;
+    const position = flapGeometry.attributes.position;
+    const length = ENVELOPE.crease;
+    const radius = angle > 1e-4 ? length / angle : 0;
+    const bow = (0.45 * Math.sin(angle)) / 4.65;
+    for (let index = 0; index < position.count; index += 1) {
+      const x = flapRest[index * 3];
+      const s = flapRest[index * 3 + 2];
+      let y = 0;
+      let z = s;
+      if (radius) {
+        if (s <= length) {
+          const phi = (angle * s) / length;
+          z = radius * Math.sin(phi);
+          y = radius * (1 - Math.cos(phi));
+        } else if (bow) {
+          // Past the crease the flap bows a little while it moves, its tip
+          // trailing: the fold angle grows linearly along the flap.
+          const u = s - length;
+          z = radius * Math.sin(angle) + (Math.sin(angle + bow * u) - Math.sin(angle)) / bow;
+          y = radius * (1 - Math.cos(angle)) + (Math.cos(angle) - Math.cos(angle + bow * u)) / bow;
+        } else {
+          z = radius * Math.sin(angle) + (s - length) * Math.cos(angle);
+          y = radius * (1 - Math.cos(angle)) + (s - length) * Math.sin(angle);
+        }
+      }
+      position.setXYZ(index, x, ENVELOPE.floor + y, z);
+    }
+    position.needsUpdate = true;
+    flapGeometry.computeVertexNormals();
+    flapGeometry.computeBoundingSphere();
   }
 
-  // Paper with sprocket holes and a gentle curl on the right edge.
-  const paperCanvas = paperTexture(grain);
-  const paperMap = new CanvasTexture(paperCanvas);
+  // While sealed, the flap's edge darkens the panel just beyond it.
+  const flapEdge = new Mesh(own(flapEdgeGeometry(flapRest, 25)), own(new MeshBasicMaterial({
+    color: "#000000", alphaMap: own(new CanvasTexture(fadeStrip())), transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetUnits: -6,
+  })));
+  envelope.add(flapEdge);
+
+  const envelopeContact = contactShadow(ENVELOPE.w + 2.1, ENVELOPE.h + 2.1);
+  envelopeContact.rotation.x = -Math.PI / 2;
+  scene.add(envelopeContact);
+
+  // The sheet and everything printed or raised on it.
+  const sheet = new Group();
+  delivery.add(sheet);
+  const sheetContact = contactShadow(PAGE.w + 2, PAGE.h + 2);
+  sheetContact.rotation.x = -Math.PI / 2;
+  sheetContact.position.set(PAGE.w / 2, -SHEET_Y - 0.001, PAGE.h / 2);
+  sheet.add(sheetContact);
+
+  const paperMap = own(new CanvasTexture(paperTexture(grain)));
   paperMap.colorSpace = SRGBColorSpace;
   paperMap.anisotropy = anisotropy;
-  const paperGeometry = new PlaneGeometry(PAGE.w, PAGE.h, 96, 8);
+  const paperGeometry = own(new PlaneGeometry(PAGE.w, PAGE.h, 96, 44));
   paperGeometry.rotateX(-Math.PI / 2);
   paperGeometry.translate(PAGE.w / 2, 0, PAGE.h / 2);
-  const position = paperGeometry.attributes.position;
-  for (let index = 0; index < position.count; index += 1) position.setY(index, curl(position.getX(index)));
-  paperGeometry.computeVertexNormals();
-  const paperMaterial = new MeshStandardMaterial({ map: paperMap, roughness: 0.88, alphaTest: 0.5 });
+  const paperMaterial = own(new MeshStandardMaterial({ map: paperMap, roughness: 0.88, alphaTest: 0.5 }));
   if (grain) {
-    const bump = new Texture(grain);
+    const bump = own(new Texture(grain));
     bump.wrapS = bump.wrapT = RepeatWrapping;
     bump.repeat.set(PAGE.w, PAGE.h);
     bump.needsUpdate = true;
@@ -299,65 +596,90 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   const paper = new Mesh(paperGeometry, paperMaterial);
   paper.castShadow = true;
   paper.receiveShadow = true;
-  scene.add(paper);
+  sheet.add(paper);
 
-  const printCanvas = printTexture(compact ? 2048 : 4096);
-  const printMap = new CanvasTexture(printCanvas);
+  const printMap = own(new CanvasTexture(printTexture(compact ? 2048 : 4096)));
   printMap.colorSpace = SRGBColorSpace;
   printMap.anisotropy = anisotropy;
-  const print = new Mesh(new PlaneGeometry(PRINT.x1 - PRINT.x0, PRINT.z1 - PRINT.z0), new MeshStandardMaterial({
+  const printGeometry = own(new PlaneGeometry(PRINT.x1 - PRINT.x0, PRINT.z1 - PRINT.z0, 48, 12));
+  printGeometry.rotateX(-Math.PI / 2);
+  printGeometry.translate((PRINT.x0 + PRINT.x1) / 2, 0, (PRINT.z0 + PRINT.z1) / 2);
+  // A constant depth offset: a slope-scaled one would pull the print
+  // through the envelope panel just above it while the sheet is inside.
+  const print = new Mesh(printGeometry, own(new MeshStandardMaterial({
     map: printMap, transparent: true, roughness: 0.7, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -2,
-  }));
-  print.rotation.x = -Math.PI / 2;
-  print.position.set((PRINT.x0 + PRINT.x1) / 2, 0.0005, (PRINT.z0 + PRINT.z1) / 2);
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
+  })));
   print.receiveShadow = true;
-  scene.add(print);
+  sheet.add(print);
+
+  // The sheet bends as it leaves the mouth and settles flat; the right edge
+  // curls only once it lies on the desk.
+  const sheetSurfaces = [paperGeometry, printGeometry].map((geometry) => ({
+    geometry, rest: geometry.attributes.position.array.slice(), lift: geometry === printGeometry ? 0.0005 : 0,
+  }));
+  let sheetPose = "";
+  function bendSheet(mouth, bend, settle) {
+    const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}`;
+    if (key === sheetPose) return;
+    sheetPose = key;
+    for (const { geometry, rest, lift } of sheetSurfaces) {
+      const position = geometry.attributes.position;
+      for (let index = 0; index < position.count; index += 1) {
+        const x = rest[index * 3];
+        const z = rest[index * 3 + 2];
+        const outside = Math.max(0, z - mouth);
+        position.setY(index, lift + curl(x) * settle + bend * (outside / PAGE.h) ** 2);
+      }
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+  }
 
   // Selection frame around the verified 16 characters.
   const bandWidth = SELECTED.x1 - SELECTED.x0 + 0.08;
   const band = new Group();
-  const bandFrame = new Mesh(frameGeometry(bandWidth, 0.16, 0.007),
-    new MeshBasicMaterial({ color: COLORS.band, transparent: true, depthWrite: false }));
-  const bandFill = new Mesh(new PlaneGeometry(bandWidth, 0.16),
-    new MeshBasicMaterial({ color: COLORS.band, transparent: true, depthWrite: false }));
+  const bandFrame = new Mesh(own(frameGeometry(bandWidth, 0.16, 0.007)),
+    own(new MeshBasicMaterial({ color: COLORS.band, transparent: true, depthWrite: false })));
+  const bandFill = new Mesh(own(new PlaneGeometry(bandWidth, 0.16)),
+    own(new MeshBasicMaterial({ color: COLORS.band, transparent: true, depthWrite: false })));
   bandFill.rotation.x = -Math.PI / 2;
   band.add(bandFill, bandFrame);
   band.position.set((SELECTED.x0 + SELECTED.x1) / 2, 0.0012, SELECTED.z);
-  scene.add(band);
+  sheet.add(band);
 
   // Whitespace marks: a round dot for a space, an arrow for a tab.
-  const dotGeometry = new CylinderGeometry(0.031, 0.033, 0.016, 32);
+  const dotGeometry = own(new CylinderGeometry(0.031, 0.033, 0.016, 32));
   dotGeometry.translate(0, 0.008, 0);
   const marks = {
-    s: new InstancedMesh(dotGeometry, new MeshStandardMaterial({ color: COLORS.space, roughness: 0.34 }),
+    s: new InstancedMesh(dotGeometry, own(new MeshStandardMaterial({ color: COLORS.space, roughness: 0.34 })),
       cells.filter((cell) => cell.symbol === "s").length),
-    T: new InstancedMesh(arrowGeometry(), new MeshStandardMaterial({ color: COLORS.tab, roughness: 0.3 }),
+    T: new InstancedMesh(own(arrowGeometry()), own(new MeshStandardMaterial({ color: COLORS.tab, roughness: 0.3 })),
       cells.filter((cell) => cell.symbol === "T").length),
   };
   for (const mesh of Object.values(marks)) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    sheet.add(mesh);
   }
   const slots = { s: 0, T: 0 };
   for (const cell of cells) cell.slot = slots[cell.symbol]++;
 
   // Cell baselines show where each invisible character sits on the paper.
-  const baseline = new InstancedMesh(new PlaneGeometry(0.078, 0.006),
-    new MeshBasicMaterial({ color: "#3d5552", transparent: true, depthWrite: false }), cells.length);
+  const baseline = new InstancedMesh(own(new PlaneGeometry(0.078, 0.006)),
+    own(new MeshBasicMaterial({ color: "#3d5552", transparent: true, depthWrite: false })), cells.length);
   baseline.geometry.rotateX(-Math.PI / 2);
-  scene.add(baseline);
+  sheet.add(baseline);
 
   // Bit and decoder labels.
   const atlas = labelAtlas();
-  const atlasTexture = new CanvasTexture(atlas.element);
+  const atlasTexture = own(new CanvasTexture(atlas.element));
   atlasTexture.colorSpace = SRGBColorSpace;
   atlasTexture.anisotropy = anisotropy;
   function label(slot, width) {
     const [sx, sy, sw, sh] = atlas.slots.get(slot);
     const height = width * (sh / sw);
-    const geometry = new PlaneGeometry(width, height);
+    const geometry = own(new PlaneGeometry(width, height));
     const uv = geometry.attributes.uv;
     const W = atlas.element.width;
     const H = atlas.element.height;
@@ -365,10 +687,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
       uv.setXY(index, (sx + uv.getX(index) * sw) / W, 1 - (sy + (1 - uv.getY(index)) * sh) / H);
     }
     geometry.rotateX(-Math.PI / 2);
-    const mesh = new Mesh(geometry, new MeshBasicMaterial({
+    const mesh = new Mesh(geometry, own(new MeshBasicMaterial({
       map: atlasTexture, transparent: true, depthWrite: false, opacity: 0,
-    }));
-    scene.add(mesh);
+    })));
+    sheet.add(mesh);
     return mesh;
   }
   // Each bit is printed in the cell of the character it came from, under
@@ -384,11 +706,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     return mesh;
   });
   const byteRules = [0, 1].map((byte) => {
-    const rule = new Mesh(new PlaneGeometry(CELL * 7.6, 0.006),
-      new MeshBasicMaterial({ color: DECODE_INK, transparent: true, depthWrite: false, opacity: 0 }));
+    const rule = new Mesh(own(new PlaneGeometry(CELL * 7.6, 0.006)),
+      own(new MeshBasicMaterial({ color: DECODE_INK, transparent: true, depthWrite: false, opacity: 0 })));
     rule.geometry.rotateX(-Math.PI / 2);
     rule.position.set((cells[byte * 8].x + cells[byte * 8 + 7].x) / 2, 0.0015, ROW_Z[0] + LINE * 0.34);
-    scene.add(rule);
+    sheet.add(rule);
     return rule;
   });
   const outputLabels = [...OUTPUT].map((_, column) => {
@@ -402,7 +724,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     return mesh;
   });
 
+  // arrive: 0 out of reach, 1 resting on the desk. flap: 0 sealed, 1 open.
+  // slide: 0 inside, 1 out. settle: the sheet lies flat and curls.
+  // shot: 0 envelope, 1 sheet, 2 selected row, 3 decoder output.
   const state = {
+    arrive: 1, flap: 0, slide: 0, settle: 0,
     shot: 0, band: 0, lift: 0, bits: 0, wave: 0, decode: 0, yaw: 0, tilt: 0,
   };
   const helper = new Object3D();
@@ -414,23 +740,28 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   let onFrame = null;
 
   function frameAt(shot) {
-    const shots = shotsFor(width / height);
-    const index = Math.min(shots.length - 2, Math.floor(shot));
+    const index = MathUtils.clamp(Math.floor(shot), 0, SHOTS.length - 2);
     const t = ease(clamp01(shot - index));
-    const a = shots[index];
-    const b = shots[index + 1];
+    const a = SHOTS[index];
+    const b = SHOTS[index + 1];
     const mix = (p, q) => p + (q - p) * t;
     return {
       target: a.target.map((value, axis) => mix(value, b.target[axis])),
       fit: [Math.exp(mix(Math.log(a.fit[0]), Math.log(b.fit[0]))), Math.exp(mix(Math.log(a.fit[1]), Math.log(b.fit[1])))],
       az: mix(a.az, b.az),
       el: mix(a.el, b.el),
+      fov: mix(a.fov, b.fov),
+      light: a.light.map((value, axis) => mix(value, b.light[axis])),
     };
   }
 
   function placeCamera() {
     const frame = frameAt(state.shot);
     const aspect = width / height;
+    if (camera.fov !== frame.fov) {
+      camera.fov = frame.fov;
+      camera.updateProjectionMatrix();
+    }
     const vertical = MathUtils.degToRad(camera.fov);
     const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);
     const el = MathUtils.clamp(frame.el + state.tilt, 0.32, 1.32);
@@ -447,6 +778,37 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
       target.z + distance * Math.cos(az) * Math.cos(el),
     );
     camera.lookAt(target);
+    const [lx, ly, lz, reach, angle, fillLevel] = frame.light;
+    key.target.position.set(lx, ly, lz);
+    key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
+    key.angle = angle;
+    fill.intensity = fillLevel;
+    fill.target.position.copy(target);
+    fill.position.set(target.x + 2, target.y + 6, target.z + 14);
+  }
+
+  // Delivery: the envelope is slid across the desk from the far right. It
+  // glides in low, touches down, slides to rest square to the viewer, and
+  // the flap lifts on the air under it as it lands.
+  function placeDelivery() {
+    const t = clamp01(state.arrive);
+    const air = Math.max(0, 1 - t / 0.72);
+    const rise = 0.9 * air ** 1.25;
+    const travel = (1 - t) ** 3;
+    delivery.position.set(CENTRE.x + 9 * travel, rise, CENTRE.z - 26 * travel);
+    delivery.rotation.set(-0.07 * air * air, 0.3 * (1 - t) ** 2.4, 0);
+    envelopeContact.position.set(delivery.position.x, -0.001, delivery.position.z);
+    envelopeContact.scale.setScalar(1 + rise * 0.35);
+    envelopeContact.material.opacity = 0.8 * (1 - clamp01(rise / 0.45));
+    const landing = t > 0.72 ? Math.sin(Math.PI * clamp01((t - 0.72) / 0.24)) : 0;
+    foldFlap(Math.PI * (1 - ease(clamp01(state.flap))) - 0.035 * landing * (1 - state.flap));
+    flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6)) * (1 - landing);
+
+    const slide = clamp01(state.slide);
+    const offset = INSIDE_Z * (1 - slide);
+    sheet.position.set(-CENTRE.x, SHEET_Y, offset - CENTRE.z);
+    bendSheet(MOUTH_Z - offset, 0.55 * Math.sin(Math.PI * slide) * (1 - state.settle), clamp01(state.settle));
+    sheetContact.material.opacity = 0.85 * clamp01(state.settle);
   }
 
   function placeMarks() {
@@ -506,6 +868,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     frameRequested = false;
     if (disposed || !width) return;
     placeCamera();
+    placeDelivery();
     placeMarks();
     placeLabels();
     renderer.render(scene, camera);
@@ -528,6 +891,22 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     invalidate();
   }
 
+  // Picking: is a client point over the envelope?
+  const raycaster = new Raycaster();
+  const pointer = new Vector2();
+  function hitsEnvelope(clientX, clientY) {
+    if (!width) return false;
+    const rect = element.getBoundingClientRect();
+    pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.intersectObjects([body, flapOutside], false).length > 0;
+  }
+
+  // Compile every material and upload every texture now, so the first
+  // frames of the arrival do not stall when the envelope comes into view.
+  for (const resource of disposable) if (resource.isTexture) renderer.initTexture(resource);
+  renderer.compile(scene, camera);
+
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   host.append(element);
@@ -543,11 +922,15 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     state,
     invalidate,
     renderNow: render,
+    hitsEnvelope,
     set onFrame(callback) { onFrame = callback; },
     get info() { return renderer.info; },
     dispose() {
       disposed = true;
       observer.disconnect();
+      for (const resource of disposable) resource.dispose();
+      for (const mesh of Object.values(marks)) mesh.dispose();
+      baseline.dispose();
       renderer.dispose();
       element.remove();
     },

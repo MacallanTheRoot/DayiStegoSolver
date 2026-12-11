@@ -2,8 +2,9 @@
 // Build instructions: README.md in this directory.
 export {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Object3D,
-  PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
-  MeshStandardMaterial, MeshBasicMaterial, CanvasTexture, Texture,
-  HemisphereLight, SpotLight, Vector3, Color, MathUtils,
+  BufferGeometry, BufferAttribute, PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
+  MeshStandardMaterial, MeshBasicMaterial, ShadowMaterial, CanvasTexture, Texture,
+  HemisphereLight, SpotLight, DirectionalLight, Vector2, Vector3, Raycaster, MathUtils,
   SRGBColorSpace, NoColorSpace, PCFShadowMap, NeutralToneMapping, RepeatWrapping,
+  FrontSide, BackSide, DoubleSide,
 } from "three";

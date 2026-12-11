@@ -34,9 +34,28 @@ ffmpeg -i "$OUT/paper-grain.png" -c:v libwebp -quality 72 -pix_fmt yuv420p site/
 ffmpeg -i "$OUT/contact-shadow.png" -c:v libwebp -quality 80 -pix_fmt yuv420p site/assets/contact-shadow.webp
 ```
 
-## Static image
+## Envelope
 
-`specimen-opening.webp` is the realtime scene's opening frame, captured in
-Firefox from a 1280 × 640 host at device pixel ratio 1 and encoded with
-`ffmpeg -c:v libwebp -quality 82`. Recapture it after changing the opening
-camera, lighting or materials.
+`envelope_build.py` authors the evidence envelope in Blender 4.5 LTS: the
+body with its tapered top panel and window, the window film, and the flap
+outline stored open with dense rows across its crease. The runtime folds
+the flap around that crease. The script also renders a seamless manila
+fibre tile with Cycles. It imports helpers from `specimen_bake.py`.
+
+```sh
+blender -b --factory-startup -noaudio --python site/authoring/envelope_build.py -- "$OUT"
+cp "$OUT/envelope.glb" site/assets/envelope.glb
+ffmpeg -i "$OUT/envelope-fibres.png" -c:v libwebp -quality 70 -pix_fmt yuv420p site/assets/envelope-fibres.webp
+```
+
+`specimen-3d.js` reads the GLB directly (one primitive per node; positions,
+normals, UVs and indices), so no glTF loader is bundled.
+
+## Posters
+
+`letter-closed.webp` (the sealed envelope at rest) and `letter-open.webp`
+(the sheet out, ready for inspection) are the realtime scene's own frames,
+read back from the transparent canvas in Firefox at 1280 × 960, device pixel
+ratio 1, and encoded with `ffmpeg -c:v libwebp -quality 78 -pix_fmt
+yuva420p`. Recapture them after changing the envelope or sheet camera,
+lighting or materials.
