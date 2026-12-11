@@ -126,7 +126,8 @@ a:hover { color: var(--link-text-hover); }
 a:active { color: var(--link-text-active); }
 
 :focus-visible {
-  outline: var(--focus-ring);
+  /* Resolved here so a surface can set its own --color-focus. */
+  outline: 2px solid var(--color-focus);
   outline-offset: var(--focus-offset);
 }
 
@@ -144,7 +145,7 @@ button { font: inherit; }
   position: fixed;
   inset-block-start: var(--space-2);
   inset-inline-start: var(--page-gutter);
-  z-index: 2;
+  z-index: 11;
   padding: var(--space-2) var(--space-4);
   border-radius: var(--control-radius);
   background: var(--action-bg);
@@ -922,7 +923,7 @@ summary:hover { color: var(--link-text-hover); }
 .copy-button {
   position: absolute;
   inset: var(--space-2) var(--space-2) auto auto;
-  min-block-size: 2.25rem;
+  min-block-size: var(--control-min-size);
   padding-inline: var(--space-3);
   border: 1px solid var(--color-control-border);
   border-radius: var(--control-radius);

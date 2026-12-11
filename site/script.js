@@ -35,6 +35,8 @@ if ((requestedLanguage === "tr" || requestedLanguage === "en") && requestedLangu
 const copyStatus = document.querySelector("[data-copy-status]");
 if (copyStatus && navigator.clipboard) {
   const labels = copyStatus.dataset;
+  // Shared by every button, so only the latest copy clears the status.
+  let statusTimer;
   for (const block of document.querySelectorAll("pre[data-copy]")) {
     const button = document.createElement("button");
     button.type = "button";
@@ -45,6 +47,7 @@ if (copyStatus && navigator.clipboard) {
     let timer;
     button.addEventListener("click", async () => {
       window.clearTimeout(timer);
+      window.clearTimeout(statusTimer);
       try {
         await navigator.clipboard.writeText(block.querySelector("code").textContent);
         button.textContent = labels.copiedLabel;
@@ -56,8 +59,8 @@ if (copyStatus && navigator.clipboard) {
       timer = window.setTimeout(() => {
         button.textContent = labels.copyLabel;
         button.removeAttribute("data-copied");
-        copyStatus.textContent = "";
       }, 2400);
+      statusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2400);
     });
     const wrap = document.createElement("div");
     wrap.className = "command-wrap";

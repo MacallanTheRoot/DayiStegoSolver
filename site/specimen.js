@@ -266,6 +266,13 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     });
   }
 
+  // Each step is saved as it is reached, so a language switch mid-way
+  // restores it.
+  function reach(step) {
+    show(step);
+    remember();
+  }
+
   function inspect() {
     if (busy || phase !== "out") return;
     if (!animated()) {
@@ -278,14 +285,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     move((line, to) => {
       to({ band: 1 }, 0.45, "power1.out", 0);
       to({ shot: 2 }, 2.1, "power2.inOut", 0.15);
-      line.call(() => show("pattern"), [], 2.15);
+      line.call(reach, ["pattern"], 2.15);
       to({ lift: 1 }, 1.5, "power2.out", 2.15);
-      line.call(() => show("decoder"), [], 5.4);
+      line.call(reach, ["decoder"], 5.4);
       to({ bits: 1 }, 1.1, "power1.inOut", 5.4);
       to({ shot: 3 }, 2.2, "power2.inOut", 8.0);
       to({ wave: 1 }, 2.6, "none", 8.2);
       to({ decode: 26 }, 2.8, "none", 8.6);
-      line.call(() => show("finding"), [], 11.4);
+      line.call(reach, ["finding"], 11.4);
       line.to({}, { duration: 0.4 }, 11.4);
     }, { inspecting: true });
   }
@@ -356,22 +363,22 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   function bindGrip() {
     stage.append(grip);
     grip.addEventListener("pointerdown", (event) => {
-      if (busy || phase !== "open" || event.button !== 0) return;
+      if (busy || pulling || phase !== "open" || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
       grip.setPointerCapture(event.pointerId);
-      pulling = { held: scene.holdAt(event.clientX, event.clientY) };
+      pulling = { id: event.pointerId, held: scene.holdAt(event.clientX, event.clientY) };
       grip.dataset.held = "";
       hold(1);
     });
     grip.addEventListener("pointermove", (event) => {
-      if (!pulling) return;
+      if (pulling?.id !== event.pointerId) return;
       // The point taken hold of stays under the pointer or finger.
       scene.state.slide = scene.slideUnder(event.clientY, pulling.held);
       scene.invalidate();
     });
-    const release = () => {
-      if (!pulling) return;
+    const release = (event) => {
+      if (pulling?.id !== event.pointerId) return;
       pulling = null;
       delete grip.dataset.held;
       slide = scene.state.slide;
@@ -386,6 +393,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     };
     grip.addEventListener("pointerup", release);
     grip.addEventListener("pointercancel", release);
+    grip.addEventListener("lostpointercapture", release);
   }
 
   // Bounded orbit: a small yaw and tilt on top of the current shot.
@@ -421,7 +429,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   function bindStage() {
     let drag = null;
     stage.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !scene) return;
       drag = { x: event.clientX, y: event.clientY, yaw: scene.state.yaw, tilt: scene.state.tilt, touch: event.pointerType !== "mouse", moved: false };
     });
     stage.addEventListener("pointermove", (event) => {
@@ -452,6 +460,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     });
     stage.addEventListener("pointercancel", () => { drag = null; });
     stage.addEventListener("keydown", (event) => {
+      if (!scene) return;
       const step = 0.06;
       const { yaw, tilt } = scene.state;
       const moves = {
@@ -506,6 +515,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       };
       stage.addEventListener("specimen-context-lost", () => {
         timeline?.kill();
+        orbitTween?.kill();
+        library?.killTweensOf(scene.state);
+        resetView.hidden = true;
         busy = false;
         pulling = null;
         hidePause();
@@ -592,7 +604,8 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     if (live() && !reducedMotion.matches && !library) {
       loadLibrary().then((value) => { library = value; setControls(); }).catch(() => {});
     }
-    if (live() && timeline?.isActive()) timeline.progress(1);
+    // A paused inspection is not active but still unfinished.
+    if (live() && (timeline?.isActive() || !pause.hidden)) timeline.progress(1);
     show(current);
     setControls();
   });

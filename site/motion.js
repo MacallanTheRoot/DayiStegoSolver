@@ -54,6 +54,7 @@ function requestRead() {
 window.addEventListener("scroll", requestRead, { passive: true });
 window.addEventListener("resize", requestRead);
 window.addEventListener("hashchange", requestRead);
+document.addEventListener("toggle", requestRead, true);
 wide.addEventListener("change", requestRead);
 readScroll();
 

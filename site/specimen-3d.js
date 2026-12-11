@@ -387,8 +387,8 @@ function flapEdgeGeometry(rest, row) {
     const dz = next[2] - previous[2];
     const length = Math.hypot(dx, dz) || 1;
     // The loop runs anticlockwise seen from above, so outwards is (dz, -dx).
-    const nx = -dz / length;
-    const nz = dx / length;
+    const nx = dz / length;
+    const nz = -dx / length;
     for (const [reach, v] of [[0, 0], [0.1, 1]]) {
       const x = point[0] + nx * reach;
       const z = point[2] + nz * reach;
@@ -397,7 +397,7 @@ function flapEdgeGeometry(rest, row) {
     }
     if (index > 0) {
       const a = (index - 1) * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
   });
   const geometry = new BufferGeometry();
@@ -591,9 +591,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
         } else if (bow) {
           // Past the crease the flap bows a little while it moves, its tip
           // trailing: the fold angle grows linearly along the flap.
-          const u = s - length;
-          z = radius * Math.sin(angle) + (Math.sin(angle + bow * u) - Math.sin(angle)) / bow;
-          y = radius * (1 - Math.cos(angle)) + (Math.cos(angle) - Math.cos(angle + bow * u)) / bow;
+          // Written as products so a vanishing bow (sealed, angle = π) tends
+          // to the straight flap instead of cancelling to zero.
+          const half = (bow * (s - length)) / 2;
+          const reach = (2 * Math.sin(half)) / bow;
+          z = radius * Math.sin(angle) + Math.cos(angle + half) * reach;
+          y = radius * (1 - Math.cos(angle)) + Math.sin(angle + half) * reach;
         } else {
           z = radius * Math.sin(angle) + (s - length) * Math.cos(angle);
           y = radius * (1 - Math.cos(angle)) + (s - length) * Math.sin(angle);
@@ -991,9 +994,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   function holdAt(clientX, clientY) {
     aim(clientX, clientY);
     const { origin, direction } = raycaster.ray;
-    const z = origin.z + ((SHEET_Y - origin.y) / direction.y) * direction.z;
+    const t = (SHEET_Y - origin.y) / direction.y;
+    const x = MathUtils.clamp(origin.x + t * direction.x, 0, PAGE.w);
+    const z = origin.z + t * direction.z;
     const offset = INSIDE_Z * (1 - clamp01(state.slide));
-    return MathUtils.clamp(z - offset, MOUTH_Z - offset, PAGE.h);
+    return { x, z: MathUtils.clamp(z - offset, MOUTH_Z - offset, PAGE.h) };
   }
 
   // How far out the sheet must be for the held point to be under the
@@ -1006,7 +1011,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
       state.slide = slide;
       placeCamera();
       camera.updateMatrixWorld();
-      corner.set(PAGE.w / 2, SHEET_Y, INSIDE_Z * (1 - slide) + held).project(camera);
+      corner.set(held.x, SHEET_Y, INSIDE_Z * (1 - slide) + held.z).project(camera);
       return (1 - corner.y) * height / 2;
     };
     let low = EDGE;

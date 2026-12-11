@@ -1,7 +1,11 @@
 # Specimen authoring
 
 These files produce assets for the hero specimen. They are not staged for
-Pages.
+Pages. Start every recipe below from the repository root:
+
+```sh
+REPO=$(git rev-parse --show-toplevel)
+```
 
 ## three.js subset
 
@@ -10,6 +14,7 @@ imports. Bundle it with three 0.187.0 and esbuild 0.28.2 in a temporary
 directory outside the checkout:
 
 ```sh
+cd "$(mktemp -d)"
 npm init -y
 npm install three@0.187.0 esbuild@0.28.2
 NODE_PATH=$PWD/node_modules npx esbuild "$REPO/site/authoring/three-subset.js" \
@@ -28,10 +33,15 @@ the contact shadow (`contact-shadow.webp`) with Cycles. It also renders a
 seamless paper grain (`paper-grain.webp`) from 4D noise sampled on a torus.
 The sheet dimensions and curl match `specimen-3d.js`.
 
+Each bake writes to a fresh directory, and a failed script stops the
+recipe before any asset is replaced:
+
 ```sh
-blender -b --factory-startup -noaudio --python site/authoring/specimen_bake.py -- "$OUT"
-ffmpeg -i "$OUT/paper-grain.png" -c:v libwebp -quality 72 -pix_fmt yuv420p site/assets/paper-grain.webp
-ffmpeg -i "$OUT/contact-shadow.png" -c:v libwebp -quality 80 -pix_fmt yuv420p site/assets/contact-shadow.webp
+OUT=$(mktemp -d)
+blender -b --factory-startup -noaudio --python-exit-code 1 \
+  --python "$REPO/site/authoring/specimen_bake.py" -- "$OUT" &&
+ffmpeg -i "$OUT/paper-grain.png" -c:v libwebp -quality 72 -pix_fmt yuv420p "$REPO/site/assets/paper-grain.webp" &&
+ffmpeg -i "$OUT/contact-shadow.png" -c:v libwebp -quality 80 -pix_fmt yuv420p "$REPO/site/assets/contact-shadow.webp"
 ```
 
 ## Envelope
@@ -43,9 +53,11 @@ the flap around that crease. The script also renders a seamless manila
 fibre tile with Cycles. It imports helpers from `specimen_bake.py`.
 
 ```sh
-blender -b --factory-startup -noaudio --python site/authoring/envelope_build.py -- "$OUT"
-cp "$OUT/envelope.glb" site/assets/envelope.glb
-ffmpeg -i "$OUT/envelope-fibres.png" -c:v libwebp -quality 70 -pix_fmt yuv420p site/assets/envelope-fibres.webp
+OUT=$(mktemp -d)
+blender -b --factory-startup -noaudio --python-exit-code 1 \
+  --python "$REPO/site/authoring/envelope_build.py" -- "$OUT" &&
+cp "$OUT/envelope.glb" "$REPO/site/assets/envelope.glb" &&
+ffmpeg -i "$OUT/envelope-fibres.png" -c:v libwebp -quality 70 -pix_fmt yuv420p "$REPO/site/assets/envelope-fibres.webp"
 ```
 
 `specimen-3d.js` reads the GLB directly (one primitive per node; positions,
