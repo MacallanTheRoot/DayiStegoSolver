@@ -91,13 +91,20 @@ const SHOTS = [null, FRAMES.ready, FRAMES.row, FRAMES.resolve];
 // vertically for this near-level shot. `view` mixes from it to the shots
 // above as the sheet comes out.
 const BOOTH = {
-  wide: { target: [CENTRE.x, 24, -12], fit: [104, 0], height: 0, az: 0, el: 0.07, fov: 48, light: [CENTRE.x - 4, 0, -12, 2.1, 0.95, 0.18] },
-  compact: { target: [CENTRE.x + 2, 14, -14], fit: [46, 0], height: 0, az: 0, el: 0.1, fov: 46, light: [CENTRE.x - 4, 0, -12, 2.1, 0.95, 0.18] },
+  // Standing at the counter, the eye a little above it and level with the
+  // booth, close enough to reach the envelope: fitted to the approved calm
+  // frame (sign above Dayı's head, aviators near a third of the height, the
+  // envelope and counter lip in the lower fifth).
+  wide: { pos: [CENTRE.x, 10, 38], target: [CENTRE.x, 11.8, -30], fov: 46, light: [CENTRE.x - 4, 0, -10, 2.1, 0.95, 0.18] },
+  // Portrait: the envelope and the tea side by side, Dayı above them.
+  compact: { pos: [CENTRE.x + 4, 16, 48], target: [CENTRE.x + 4, 21, -20], fov: 62, light: [CENTRE.x - 4, 0, -10, 2.1, 0.95, 0.18] },
 };
 // Where the envelope waits on the counter, before it slides to the visitor.
-const APPROACH = 12;
+const APPROACH = 5;
 // It is pushed across at a slight angle and straightens as it arrives.
 const APPROACH_YAW = -0.17;
+// At rest it leans back against Dayı's folded forearms, front edge down.
+const APPROACH_PROP = 0.34;
 const COLOR_LAMP = new Color("#ffb46a");
 const COLOR_KEY = new Color("#fff4e4");
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
@@ -946,7 +953,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   let bounce = null;
   let lampGlow = null;
   const clasp = new Group();
-  const TEA = { x: CENTRE.x + 16, y: 6.4, z: -14 };
+  const TEA = { x: CENTRE.x + 16.5, y: 6.4, z: -6 };
   if (booth) {
     desk.visible = false;
     const texture = (source) => {
@@ -975,22 +982,50 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
           gl_FragColor.rgb += vec3(0.6, 0.74, 1.0) * band * uFlash * 2.4 * rimFade;
           #include <dithering_fragment>`);
     };
-    moustacheMaterial = standard({ color: "#2e2823", roughness: 0.5, emissive: "#9fb4ff", emissiveIntensity: 0 });
+    moustacheMaterial = standard({ color: "#3a332d", roughness: 0.42, emissive: "#9fb4ff", emissiveIntensity: 0 });
+    // Coat fabric: a soft wrinkle field as a bump map over the planar UVs.
+    const cloth = (() => {
+      const element = canvas(256, 256);
+      const context = element.getContext("2d");
+      context.fillStyle = "#808080";
+      context.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 140; i += 1) {
+        const x = (i * 97) % 256;
+        const y = (i * 61) % 256;
+        const angle = ((i * 37) % 180) * (Math.PI / 180);
+        const length = 18 + (i * 13) % 40;
+        context.strokeStyle = i % 2 ? "rgba(40,40,40,0.35)" : "rgba(210,210,210,0.3)";
+        context.lineWidth = 2 + (i % 3);
+        context.beginPath();
+        context.moveTo(x, y);
+        context.quadraticCurveTo(x + Math.cos(angle) * length * 0.5 + 6, y + Math.sin(angle) * length * 0.5 - 6, x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+        context.stroke();
+      }
+      const map = own(new CanvasTexture(element));
+      map.colorSpace = NoColorSpace;
+      map.wrapS = map.wrapT = RepeatWrapping;
+      map.repeat.set(3, 3);
+      map.flipY = false;
+      return map;
+    })();
     const binders = ["#262626", "#3b2a1e", "#1f2a33", "#4a3a26", "#2d2d2a"];
     const palette = [
       [/^counter$|^counter-edge$/, { color: "#2a190f", roughness: 0.24 }],
-      [/^counter-front$|^post|^beam$|^side-|^roof$/, { color: "#163a3b", roughness: 0.62 }],
+      [/^counter-front$|^post|^beam$|^roof$/, { color: "#1b4446", roughness: 0.6 }],
+      [/^side-/, { color: "#0c2023", roughness: 0.85 }],
       [/^back-wall$/, { color: "#0a1c20", roughness: 0.85 }],
       [/^shelf|^file-box$/, { color: "#3a2414", roughness: 0.7 }],
       [/^book/, { color: "#5a2f1c", roughness: 0.8 }],
       [/^radio$/, { color: "#5b3a22", roughness: 0.5 }],
       [/^radio-grille$/, { color: "#2a2724", roughness: 0.7 }],
       [/^awning/, { color: "#8a1c1d", roughness: 0.42, side: DoubleSide }],
-      [/^coat$|^upper-arm|^forearm|^collar$/, { color: "#4b3e30", roughness: 0.88 }],
-      [/^lapel/, { color: "#58493b", roughness: 0.85, side: DoubleSide }],
+      [/^coat$|^upper-arm|^forearm|^collar$|^elbow|^crease|^cuff/, { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
+      [/^lapel/, { color: "#463a2f", roughness: 0.86, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
       [/^shirt$/, { color: "#1b1b1d", roughness: 0.8 }],
-      [/^hand|^neck$|^head$|^jaw$|^ear|^nose/, { color: "#7a5440", roughness: 0.62 }],
-      [/^hair|^sideburn/, { color: "#a9acad", roughness: 0.55 }],
+      [/^hand|^neck$|^head$|^jaw$|^ear|^nose/, { color: "#2c1f19", roughness: 0.7 }],
+      [/^hair$/, { color: "#2f3235", roughness: 0.6 }],
+      [/^hair-sweep$/, { color: "#4a4e52", roughness: 0.55 }],
+      [/^sideburn/, { color: "#7c8084", roughness: 0.6 }],
       [/^frame|^temple|^bridge/, { color: "#8d7748", roughness: 0.3, metalness: 0.9 }],
       [/^lamp-(base|neck|shade)$/, { color: "#2c312e", roughness: 0.38, metalness: 0.6, side: DoubleSide }],
       [/^pen-cup$/, { color: "#3c3b38", roughness: 0.4, metalness: 0.6 }],
@@ -1031,7 +1066,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       return map;
     };
     backdrop = new Mesh(own(new PlaneGeometry(1100, 458)), own(new MeshBasicMaterial({ map: upright(texture(backdropImage)), toneMapped: false })));
-    backdrop.position.set(CENTRE.x, -29, -420);
+    backdrop.position.set(CENTRE.x, 1, -420);
     scene.add(backdrop);
     // Wet pavement in front of and around the booth, at street level.
     const pavement = new Mesh(own(new PlaneGeometry(1200, 700)), standard({ color: "#0b0f15", roughness: 0.16, metalness: 0.2 }));
@@ -1047,13 +1082,13 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // Warm light reflected up from the counter catches the moustache's
     // curled ends; the eyes stay in the glasses' shade.
     bounce = new PointLight("#ff9d55", 0, 30, 1.3);
-    bounce.position.set(CENTRE.x, 7, -21);
+    bounce.position.set(CENTRE.x, 2.5, -12);
     lampGlow = new PointLight("#ffb46a", 0, 60, 1.1);
-    lampGlow.position.set(CENTRE.x - 10.5, 17.0, -15.2);
+    lampGlow.position.set(CENTRE.x - 12.5, 16.5, -1.5);
     // A cold light from the storm, only at a flash, from behind and right.
     rim = new DirectionalLight("#a8bcff", 0);
     rim.position.set(CENTRE.x + 70, 70, -80);
-    rim.target.position.set(CENTRE.x, 20, -34);
+    rim.target.position.set(CENTRE.x, 20, -28);
     scene.add(bounce, lampGlow, rim, rim.target);
 
     // Rain outside the booth: short streaks, left and right of it.
@@ -1175,8 +1210,8 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   function placeBooth() {
     if (!booth) return;
     const outside = 1 - ease(clamp01(state.view));
-    bounce.intensity = 70 * (0.35 + 0.65 * outside);
-    lampGlow.intensity = 90 * (0.4 + 0.6 * outside);
+    bounce.intensity = 45 * (0.35 + 0.65 * outside);
+    lampGlow.intensity = 55 * (0.4 + 0.6 * outside);
     key.intensity = 3.6 - 2.4 * outside;
     hemisphere.intensity = 0.36 - 0.2 * outside;
     hemisphere.color.set(outside > 0.5 ? "#7e8fb3" : "#e8f1ec");
@@ -1218,9 +1253,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const drawn = ease(clamp01(0.3 * clamp01(state.flap) + 0.7 * (state.slide - EDGE) / (1 - EDGE)));
     const first = mixFrames(FRAMES.envelope, FRAMES.pull, drawn);
     const frame = mixFrames(index === 0 ? first : SHOTS[index], SHOTS[index + 1], ease(clamp01(shot - index)));
-    if (!booth || state.view >= 1) return frame;
-    const from = compact ? BOOTH.compact : BOOTH.wide;
-    return mixFrames({ ...from, fit: [from.fit[0], 1] }, frame, ease(clamp01(state.view)));
+    return frame;
   }
 
   function placeCamera() {
@@ -1246,8 +1279,23 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       target.y + distance * Math.sin(el),
       target.z + distance * Math.cos(az) * Math.cos(el),
     );
+    let light = frame.light;
+    // From the booth (view 0) the eye moves to the sheet's shot (view 1).
+    if (booth && state.view < 1) {
+      const pose = compact ? BOOTH.compact : BOOTH.wide;
+      const t = ease(clamp01(state.view));
+      const shotPosition = camera.position.clone();
+      camera.position.set(...pose.pos).lerp(shotPosition, t);
+      target.set(...pose.target).lerp(new Vector3(...frame.target), t);
+      const fov = pose.fov + (frame.fov - pose.fov) * t;
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      light = pose.light.map((value, axis) => value + (frame.light[axis] - value) * t);
+    }
     camera.lookAt(target);
-    const [lx, ly, lz, reach, angle, fillLevel] = frame.light;
+    const [lx, ly, lz, reach, angle, fillLevel] = light;
     key.target.position.set(lx, ly, lz);
     key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
     key.angle = angle;
@@ -1268,14 +1316,17 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const angle = Math.PI * clamp01(state.turn);
     const sin = Math.sin(angle);
     const cos = Math.cos(angle);
-    const half = ENVELOPE.w / 2;
-    const lift = half * sin - Math.min(0, THICK * cos) + 0.12 * sin;
-    const shift = angle <= Math.PI / 2 ? -half * (1 - cos) : -half * sin;
+    const edge = ENVELOPE.w / 2;
+    const lift = edge * sin - Math.min(0, THICK * cos) + 0.12 * sin;
+    const shift = angle <= Math.PI / 2 ? -edge * (1 - cos) : -edge * sin;
     const away = 1 - ease(clamp01(state.approach));
     const waiting = APPROACH * away;
     const yaw = APPROACH_YAW * away;
-    delivery.position.set(CENTRE.x + shift, lift, CENTRE.z - waiting);
-    delivery.rotation.set(0, yaw, angle);
+    // Propped up about its front edge; it settles flat as it is pushed.
+    const prop = booth ? APPROACH_PROP * ease(clamp01(away * 1.6)) : 0;
+    const half = ENVELOPE.h / 2;
+    delivery.position.set(CENTRE.x + shift, lift + Math.sin(prop) * half, CENTRE.z - waiting - (1 - Math.cos(prop)) * half);
+    delivery.rotation.set(prop, yaw, angle);
     envelopeContact.position.set(CENTRE.x + shift * 0.6, -0.001, CENTRE.z - waiting);
     envelopeContact.rotation.set(-Math.PI / 2, 0, yaw);
     envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5));
@@ -1478,6 +1529,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     slideUnder,
     // Stage position of the pencil stroke's top end, for the margin note.
     pencil: () => toCanvas(PENCIL.x, PENCIL.top),
+    // Stage position of the envelope's front edge, for "Zarfı aç" below it.
+    anchor: () => {
+      corner.set(0, 0, ENVELOPE.h / 2);
+      delivery.localToWorld(corner).project(camera);
+      return [(corner.x + 1) * width / 2, (1 - corner.y) * height / 2];
+    },
     edge: EDGE,
     set onFrame(callback) { onFrame = callback; },
     get info() { return renderer.info; },

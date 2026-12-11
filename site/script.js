@@ -70,3 +70,13 @@ if (copyStatus && navigator.clipboard) {
     wrap.append(block, button);
   }
 }
+
+// The header lies over the opening scene; on wide screens it docks as a
+// bar once the scene has scrolled away.
+const siteHeader = document.querySelector(".site-header");
+const openingStage = document.querySelector("[data-specimen-stage]");
+if (siteHeader && openingStage && "IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => {
+    siteHeader.toggleAttribute("data-docked", !entry.isIntersecting);
+  }, { rootMargin: `-${Math.round(siteHeader.offsetHeight)}px 0px 0px 0px` }).observe(openingStage);
+}

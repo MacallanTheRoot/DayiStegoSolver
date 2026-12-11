@@ -131,17 +131,26 @@ def tube(name, points, radii, resolution=12, bevel=10):
     return smooth(obj)
 
 
-def lathe(name, profile, centre, steps=48):
-    """Revolve (radius, height) points around the vertical axis at centre."""
+def ring(name, centre, axis, radius, thickness):
+    obj = primitive("torus", name, major_radius=radius, minor_radius=thickness, major_segments=32, minor_segments=8, location=t(*centre))
+    direction = (t(*axis) - t(0, 0, 0)).normalized()
+    obj.rotation_euler = direction.to_track_quat("Z", "Y").to_euler()
+    return smooth(obj)
+
+
+def lathe(name, profile, centre, steps=48, arc=None):
+    """Revolve (radius, height) points around the vertical axis at centre;
+    over a whole turn, or over arc = (from, to) in degrees, left open."""
     cx, cy, cz = centre
     verts, faces = [], []
-    for step in range(steps):
-        angle = 2 * math.pi * step / steps
+    count = steps if arc is None else steps + 1
+    for step in range(count):
+        angle = 2 * math.pi * step / steps if arc is None else math.radians(arc[0] + (arc[1] - arc[0]) * step / steps)
         for r, h in profile:
             verts.append(t(cx + r * math.cos(angle), cy + h, cz + r * math.sin(angle)))
     n = len(profile)
     for step in range(steps):
-        a, b = step * n, ((step + 1) % steps) * n
+        a, b = step * n, ((step + 1) % count) * n
         for i in range(n - 1):
             faces.append((a + i, a + i + 1, b + i + 1, b + i))
     return smooth(mesh_from(name, verts, faces))
@@ -169,39 +178,40 @@ def outline(name, points, centre, depth, bend=0.0):
 # --- the booth -------------------------------------------------------------
 
 def booth():
-    """A narrow booth (48 in across): a counter at the front, posts at its
-    corners, the sign on the beam, shelves at the back."""
+    """The booth as the calm frame shows it: posts and the sign at Dayı's
+    depth, the sign just above his head; the wide counter juts out in front
+    of the booth to a lip within the visitor's reach; shelves, radio and
+    tile close behind him."""
     half = 24
-    box("counter", (X0 - half + 1, -2.5, -29), (X0 + half - 1, 0, 8))
-    box("counter-front", (X0 - half - 0.5, -34, 7.6), (X0 + half + 0.5, -2.5, 8.6))
-    box("counter-edge", (X0 - half - 0.6, -2.9, 7.4), (X0 + half + 0.6, 0.25, 8.8))
+    box("counter", (X0 - 36, -2.5, -24), (X0 + 36, 0, 1.0))
+    # Flush with the top, so the sheet slides over it on its way out.
+    box("counter-edge", (X0 - 36.6, -3.2, 0.6), (X0 + 36.6, -0.004, 2.4))
+    box("counter-front", (X0 - 36, -34, 1.2), (X0 + 36, -3.2, 2.2))
     for side, name in ((-1, "left"), (1, "right")):
-        box(f"post-{name}", (X0 + side * half - 1.6, -34, 4.4), (X0 + side * half + 1.6, 60, 7.6))
-        box(f"post-back-{name}", (X0 + side * (half - 2) - 1.4, -34, -49), (X0 + side * (half - 2) + 1.4, 60, -46))
-        box(f"side-{name}", (X0 + side * half - 0.5, -4, -49), (X0 + side * half + 0.5, 58, 4.4))
-    box("beam", (X0 - half - 4, 52, 4.0), (X0 + half + 4, 62, 7.8))
-    box("sign", (X0 - 15, 54.2, 7.85), (X0 + 15, 60.2, 8.3))
-    box("roof", (X0 - half - 5, 62, -50), (X0 + half + 5, 63.5, 10))
-    box("back-wall", (X0 - half, -4, -49), (X0 + half, 58, -48))
-    # Shelves and what stands on them.
-    box("shelf-left", (X0 - 22, 19, -48), (X0 - 8, 19.8, -39))
-    box("shelf-left-high", (X0 - 22, 33, -48), (X0 - 8, 33.8, -39))
+        box(f"post-{name}", (X0 + side * half - 1.7, -34, -23.4), (X0 + side * half + 1.7, 39, -20.2))
+        box(f"post-back-{name}", (X0 + side * (half - 2) - 1.4, -34, -43), (X0 + side * (half - 2) + 1.4, 39, -40))
+        box(f"side-{name}", (X0 + side * half - 0.5, -4, -43), (X0 + side * half + 0.5, 39, -23.4))
+    box("beam", (X0 - half - 4, 30, -24.0), (X0 + half + 4, 39, -20.2))
+    box("sign", (X0 - 15, 31.4, -20.15), (X0 + 15, 37.6, -19.7))
+    box("roof", (X0 - half - 5, 39, -44), (X0 + half + 5, 40.5, -17))
+    box("back-wall", (X0 - half, -4, -43), (X0 + half, 39, -42))
+    box("shelf-left", (X0 - 22, 7.2, -42), (X0 - 10, 8.0, -35))
+    box("shelf-left-high", (X0 - 22, 20.0, -42), (X0 - 10, 20.8, -35))
     rng = random.Random(7)
     x = X0 - 21.5
     index = 0
-    while x < X0 - 10:
-        width = rng.uniform(1.5, 2.4)
-        height = rng.uniform(9.5, 12.0)
-        box(f"binder-{index}", (x, 19.8, -46.5), (x + width, 19.8 + height, -40.5))
+    while x < X0 - 12:
+        width = rng.uniform(1.5, 2.3)
+        height = rng.uniform(9.0, 11.0)
+        box(f"binder-{index}", (x, 8.0, -41), (x + width, 8.0 + height, -36))
         x += width + 0.25
         index += 1
     for k in range(3):
-        box(f"book-{k}", (X0 - 21 + k * 0.2, 33.8 + k * 1.7, -46), (X0 - 12 - k * 0.6, 35.3 + k * 1.7, -41))
-    box("shelf-right", (X0 + 9, 15, -48), (X0 + 22, 15.8, -39))
-    box("radio", (X0 + 10, 15.8, -45.5), (X0 + 21, 23, -41))
-    box("radio-grille", (X0 + 10.6, 16.6, -40.98), (X0 + 17, 22.2, -40.9))
-    box("tile", (X0 + 12, 33, -47.9), (X0 + 20, 41, -47.7))
-    # Awnings: red, scalloped, sloping down and out from the beam.
+        box(f"book-{k}", (X0 - 21 + k * 0.2, 20.8 + k * 1.6, -41), (X0 - 13 - k * 0.6, 22.2 + k * 1.6, -36))
+    box("shelf-right", (X0 + 10, 9.2, -42), (X0 + 22, 10.0, -35))
+    box("radio", (X0 + 11, 10.0, -40), (X0 + 21, 16.6, -36))
+    box("radio-grille", (X0 + 11.6, 10.8, -35.98), (X0 + 17, 15.8, -35.9))
+    box("tile", (X0 + 12.5, 20.5, -41.9), (X0 + 19.5, 27.5, -41.7))
     for side, name in ((-1, "awning-left"), (1, "awning-right")):
         inner, outer = X0 + side * (half + 4), X0 + side * (half + 22)
         verts, faces = [], []
@@ -209,13 +219,13 @@ def booth():
         for i in range(scallops * 4 + 1):
             f = i / (scallops * 4)
             x = inner + (outer - inner) * f
-            dip = 1.4 * abs(math.sin(math.pi * f * scallops))
-            verts.append(t(x, 62 - 7 * f, 9))
-            verts.append(t(x, 62 - 7 * f - 3.2 - dip, 12 + 4 * f))
+            dip = 1.3 * abs(math.sin(math.pi * f * scallops))
+            verts.append(t(x, 39.5 - 6 * f, -20.5))
+            verts.append(t(x, 39.5 - 6 * f - 3.0 - dip, -17.5 + 3 * f))
         for i in range(scallops * 4):
             faces.append((2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1))
         mesh_from(name, verts, faces)
-        box(f"{name}-top", (min(inner, outer), 61.5, -18), (max(inner, outer), 62.5, 9))
+        box(f"{name}-top", (min(inner, outer), 39.0, -32), (max(inner, outer), 40.0, -20.5))
 
 
 # --- Dayı --------------------------------------------------------------------
@@ -234,18 +244,37 @@ def dayi():
     smooth(torso, 2)
     # The wide trench collar: lapels open over the chest, the collar up at the neck.
     for side in (-1, 1):
-        pts = [(0, 0), (side * 5.8, 1.4), (side * 7.6, -1.2), (side * 4.8, -7.5), (side * 0.6, -9.5)]
+        pts = [(0, 0), (side * 7.4, 2.0), (side * 9.8, -1.6), (side * 6.2, -8.8), (side * 0.6, -11.0)]
         lapel = outline(f"lapel-{'left' if side < 0 else 'right'}", pts, (X0 + side * 0.4, 13.2, -19.0), 0.6)
         smooth(lapel)
-    collar = lathe("collar", [(3.6, 0), (4.6, 2.2), (4.9, 3.6), (4.4, 3.9)], (X0, 13.0, hz + 0.6))
+    collar = lathe("collar", [(3.9, 0), (5.1, 2.0), (5.8, 4.2), (5.6, 4.7)], (X0, 12.6, hz - 0.4), arc=(155, 385))
     shirt = outline("shirt", [(-1.8, 0), (1.8, 0), (0.9, -6.5), (-0.9, -6.5)], (X0, 13.4, -19.15), 0.2)
     # Crossed arms: upper arms down the sides, forearms folded across.
-    for side in (-1, 1):
-        rod(f"upper-arm-{'left' if side < 0 else 'right'}", (X0 + side * 11.6, 11.5, -26), (X0 + side * 10.6, 3.0, -19.6), 3.0)
-    rod("forearm-low", (X0 - 11.2, 2.8, -18.6), (X0 + 9.6, 4.8, -16.6), 2.6)
-    rod("forearm-high", (X0 + 11.2, 3.8, -18.2), (X0 - 9.4, 6.4, -16.4), 2.6)
-    ellipsoid("hand-left", (X0 + 9.8, 5.4, -16.6), (1.7, 1.5, 1.9))
-    ellipsoid("hand-right", (X0 - 9.6, 7.0, -16.8), (1.7, 1.5, 1.9))
+    elbows = {"left": (X0 - 11.4, 3.9, -19.4), "right": (X0 + 11.4, 4.5, -19.2)}
+    for side, name in ((-1, "left"), (1, "right")):
+        shoulder = (X0 + side * 12.2, 11.8, -26.5)
+        elbow = elbows[name]
+        tube(f"upper-arm-{name}", [shoulder, (X0 + side * 12.6, 8.0, -23.5), elbow], [3.25, 3.1, 2.95], 10, 10)
+        ellipsoid(f"elbow-{name}", elbow, (3.0, 2.9, 3.1))
+        for k, (f, r) in enumerate(((0.72, 3.05), (0.86, 3.1))):
+            at = tuple(a + (b - a) * f for a, b in zip(shoulder, elbow))
+            ring(f"crease-{name}-{k}", at, tuple(b - a for a, b in zip(shoulder, elbow)), r - 0.15, 0.22)
+    # The lower forearm crosses first and tucks its hand under the right arm;
+    # the upper one lies over it, its hand on the left sleeve.
+    low = [elbows["left"], (X0 - 4.0, 5.0, -16.8), (X0 + 3.5, 5.6, -16.9), (X0 + 8.6, 5.9, -17.7)]
+    high = [elbows["right"], (X0 + 4.0, 6.7, -16.0), (X0 - 3.5, 7.5, -16.2), (X0 - 8.4, 7.9, -17.1)]
+    tube("forearm-low", low, [3.05, 2.7, 2.45, 2.25], 14, 10)
+    tube("forearm-high", high, [3.05, 2.75, 2.5, 2.3], 14, 10)
+    for name, path in (("low", low), ("high", high)):
+        end, before = path[-1], path[-2]
+        axis = tuple(b - a for a, b in zip(before, end))
+        at = tuple(e - 0.18 * a for e, a in zip(end, axis))
+        ring(f"cuff-{name}", at, axis, 2.45, 0.42)
+        for k, f in enumerate((0.3, 0.45)):
+            fold = tuple(a + (b - a) * f for a, b in zip(path[0], path[1]))
+            ring(f"crease-{name}-{k}", fold, tuple(b - a for a, b in zip(path[0], path[1])), 2.55, 0.18)
+    ellipsoid("hand-left", (X0 + 9.4, 5.9, -17.4), (1.6, 1.4, 1.9))
+    ellipsoid("hand-right", (X0 - 9.4, 8.1, -17.1), (1.7, 1.45, 2.0))
     rod("neck", (X0, 12.5, hz), (X0, 17.5, hz + 0.4), 2.7)
     # Head and face.
     ellipsoid("head", (X0, 21.4, hz), (3.65, 4.9, 4.3), 40, 20)
@@ -279,9 +308,9 @@ def dayi():
             pts = list(reversed(pts))
         centre = (X0 + side * 1.75, eye_y, eye_z)
         outline(name, pts, centre, 0, bend=0.06)
-        ring = [(x * 1.08, y * 1.08) for x, y in pts] + [pts[0]]
-        tube(f"frame-{'left' if side < 0 else 'right'}", [(centre[0] + x, centre[1] + y, centre[2] - 0.06 * x * x + 0.05) for x, y in ring],
-             [0.09] * len(ring), resolution=4, bevel=4)
+        rim_points = [(x * 1.08, y * 1.08) for x, y in pts] + [pts[0]]
+        tube(f"frame-{'left' if side < 0 else 'right'}", [(centre[0] + x, centre[1] + y, centre[2] - 0.06 * x * x + 0.05) for x, y in rim_points],
+             [0.09] * len(rim_points), resolution=4, bevel=4)
         tube(f"temple-{'left' if side < 0 else 'right'}", [(X0 + side * 3.25, eye_y + 0.75, eye_z - 0.3), (X0 + side * 3.75, eye_y + 0.6, eye_z - 2.5), (X0 + side * 3.75, eye_y + 0.2, eye_z - 5.0)],
              [0.08] * 3, resolution=6, bevel=4)
     tube("bridge", [(X0 - 0.45, eye_y + 0.75, eye_z + 0.1), (X0, eye_y + 0.95, eye_z + 0.2), (X0 + 0.45, eye_y + 0.75, eye_z + 0.1)], [0.08] * 3, 6, 4)
@@ -291,34 +320,34 @@ def dayi():
     mz = hz + 4.75
     for side, name in ((-1, "moustache-left"), (1, "moustache-right")):
         s = side
-        pts = [(X0 + s * 0.1, 19.45, mz + 0.55), (X0 + s * 1.3, 19.2, mz + 0.35), (X0 + s * 2.6, 18.55, mz - 0.25),
-               (X0 + s * 3.7, 18.1, mz - 0.9), (X0 + s * 4.5, 18.35, mz - 1.3), (X0 + s * 4.8, 19.2, mz - 1.4),
-               (X0 + s * 4.35, 19.75, mz - 1.2)]
-        tube(name, pts, [0.62, 0.58, 0.5, 0.38, 0.26, 0.16, 0.06], resolution=10, bevel=8)
+        pts = [(X0 + s * 0.1, 19.5, mz + 0.6), (X0 + s * 1.4, 19.25, mz + 0.4), (X0 + s * 2.8, 18.6, mz - 0.2),
+               (X0 + s * 4.0, 18.05, mz - 0.85), (X0 + s * 5.0, 18.3, mz - 1.3), (X0 + s * 5.45, 19.25, mz - 1.45),
+               (X0 + s * 5.0, 19.95, mz - 1.3), (X0 + s * 4.45, 19.7, mz - 1.15)]
+        tube(name, pts, [0.82, 0.78, 0.68, 0.52, 0.38, 0.25, 0.14, 0.05], resolution=12, bevel=8)
 
 
 # --- lamp and tea --------------------------------------------------------------
 
 def lamp():
-    base = (X0 - 19.0, 0, -20.0)
+    base = (X0 - 24.0, 0, -13.0)
     lathe("lamp-base", [(0, 0), (3.6, 0), (3.7, 0.5), (3.2, 0.9), (1.0, 1.5), (0.6, 2.0), (0, 2.0)], base)
     neck = [(base[0], 1.8, base[2]), (base[0] + 0.5, 9.0, base[2] - 0.5), (base[0] + 1.6, 16.0, base[2] + 0.4),
             (base[0] + 4.0, 19.5, base[2] + 2.2), (base[0] + 6.8, 18.6, base[2] + 4.2)]
     tube("lamp-neck", neck, [0.42, 0.38, 0.36, 0.34, 0.34], resolution=12, bevel=8)
-    shade_at = (base[0] + 8.0, 17.6, base[2] + 5.0)
+    shade_at = (base[0] + 8.0, 17.0, base[2] + 3.0)
     shade = lathe("lamp-shade", [(0.9, 3.0), (2.0, 2.6), (3.6, 1.0), (4.4, 0.0), (4.25, -0.15), (3.45, 0.9), (1.85, 2.45), (0.85, 2.8)], (0, 0, 0))
     shade.rotation_euler = (math.radians(-28), math.radians(-30), 0)
     shade.location = t(*shade_at)
     bulb = ellipsoid("lamp-bulb", (shade_at[0] + 0.3, shade_at[1] - 0.5, shade_at[2] + 0.4), (1.1, 1.1, 1.1), 24, 12)
     # The pen cup and a small file box beside the lamp.
-    lathe("pen-cup", [(0, 0), (1.5, 0), (1.55, 4.0), (1.4, 4.0), (1.35, 0.3), (0, 0.3)], (X0 - 15.0, 0, -15.5))
+    lathe("pen-cup", [(0, 0), (1.5, 0), (1.55, 4.0), (1.4, 4.0), (1.35, 0.3), (0, 0.3)], (X0 - 15.0, 0, -11.0))
     for k, (dx, dz, h, name) in enumerate([(-0.4, 0.2, 6.6, "pen-red"), (0.5, -0.3, 6.2, "pen-gold"), (0.1, 0.5, 5.8, "pencil-cup")]):
-        rod(name, (X0 - 15.0 + dx, 0.5, -15.5 + dz), (X0 - 15.0 + dx * 1.6, h, -15.5 + dz * 1.6), 0.22, 8)
-    box("file-box", (X0 - 21.5, 0, -28.0), (X0 - 15.5, 4.2, -23.0))
+        rod(name, (X0 - 15.0 + dx, 0.5, -11.0 + dz), (X0 - 15.0 + dx * 1.6, h, -11.0 + dz * 1.6), 0.22, 8)
+    box("file-box", (X0 - 12.8, 0, -15.5), (X0 - 8.2, 3.9, -10.5))
 
 
 def tea():
-    c = (X0 + 16.0, 0, -14.0)
+    c = (X0 + 16.5, 0, -6.0)
     s = 2.55  # tulip glass: 10 cm tall at its real size, in inches
     outer = [(0.0, 0.0), (0.83, 0.0), (0.9, 0.16), (0.79, 0.47), (0.69, 1.18), (0.65, 1.65),
              (0.73, 2.2), (0.93, 2.91), (1.04, 3.54), (1.07, 3.94)]
@@ -494,7 +523,7 @@ def main():
     before = set(bpy.data.objects.keys())
     dayi()
     for name in set(bpy.data.objects.keys()) - before:
-        bpy.data.objects[name].location.y += 8
+        bpy.data.objects[name].location.y += 2
     lamp()
     tea()
     export(out)

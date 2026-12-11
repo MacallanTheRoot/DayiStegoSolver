@@ -68,6 +68,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const poster = stage.querySelector("img[data-open-src]");
   const plate = stage.querySelector("[data-specimen-plate]");
   const note = stage.querySelector("[data-specimen-note]");
+  const controls = specimen.querySelector(".specimen-controls");
   const hint = specimen.querySelector("[data-specimen-hint]");
   const status = specimen.querySelector("[data-specimen-status]");
   const labelHost = specimen.querySelector("[data-specimen-labels]");
@@ -128,6 +129,19 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     savePlace({ phase, face, slide, step: current, desk: atDesk });
   }
 
+  function placeControls() {
+    if (!atDesk || !live() || !scene?.anchor) {
+      controls.style.removeProperty("--controls-x");
+      controls.style.removeProperty("--controls-y");
+      return;
+    }
+    const [x, y] = scene.anchor();
+    const box = stage.getBoundingClientRect();
+    const frame = specimen.getBoundingClientRect();
+    controls.style.setProperty("--controls-x", `${(box.left - frame.left + x).toFixed(1)}px`);
+    controls.style.setProperty("--controls-y", `${(box.top - frame.top + y + 14).toFixed(1)}px`);
+  }
+
   function setDesk(value) {
     atDesk = value;
     specimen.toggleAttribute("data-specimen-desk", value);
@@ -169,6 +183,10 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
 
   // Two choices at a time, next to the object.
   function setControls() {
+    // Whether the keyboard was here before any choice is hidden: hiding the
+    // focused button drops focus to the page.
+    const focused = document.activeElement;
+    const holding = focused !== document.body && specimen.contains(focused);
     if (atDesk) {
       first.hidden = true;
       second.hidden = false;
@@ -192,11 +210,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     restart.hidden = atDesk || (phase === "sealed" && (face === "front" || !realtime));
     for (const control of [first, second, restart]) control.setAttribute("aria-disabled", String(busy));
     // A control that has just gone away hands focus to the next choice.
-    if (specimen.contains(document.activeElement) && document.activeElement.hidden) first.focus();
+    if (holding && (focused.hidden || document.activeElement === document.body)) {
+      (first.hidden ? second : first).focus({ preventScroll: true });
+    }
     if (!live()) poster.src = phase === "sealed" ? posters.sealed : posters.out;
     stage.dataset.specimenHover = "";
     placeGrip();
     placeNote();
+    placeControls();
   }
 
   function hidePause() {
@@ -559,6 +580,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
         }
         if (pulling || !busy) placeGrip();
         placeNote();
+        placeControls();
       };
       stage.addEventListener("specimen-context-lost", () => {
         timeline?.kill();
@@ -598,6 +620,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // it to the middle, where the inspection continues.
   async function deliver() {
     if (busy || !atDesk) return;
+    if (stage.getBoundingClientRect().top < -2) stage.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
     if (realtime && !scene) {
       busy = true;
       status.textContent = text.preparingHint;
@@ -636,7 +659,13 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     }, { then: () => inspect() });
   }
 
-  // Back to the booth: envelope, flap, sheet and view return together.
+  // Back to the booth: envelope, flap, sheet and view return together; the
+  // scene comes back into view and keyboard focus returns to "Zarfı aç".
+  function returnFocus() {
+    stage.scrollIntoView({ block: "start", behavior: "auto" });
+    second.focus({ preventScroll: true });
+  }
+
   function backToDesk() {
     if (busy) return;
     timeline?.kill();
@@ -655,11 +684,13 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       setControls();
       remember();
       updateAmbient();
+      returnFocus();
       return;
     }
     move((line, to) => {
       to({ ...desk, yaw: 0, tilt: 0 }, 1.8, "power2.inOut", 0);
     });
+    returnFocus();
   }
 
   // Rain, steam and lightning only while the booth can be seen.

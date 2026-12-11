@@ -1068,3 +1068,100 @@ summary:hover { color: var(--link-text-hover); }
 @media (max-width: 22rem) {
   .site-nav { gap: 0 var(--space-2); }
 }
+
+/* Denetim Kulübesi, full-bleed (prototype). The booth fills the viewport
+   from edge to edge as the page opens; no Fullscreen API, only layout. The
+   header lies over the scene (name left, languages right) and, on wide
+   screens, docks once the scene has scrolled away. The product copy, the
+   file's text, installation and reports follow below. */
+body { overflow-x: clip; }
+.site-header {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  border-bottom-color: transparent;
+  background: linear-gradient(rgb(3 8 11 / 0.78), rgb(3 8 11 / 0));
+  backdrop-filter: none;
+}
+@media (min-width: 58.01rem) {
+  .site-header[data-docked] {
+    position: fixed;
+    border-bottom-color: var(--color-divider);
+    background: rgb(8 20 22 / 0.94);
+    backdrop-filter: blur(10px);
+  }
+}
+.hero { display: block; padding-block: 0; }
+.hero > .specimen { position: relative; display: flex; flex-direction: column; }
+.specimen > .specimen-image {
+  order: 0;
+  inline-size: 100vw;
+  margin-inline: calc(50% - 50vw);
+  block-size: 100vh;
+  block-size: 100svh;
+  aspect-ratio: auto;
+  background: #05090d;
+  mask-image: linear-gradient(#000 94%, transparent);
+  mask-composite: add;
+}
+.specimen-image img[data-open-src] { object-fit: contain; }
+.specimen > .specimen-head { order: 2; margin-block-start: var(--space-6); }
+.specimen > .specimen-finding { order: 3; }
+.specimen > .specimen-excerpt { order: 4; }
+.hero > .hero-copy { position: static; padding-block: var(--space-12) var(--space-6); }
+.hero > .hero-transcript { grid-column: auto; }
+
+/* The choices lie over the scene: at the booth, "Zarfı aç" just below the
+   envelope (the scene reports where its front edge is); with the file in
+   hand, a bar at the foot of the view. */
+.specimen > .specimen-controls {
+  order: 1;
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: var(--controls-x, 50%);
+  inset-block-start: var(--controls-y, 80svh);
+  transform: translateX(-50%);
+  justify-content: center;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 2 * var(--space-4));
+  padding: 0;
+}
+.specimen[data-specimen-desk] .specimen-controls > a,
+.specimen[data-specimen-desk] .specimen-progress {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.specimen[data-specimen-desk] [data-specimen-choice="second"] {
+  min-block-size: var(--control-min-size);
+  padding-inline: var(--space-6);
+  border-color: transparent;
+  background: var(--action-bg);
+  color: var(--action-text);
+  font-weight: 700;
+  box-shadow: 0 0 0 4px rgb(3 8 11 / 0.55), 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.specimen[data-specimen-desk] [data-specimen-choice="second"]:hover { background: var(--action-bg-hover); }
+.specimen:not([data-specimen-desk]) > .specimen-controls {
+  inset-inline-start: 50%;
+  inset-block-start: calc(100svh - var(--space-4));
+  transform: translate(-50%, -100%);
+  inline-size: min(52rem, calc(100vw - 2 * var(--space-4)));
+  justify-content: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-2);
+  background: rgb(6 14 16 / 0.86);
+  backdrop-filter: blur(8px);
+}
+/* Over the scene the header carries only the name and the languages; the
+   section links return when it docks. */
+.site-header:not([data-docked]) .site-nav { display: none; }
+/* Over the full-bleed scene the name and the languages sit at its corners. */
+.site-header:not([data-docked]) .header-inner {
+  inline-size: 100%;
+  max-inline-size: none;
+  padding-inline: clamp(var(--space-4), 2.5vw, var(--space-8));
+}

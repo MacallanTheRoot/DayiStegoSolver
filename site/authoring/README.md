@@ -92,7 +92,14 @@ cp "$OUT/kulube.glb" "$REPO/site/assets/kulube.glb" &&
 ffmpeg -i "$OUT/kulube-backdrop.png" -c:v libwebp -quality 72 -pix_fmt yuv420p "$REPO/site/assets/kulube-backdrop.webp"
 ```
 
-`kulube.webp` (1400 × 1050) and `kulube-mobile.webp` (780 × 624) are the
+The booth is laid out from the approved calm frame
+(`Yağmurda belirginleşen pala bıyık`): the sign just above Dayı's head, the
+posts at his depth, the wide counter jutting out to a lip within reach. The
+runtime's booth views are explicit camera poses (`BOOTH` in
+`../specimen-3d.js`), fitted to that frame by least squares on the sign, the
+aviators, the moustache, the envelope's edges and the counter lip.
+
+`kulube.webp` (1920 × 1200) and `kulube-mobile.webp` (780 × 1688) are the
 live scene's own first frame at 1440 × 900 and 390 × 844, device pixel ratio
 2, read back with the stage's edge mask switched off; they are the first
 paint and the view without WebGL.
