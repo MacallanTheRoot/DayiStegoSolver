@@ -100,11 +100,19 @@ const BOOTH = {
   compact: { pos: [CENTRE.x + 4, 16, 48], target: [CENTRE.x + 4, 21, -20], fov: 62, light: [CENTRE.x - 4, 0, -10, 2.1, 0.95, 0.18] },
 };
 // Where the envelope waits on the counter, before it slides to the visitor.
-const APPROACH = 5;
+const APPROACH = 2.6;
 // It is pushed across at a slight angle and straightens as it arrives.
 const APPROACH_YAW = -0.17;
-// At rest it leans back against Dayı's folded forearms, front edge down.
-const APPROACH_PROP = 0.34;
+// At rest it leans back a little towards Dayı's folded forearms, front edge down.
+const APPROACH_PROP = 0.2;
+// Opened on the counter, the envelope is then carried to the visitor: held
+// up at this tilt (radians from flat), filling this share of the view's width.
+const HOLD_TILT = 0.62;
+const HOLD_FILL = { wide: 0.62, compact: 0.92 };
+// In the booth the envelope lies the other way round: the flap is hinged on
+// Dayı's side, so it lifts away from the visitor and the sheet comes out of
+// the far edge, top first, still reading the right way up.
+const BOOTH_FLAP_OPEN = 0.88;
 const COLOR_LAMP = new Color("#ffb46a");
 const COLOR_KEY = new Color("#fff4e4");
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
@@ -365,7 +373,8 @@ function flapTexture(fibres, inside, stamped = false) {
     context.ellipse(middle, tip, 4.2 * scale, 0.55 * scale, 0, Math.PI, Math.PI * 2);
     context.fill();
   } else if (stamped) {
-    drawStamp(context, middle, tip * 0.42, scale);
+    // Turned with the booth's envelope, so it reads the right way up.
+    drawStamp(context, middle, tip * 0.42, scale, Math.PI);
   } else {
     drawSeal(context, middle, tip, SEAL.r * scale, true);
   }
@@ -373,10 +382,10 @@ function flapTexture(fibres, inside, stamped = false) {
 }
 
 // "DOSYA 001": a red rubber stamp on the flap, where the seal used to be.
-function drawStamp(context, x, y, scale) {
+function drawStamp(context, x, y, scale, turn = 0) {
   context.save();
   context.translate(x, y);
-  context.rotate(-0.06);
+  context.rotate(turn - 0.06);
   context.scale(1, -1);
   context.globalAlpha = 0.82;
   context.strokeStyle = "#a3201c";
@@ -633,9 +642,19 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   // Everything delivered moves together: the envelope and the sheet inside.
   // The group's origin is the envelope's centre, so it turns about it.
   const delivery = new Group();
-  scene.add(delivery);
+  // In the booth the open envelope is carried off the counter towards the
+  // visitor: the carry turns about the envelope's resting centre, and the
+  // inspection's shots ride along with it.
+  const carry = new Group();
+  const pivot = new Group();
+  pivot.position.set(-CENTRE.x, 0, -CENTRE.z);
+  carry.position.set(CENTRE.x, 0, CENTRE.z);
+  carry.add(pivot);
+  pivot.add(delivery);
+  scene.add(carry);
   const envelope = new Group();
-  envelope.position.set(0, 0, ENVELOPE.h / 2);
+  envelope.position.set(0, 0, booth ? -ENVELOPE.h / 2 : ENVELOPE.h / 2);
+  if (booth) envelope.rotation.y = Math.PI;
   delivery.add(envelope);
 
   const fibreMap = fibres ? own(new Texture(fibres)) : null;
@@ -816,8 +835,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     geometry, rest: geometry.attributes.position.array.slice(), lift: geometry === printGeometry ? 0.0005 : 0,
   }));
   let sheetPose = "";
-  function bendSheet(mouth, bend, settle) {
-    const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}`;
+  // In the booth the sheet leaves by the far edge and lies up the open flap
+  // (`slope`, the flap's rise per inch) until it is clear of it.
+  function bendSheet(mouth, bend, settle, slope = null) {
+    const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}:${slope?.toFixed(4)}`;
     const reach = Math.max(1, PAGE.h - mouth);
     if (key === sheetPose) return;
     sheetPose = key;
@@ -826,6 +847,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       for (let index = 0; index < position.count; index += 1) {
         const x = rest[index * 3];
         const z = rest[index * 3 + 2];
+        if (slope !== null) {
+          const beyond = Math.max(0, mouth - z);
+          position.setY(index, lift + curl(x) * settle + slope * Math.min(beyond, FLAP_UV.h) + 0.05 * Math.min(1, beyond / 0.4) * Math.sign(slope));
+          continue;
+        }
         const outside = Math.max(0, z - mouth);
         position.setY(index, lift + curl(x) * settle + bend * (outside / reach) ** 2);
       }
@@ -933,6 +959,8 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // Booth: the envelope's way to the visitor (1 = at the front edge), the
     // red clasp coming loose, and the view from the booth (0) to the sheet (1).
     approach: booth ? 0 : 1, seal: booth ? 0 : 1, view: booth ? 0 : 1,
+    // reach: the open envelope carried from the counter (0) to the visitor (1).
+    reach: 0,
   };
 
   // --- Denetim Kulübesi --------------------------------------------------------
@@ -953,6 +981,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   let bounce = null;
   let lampGlow = null;
   const clasp = new Group();
+  const claspPoint = new Vector3();
   const TEA = { x: CENTRE.x + 16.5, y: 6.4, z: -6 };
   if (booth) {
     desk.visible = false;
@@ -1126,7 +1155,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     button.position.y = 0.08;
     disc.castShadow = true;
     clasp.add(disc, button);
-    envelope.add(clasp);
+    scene.add(clasp);
   }
 
   function stepRain(dt) {
@@ -1170,7 +1199,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
 
   function stepFlash(now) {
     // Only over the calm booth, never once the delivery has begun.
-    if (ambience.start < 0 && now >= ambience.next && state.approach < 0.01) ambience.start = now;
+    if (ambience.start < 0 && now >= ambience.next && state.approach < 0.01 && state.seal < 0.01 && state.reach < 0.01) ambience.start = now;
     if (ambience.start < 0) return;
     const t = now - ambience.start;
     if (t > 1000) {
@@ -1220,10 +1249,14 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // to the left; the flap is free.
     const loose = clamp01(state.seal);
     const arc = Math.sin(Math.PI * loose);
-    // Once it has dropped, it stays behind on the counter as the view moves in.
+    // It lies in the world: once it has dropped, it stays behind on the
+    // counter while the envelope is carried and the view moves in.
     clasp.visible = state.view < 0.6;
-    clasp.position.set(-6.2 * ease(loose), ENVELOPE.top + 0.07 + 2.6 * arc - (ENVELOPE.top + 0.02) * ease(loose), SEAL.z + 1.6 * loose);
-    clasp.rotation.set(1.3 * arc, 0, 4.2 * loose);
+    const fixed = claspPoint.set(0, ENVELOPE.top + 0.07, SEAL.z).applyEuler(envelope.rotation).add(envelope.position)
+      .applyEuler(delivery.rotation).add(delivery.position);
+    const fallen = ease(loose);
+    clasp.position.set(fixed.x - 6.2 * fallen, fixed.y * (1 - fallen) + 0.05 * fallen + 2.6 * arc, fixed.z + 1.6 * fallen);
+    clasp.rotation.set(delivery.rotation.x * (1 - fallen) + 1.3 * arc, delivery.rotation.y, 4.2 * loose);
   }
   const helper = new Object3D();
   const target = new Vector3();
@@ -1256,7 +1289,48 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     return frame;
   }
 
+  // Where the visitor is handed the open envelope: in front of the booth's
+  // eye, a little below the middle of the view, tilted up towards it.
+  const eye = new Vector3();
+  const ahead = new Vector3();
+  const handed = new Vector3();
+  const rest = new Vector3(CENTRE.x, 0, CENTRE.z);
+  function placeCarry() {
+    const reach = booth ? clamp01(state.reach) : 0;
+    carry.position.copy(rest);
+    carry.rotation.set(0, 0, 0);
+    if (reach > 0 && width) {
+      const pose = compact ? BOOTH.compact : BOOTH.wide;
+      eye.set(...pose.pos);
+      ahead.set(...pose.target).sub(eye).normalize();
+      const tanV = Math.tan(MathUtils.degToRad(pose.fov) / 2);
+      const tanH = tanV * width / height;
+      const distance = Math.max(ENVELOPE.w / (HOLD_FILL[compact ? "compact" : "wide"] * 2 * tanH), ENVELOPE.h / (0.9 * 2 * tanV));
+      handed.copy(eye).addScaledVector(ahead, distance);
+      // Low in the view, so the sheet has room to come up out of it.
+      handed.y -= 0.16 * distance * tanV;
+      const t = ease(reach);
+      // Lifted off the counter first, then brought forward.
+      carry.position.lerp(handed, t);
+      carry.position.y += 2.2 * Math.sin(Math.PI * Math.min(1, reach * 1.4));
+      carry.rotation.set(HOLD_TILT * ease(clamp01(reach * 1.25)), 0, 0);
+    }
+    carry.updateMatrixWorld(true);
+  }
+
+  // Desk-frame points (the shots and their light) as carried.
+  // The booth's sheet lies beyond the envelope's far edge instead of its
+  // near one: the shots move with it.
+  const carried = (point) => {
+    if (!booth) return point;
+    point.z += 2 * CENTRE.z - PAGE.h - 2 * INSIDE_Z * (1 - clamp01(state.slide));
+    return pivot.localToWorld(point);
+  };
+  const carriedUp = new Vector3(0, 1, 0);
+  const lightPoint = new Vector3();
+
   function placeCamera() {
+    placeCarry();
     const frame = frameAt(state.shot);
     const aspect = width / height;
     if (camera.fov !== frame.fov) {
@@ -1280,13 +1354,19 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       target.z + distance * Math.cos(az) * Math.cos(el),
     );
     let light = frame.light;
+    if (booth) {
+      carried(camera.position);
+      carried(target);
+    }
+    camera.up.set(0, 1, 0);
     // From the booth (view 0) the eye moves to the sheet's shot (view 1).
     if (booth && state.view < 1) {
       const pose = compact ? BOOTH.compact : BOOTH.wide;
       const t = ease(clamp01(state.view));
       const shotPosition = camera.position.clone();
+      const shotTarget = target.clone();
       camera.position.set(...pose.pos).lerp(shotPosition, t);
-      target.set(...pose.target).lerp(new Vector3(...frame.target), t);
+      target.set(...pose.target).lerp(shotTarget, t);
       const fov = pose.fov + (frame.fov - pose.fov) * t;
       if (camera.fov !== fov) {
         camera.fov = fov;
@@ -1294,10 +1374,18 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       }
       light = pose.light.map((value, axis) => value + (frame.light[axis] - value) * t);
     }
+    // The sheet's shots keep their own up as they are carried.
+    if (booth) camera.up.lerp(carriedUp.set(0, 1, 0).applyQuaternion(carry.quaternion), ease(clamp01(state.view))).normalize();
     camera.lookAt(target);
     const [lx, ly, lz, reach, angle, fillLevel] = light;
     key.target.position.set(lx, ly, lz);
     key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
+    // The lamp stays over the counter; the sheet's own light goes with it.
+    if (booth) {
+      const shotLight = ease(clamp01(state.view));
+      key.target.position.lerp(carried(lightPoint.copy(key.target.position)), shotLight);
+      key.position.lerp(carried(lightPoint.copy(key.position)), shotLight);
+    }
     key.angle = angle;
     if (booth) key.color.lerpColors(COLOR_LAMP, COLOR_KEY, ease(clamp01(state.view)));
     // Faces that stand up, the turning envelope or the lifting flap, face
@@ -1305,6 +1393,8 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const standing = Math.max(Math.sin(Math.PI * clamp01(state.turn)), Math.sin(Math.PI * clamp01(state.flap)));
     // In the booth the lamp lights the flap; the fill boost would light the whole kiosk.
     fill.intensity = fillLevel + 0.9 * standing * (booth ? ease(clamp01(state.view)) : 1);
+    // Carried out of the lamp's pool, the envelope is lit from the visitor's side.
+    if (booth) fill.intensity += 1.3 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
     fill.target.position.copy(target);
     fill.position.set(target.x + 2, target.y + 6, target.z + 14);
   }
@@ -1329,19 +1419,31 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     delivery.rotation.set(prop, yaw, angle);
     envelopeContact.position.set(CENTRE.x + shift * 0.6, -0.001, CENTRE.z - waiting);
     envelopeContact.rotation.set(-Math.PI / 2, 0, yaw);
-    envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5));
+    // Left behind on the counter as the envelope is lifted away.
+    const carriedOff = booth ? clamp01(state.reach * 3) : 0;
+    envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5)) * (1 - carriedOff);
     // A standing envelope would throw a long shadow over the whole desk.
     desk.material.opacity = 0.5 * (1 - 0.75 * sin);
-    foldFlap(Math.PI * (1 - ease(clamp01(state.flap))));
+    // In the booth the flap stands open; it falls back flat as the sheet leaves.
+    const free = booth ? ease(clamp01((state.slide - 0.3) / 0.45)) : 1;
+    const flapOpen = Math.PI * (1 - (BOOTH_FLAP_OPEN + (1 - BOOTH_FLAP_OPEN) * free) * ease(clamp01(state.flap)));
+    foldFlap(booth ? flapOpen : Math.PI * (1 - ease(clamp01(state.flap))));
     flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6));
 
     const slide = clamp01(state.slide);
     const offset = INSIDE_Z * (1 - slide);
-    sheet.position.set(-CENTRE.x, SHEET_Y, offset - CENTRE.z);
-    const mouth = MOUTH_Z - offset;
-    const outside = Math.max(0, PAGE.h - mouth);
-    const bend = (0.32 * Math.sin(Math.PI * slide) * (1 - state.settle) + 0.1 * state.grip) * Math.min(1, outside / 4);
-    bendSheet(mouth, bend, clamp01(state.settle));
+    if (booth) {
+      // Out of the far edge, top first.
+      sheet.position.set(-CENTRE.x, SHEET_Y, CENTRE.z - offset - PAGE.h);
+      const slope = flapOpen < Math.PI / 2 - 0.05 ? Math.tan(flapOpen) * (1 - free) : 0;
+      bendSheet(-ENVELOPE.h / 2 - sheet.position.z, 0, clamp01(state.settle), slope);
+    } else {
+      sheet.position.set(-CENTRE.x, SHEET_Y, offset - CENTRE.z);
+      const mouth = MOUTH_Z - offset;
+      const outside = Math.max(0, PAGE.h - mouth);
+      const bend = (0.32 * Math.sin(Math.PI * slide) * (1 - state.settle) + 0.1 * state.grip) * Math.min(1, outside / 4);
+      bendSheet(mouth, bend, clamp01(state.settle));
+    }
     sheetContact.material.opacity = 0.85 * clamp01(state.settle);
   }
 

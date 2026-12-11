@@ -82,9 +82,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // Inspection steps in the realtime view, and the scene state each settles on.
   const sceneSteps = ["excerpt", "pattern", "decoder", "finding"];
   const inspection = { band: 0, lift: 0, bits: 0, wave: 0, decode: 0 };
-  const out = { turn: 0, flap: 1, slide: 1, grip: 0, settle: 1, shot: 1, approach: 1, seal: 1, view: 1, ...inspection };
+  const out = { turn: 0, flap: 1, slide: 1, grip: 0, settle: 1, shot: 1, approach: 1, seal: 1, reach: 1, view: 1, ...inspection };
   // The booth's opening view: the envelope waits on the counter, sealed.
-  const desk = { ...out, turn: 0, flap: 0, slide: 0, settle: 0, shot: 0, approach: 0, seal: 0, view: 0 };
+  const desk = { ...out, turn: 0, flap: 0, slide: 0, settle: 0, shot: 0, approach: 0, seal: 0, reach: 0, view: 0 };
   const settled = {
     "": out,
     excerpt: { ...out, shot: 2, band: 1 },
@@ -261,6 +261,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // Without motion, each action lands on its result at once.
   function jump() {
     timeline?.kill();
+    delivering(false);
     busy = false;
     hidePause();
     if (live()) {
@@ -614,10 +615,12 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const sceneSettled = async () => {
     if (scenePromise && !scene) await scenePromise;
   };
-  // One movement from the booth to the sheet. The view holds on the booth
-  // while the envelope slides to the front edge; the clasp comes loose, the
-  // flap opens, the sheet comes out towards the visitor and the view follows
-  // it to the middle, where the inspection continues.
+  // One movement from the booth to the sheet, in three beats with the view
+  // held on the booth for the first two: the envelope opens where it lies
+  // (the clasp comes loose, the flap lifts, the sheet's edge shows); the open
+  // envelope is carried off the counter to the visitor, its shadow left
+  // behind; then the sheet slides out and the view settles on it, where the
+  // inspection continues.
   async function deliver() {
     if (busy || !atDesk) return;
     if (stage.getBoundingClientRect().top < -2) stage.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
@@ -649,14 +652,23 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       return jump();
     }
     move((line, to) => {
-      to({ approach: 1 }, 1.7, "power2.inOut", 0);
-      to({ seal: 1 }, 0.75, "power1.inOut", 1.55);
-      to({ flap: 1 }, 0.85, "power2.inOut", 1.95);
-      to({ slide: 1 }, 1.7, "power2.inOut", 2.55);
-      to({ view: 1 }, 2.4, "power2.inOut", 2.85);
-      to({ shot: 1 }, 2.4, "power2.inOut", 2.85);
-      to({ settle: 1 }, 0.7, "power1.out", 4.05);
-    }, { then: () => inspect() });
+      to({ seal: 1 }, 0.75, "power1.inOut", 0);
+      to({ flap: 1 }, 0.9, "power2.inOut", 0.5);
+      // The sheet's top edge shows at the mouth, and stays out as it is carried.
+      to({ slide: 0.3 }, 0.6, "power2.out", 1.3);
+      // A moment on the open envelope, then it is carried to the visitor.
+      to({ approach: 1 }, 2.0, "power2.inOut", 2.7);
+      to({ reach: 1 }, 2.0, "sine.inOut", 2.7);
+      to({ slide: 1 }, 1.6, "power2.inOut", 4.7);
+      to({ view: 1 }, 2.2, "power2.inOut", 4.9);
+      to({ shot: 1 }, 2.2, "power2.inOut", 4.9);
+      to({ settle: 1 }, 0.7, "power1.out", 6.3);
+    }, { then: () => { delivering(false); inspect(); } });
+    delivering(true);
+  }
+  // While the file is on its way the scene has the whole view: no bar.
+  function delivering(value) {
+    specimen.toggleAttribute("data-specimen-delivering", value);
   }
 
   // Back to the booth: envelope, flap, sheet and view return together; the
@@ -669,6 +681,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   function backToDesk() {
     if (busy) return;
     timeline?.kill();
+    delivering(false);
     hidePause();
     current = "";
     setDesk(true);
