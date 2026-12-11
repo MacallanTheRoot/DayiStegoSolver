@@ -43,6 +43,10 @@ const MOUTH_Z = -0.3;
 const SHEET_Y = 0.012;
 const INSIDE_Z = MOUTH_Z - 11.55;
 const CENTRE = { x: PAGE.w / 2, z: MOUTH_Z - ENVELOPE.h / 2 };
+// Opening pushes the sheet out until this much of the slide shows its edge.
+const EDGE = 0.13;
+// Thickness used to rest the turned envelope on the desk.
+const THICK = 0.036;
 // Seal across the flap tip, in envelope coordinates (mouth at z = 0).
 const SEAL = { r: 0.42, z: -(4.65 - ENVELOPE.crease) };
 
@@ -58,21 +62,24 @@ const INK = "#1d2a2b";
 const DECODE_INK = "#9a4b12";
 const COLORS = {
   paper: "#f5f1e6", space: "#8db4ad", tab: "#3d8fe6", band: "#1fae7e",
-  envelope: "#d9c59e", lining: "#a48c66", inside: "#7d6c52", seal: "#123336",
+  envelope: "#d9c59e", lining: "#cdb58a", inside: "#7d6c52", seal: "#123336",
 };
 
-// Camera shots: the envelope on the desk, the sheet out of it, the selected
-// row, and the decoder output. Each frames a region of the desk by width and
-// depth; `light` places the key light over the subject (target x, y, z,
-// distance scale, cone angle) and sets a shadowless fill from the viewer's
-// side that keeps the opening flap readable.
+// Camera shots: the envelope within reach, the sheet drawn out of it, the
+// sheet at rest, the selected row, and the decoder output. Each frames a
+// region of the desk by width and depth; `light` places the key light over
+// the subject (target x, y, z, distance scale, cone angle) and sets a
+// shadowless fill from the viewer's side that keeps the open flap readable.
+// The envelope is seen a little from the right, so the mouth stays in view
+// past the lifted flap.
 export const FRAMES = {
-  envelope: { target: [CENTRE.x, 0, CENTRE.z + 0.35], fit: [19.2, 14.6], az: -0.05, el: 0.92, fov: 34, light: [CENTRE.x - 1, 0, CENTRE.z, 1.75, 0.62, 0.32] },
+  envelope: { target: [CENTRE.x, 0, -4.1], fit: [21, 19.6], az: -0.14, el: 0.98, fov: 32, light: [CENTRE.x - 1, 0, -4, 1.75, 0.66, 0.42] },
+  pull: { target: [CENTRE.x, 0, 1.6], fit: [22, 25.8], az: -0.12, el: 1.08, fov: 32, light: [CENTRE.x - 0.5, 0, 0.5, 1.75, 0.66, 0.36] },
   ready: { target: [4.7, 0, 1.15], fit: [8.6, 5.4], az: -0.2, el: 0.96, fov: 30, light: [5.2, 0, 1.2, 1.3, 0.56, 0.3] },
   row: { target: [SELECTED.x0 + 0.78, 0, SELECTED.z + 0.03], fit: [2.15, 0.9], az: -0.24, el: 0.8, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
   resolve: { target: [3.3, 0, 2.55], fit: [6.0, 2.3], az: -0.14, el: 1.02, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
 };
-const SHOTS = [FRAMES.envelope, FRAMES.ready, FRAMES.row, FRAMES.resolve];
+const SHOTS = [null, FRAMES.ready, FRAMES.row, FRAMES.resolve];
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
 
 const ease = (t) => t * t * (3 - 2 * t);
@@ -322,6 +329,32 @@ function flapTexture(fibres, inside) {
   return element;
 }
 
+// The envelope's front: plain manila with the Dayı mark printed small in a
+// corner and a ruled block for the addressee. Canvas top is the far edge.
+function frontTexture(fibres) {
+  const scale = 96;
+  const element = canvas(Math.round(ENVELOPE.w * scale), Math.round(ENVELOPE.h * scale));
+  const context = element.getContext("2d");
+  context.fillStyle = COLORS.envelope;
+  context.fillRect(0, 0, element.width, element.height);
+  if (fibres) {
+    context.save();
+    context.globalCompositeOperation = "multiply";
+    context.scale(0.58, 0.58);
+    context.fillStyle = context.createPattern(fibres, "repeat");
+    context.fillRect(0, 0, element.width / 0.58, element.height / 0.58);
+    context.restore();
+  }
+  context.globalAlpha = 0.86;
+  drawSeal(context, 1.5 * scale, 1.5 * scale, 0.55 * scale);
+  context.globalAlpha = 1;
+  context.fillStyle = "rgba(70, 54, 30, 0.28)";
+  for (let line = 0; line < 3; line += 1) {
+    context.fillRect(7.6 * scale, (6.4 + line * 0.75) * scale, 5.6 * scale, 0.025 * scale);
+  }
+  return element;
+}
+
 function sealHalfTexture() {
   const size = 256;
   const element = canvas(size, size / 2);
@@ -415,7 +448,9 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
 
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new Scene();
-  const camera = new PerspectiveCamera(28, 4 / 3, 0.05, 120);
+  // The near plane stays well away: the print inside the envelope lies only
+  // 0.018 in under the panel, and depth precision has to separate them.
+  const camera = new PerspectiveCamera(28, 4 / 3, 0.8, 120);
   const disposable = [];
   const own = (resource) => {
     disposable.push(resource);
@@ -499,6 +534,18 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   seal.position.set(0, ENVELOPE.top + 0.0004, SEAL.z - SEAL.r / 2);
   seal.receiveShadow = true;
   envelope.add(body, film, seal);
+  // The front lies under the floor panel, facing the desk until turned.
+  const frontMap = own(new CanvasTexture(frontTexture(fibres)));
+  frontMap.colorSpace = SRGBColorSpace;
+  frontMap.anisotropy = anisotropy;
+  const frontGeometry = own(new PlaneGeometry(ENVELOPE.w, ENVELOPE.h));
+  frontGeometry.rotateX(Math.PI / 2);
+  frontGeometry.rotateY(Math.PI);
+  frontGeometry.translate(0, ENVELOPE.floor * 0.5, -ENVELOPE.h / 2);
+  const front = new Mesh(frontGeometry, own(new MeshStandardMaterial({ map: frontMap, roughness: 0.88 })));
+  front.castShadow = true;
+  front.receiveShadow = true;
+  envelope.add(front);
 
   // The flap is stored open; it is folded around its crease every frame it
   // changes. The same geometry carries an outside and an inside material.
@@ -613,14 +660,16 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   print.receiveShadow = true;
   sheet.add(print);
 
-  // The sheet bends as it leaves the mouth and settles flat; the right edge
-  // curls only once it lies on the desk.
+  // The part of the sheet outside the mouth bends up towards its edge; the
+  // part inside stays flat between the panels. The right edge curls only
+  // once the sheet lies on the desk.
   const sheetSurfaces = [paperGeometry, printGeometry].map((geometry) => ({
     geometry, rest: geometry.attributes.position.array.slice(), lift: geometry === printGeometry ? 0.0005 : 0,
   }));
   let sheetPose = "";
   function bendSheet(mouth, bend, settle) {
     const key = `${mouth.toFixed(4)}:${bend.toFixed(4)}:${settle.toFixed(4)}`;
+    const reach = Math.max(1, PAGE.h - mouth);
     if (key === sheetPose) return;
     sheetPose = key;
     for (const { geometry, rest, lift } of sheetSurfaces) {
@@ -629,7 +678,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
         const x = rest[index * 3];
         const z = rest[index * 3 + 2];
         const outside = Math.max(0, z - mouth);
-        position.setY(index, lift + curl(x) * settle + bend * (outside / PAGE.h) ** 2);
+        position.setY(index, lift + curl(x) * settle + bend * (outside / reach) ** 2);
       }
       position.needsUpdate = true;
       geometry.computeVertexNormals();
@@ -724,11 +773,13 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     return mesh;
   });
 
-  // arrive: 0 out of reach, 1 resting on the desk. flap: 0 sealed, 1 open.
-  // slide: 0 inside, 1 out. settle: the sheet lies flat and curls.
-  // shot: 0 envelope, 1 sheet, 2 selected row, 3 decoder output.
+  // turn: 1 front up, 0 flap side up. flap: 0 sealed, 1 open.
+  // slide: 0 inside, EDGE edge showing, 1 out. grip: the edge is held.
+  // settle: the sheet lies flat and curls.
+  // shot: 0 envelope (widening as the sheet comes out), 1 sheet,
+  // 2 selected row, 3 decoder output.
   const state = {
-    arrive: 1, flap: 0, slide: 0, settle: 0,
+    turn: 1, flap: 0, slide: 0, grip: 0, settle: 0,
     shot: 0, band: 0, lift: 0, bits: 0, wave: 0, decode: 0, yaw: 0, tilt: 0,
   };
   const helper = new Object3D();
@@ -739,11 +790,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   let disposed = false;
   let onFrame = null;
 
-  function frameAt(shot) {
-    const index = MathUtils.clamp(Math.floor(shot), 0, SHOTS.length - 2);
-    const t = ease(clamp01(shot - index));
-    const a = SHOTS[index];
-    const b = SHOTS[index + 1];
+  function mixFrames(a, b, t) {
     const mix = (p, q) => p + (q - p) * t;
     return {
       target: a.target.map((value, axis) => mix(value, b.target[axis])),
@@ -753,6 +800,15 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
       fov: mix(a.fov, b.fov),
       light: a.light.map((value, axis) => mix(value, b.light[axis])),
     };
+  }
+
+  function frameAt(shot) {
+    const index = MathUtils.clamp(Math.floor(shot), 0, SHOTS.length - 2);
+    // Opening the flap draws the view back a little; the sheet coming out
+    // draws it back the rest of the way.
+    const drawn = ease(clamp01(0.3 * clamp01(state.flap) + 0.7 * (state.slide - EDGE) / (1 - EDGE)));
+    const first = mixFrames(FRAMES.envelope, FRAMES.pull, drawn);
+    return mixFrames(index === 0 ? first : SHOTS[index], SHOTS[index + 1], ease(clamp01(shot - index)));
   }
 
   function placeCamera() {
@@ -782,32 +838,40 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     key.target.position.set(lx, ly, lz);
     key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
     key.angle = angle;
-    fill.intensity = fillLevel;
+    // Faces that stand up, the turning envelope or the lifting flap, face
+    // away from the key light; the fill rises while they do.
+    const standing = Math.max(Math.sin(Math.PI * clamp01(state.turn)), Math.sin(Math.PI * clamp01(state.flap)));
+    fill.intensity = fillLevel + 0.9 * standing;
     fill.target.position.copy(target);
     fill.position.set(target.x + 2, target.y + 6, target.z + 14);
   }
 
-  // Delivery: the envelope is slid across the desk from the far right. It
-  // glides in low, touches down, slides to rest square to the viewer, and
-  // the flap lifts on the air under it as it lands.
+  // Turning: the envelope rolls over its long axis, one edge staying on
+  // the desk while the other lifts; it is guided back over its place as it
+  // comes down. The flap side is up at turn 0.
   function placeDelivery() {
-    const t = clamp01(state.arrive);
-    const air = Math.max(0, 1 - t / 0.72);
-    const rise = 0.9 * air ** 1.25;
-    const travel = (1 - t) ** 3;
-    delivery.position.set(CENTRE.x + 9 * travel, rise, CENTRE.z - 26 * travel);
-    delivery.rotation.set(-0.07 * air * air, 0.3 * (1 - t) ** 2.4, 0);
-    envelopeContact.position.set(delivery.position.x, -0.001, delivery.position.z);
-    envelopeContact.scale.setScalar(1 + rise * 0.35);
-    envelopeContact.material.opacity = 0.8 * (1 - clamp01(rise / 0.45));
-    const landing = t > 0.72 ? Math.sin(Math.PI * clamp01((t - 0.72) / 0.24)) : 0;
-    foldFlap(Math.PI * (1 - ease(clamp01(state.flap))) - 0.035 * landing * (1 - state.flap));
-    flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6)) * (1 - landing);
+    const angle = Math.PI * clamp01(state.turn);
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    const half = ENVELOPE.w / 2;
+    const lift = half * sin - Math.min(0, THICK * cos) + 0.12 * sin;
+    const shift = angle <= Math.PI / 2 ? -half * (1 - cos) : -half * sin;
+    delivery.position.set(CENTRE.x + shift, lift, CENTRE.z);
+    delivery.rotation.set(0, 0, angle);
+    envelopeContact.position.set(CENTRE.x + shift * 0.6, -0.001, CENTRE.z);
+    envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5));
+    // A standing envelope would throw a long shadow over the whole desk.
+    desk.material.opacity = 0.5 * (1 - 0.75 * sin);
+    foldFlap(Math.PI * (1 - ease(clamp01(state.flap))));
+    flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6));
 
     const slide = clamp01(state.slide);
     const offset = INSIDE_Z * (1 - slide);
     sheet.position.set(-CENTRE.x, SHEET_Y, offset - CENTRE.z);
-    bendSheet(MOUTH_Z - offset, 0.55 * Math.sin(Math.PI * slide) * (1 - state.settle), clamp01(state.settle));
+    const mouth = MOUTH_Z - offset;
+    const outside = Math.max(0, PAGE.h - mouth);
+    const bend = (0.32 * Math.sin(Math.PI * slide) * (1 - state.settle) + 0.1 * state.grip) * Math.min(1, outside / 4);
+    bendSheet(mouth, bend, clamp01(state.settle));
     sheetContact.material.opacity = 0.85 * clamp01(state.settle);
   }
 
@@ -891,15 +955,76 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     invalidate();
   }
 
-  // Picking: is a client point over the envelope?
+  // Picking: which part is under a client point.
   const raycaster = new Raycaster();
   const pointer = new Vector2();
-  function hitsEnvelope(clientX, clientY) {
-    if (!width) return false;
+  const parts = new Map([[front, "front"], [body, "body"], [flapOutside, "flap"], [flapInside, "flap"], [paper, "paper"]]);
+  function aim(clientX, clientY) {
     const rect = element.getBoundingClientRect();
     pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObjects([body, flapOutside], false).length > 0;
+    return rect;
+  }
+  function pick(clientX, clientY) {
+    if (!width) return "";
+    aim(clientX, clientY);
+    const [hit] = raycaster.intersectObjects([...parts.keys()], false);
+    return hit ? parts.get(hit.object) : "";
+  }
+
+  // The part of the sheet outside the mouth, in canvas pixels. With the
+  // flap side up the sheet's local axes are the world's, offset along z.
+  const corner = new Vector3();
+  const toCanvas = (x, z) => {
+    corner.set(x, curl(x) * state.settle, z).applyMatrix4(sheet.matrixWorld).project(camera);
+    return [(corner.x + 1) * width / 2, (1 - corner.y) * height / 2];
+  };
+  function grip() {
+    const mouth = MOUTH_Z - sheet.position.z - CENTRE.z;
+    const points = [[0, mouth], [PAGE.w, mouth], [0, PAGE.h], [PAGE.w, PAGE.h]].map(([x, z]) => toCanvas(x, z));
+    const xs = points.map((point) => point[0]);
+    const ys = points.map((point) => point[1]);
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  }
+
+  // Where along the sheet a client point holds it (inches from its top).
+  function holdAt(clientX, clientY) {
+    aim(clientX, clientY);
+    const { origin, direction } = raycaster.ray;
+    const z = origin.z + ((SHEET_Y - origin.y) / direction.y) * direction.z;
+    const offset = INSIDE_Z * (1 - clamp01(state.slide));
+    return MathUtils.clamp(z - offset, MOUTH_Z - offset, PAGE.h);
+  }
+
+  // How far out the sheet must be for the held point to be under the
+  // pointer. The view widens as the sheet comes out, so this is solved
+  // against the camera for each candidate.
+  function slideUnder(clientY, held) {
+    const target = clientY - element.getBoundingClientRect().top;
+    const kept = state.slide;
+    const screenY = (slide) => {
+      state.slide = slide;
+      placeCamera();
+      camera.updateMatrixWorld();
+      corner.set(PAGE.w / 2, SHEET_Y, INSIDE_Z * (1 - slide) + held).project(camera);
+      return (1 - corner.y) * height / 2;
+    };
+    let low = EDGE;
+    let high = 1;
+    let result;
+    if (screenY(low) >= target) result = low;
+    else if (screenY(high) <= target) result = high;
+    else {
+      for (let step = 0; step < 18; step += 1) {
+        const middle = (low + high) / 2;
+        if (screenY(middle) < target) low = middle;
+        else high = middle;
+      }
+      result = (low + high) / 2;
+    }
+    state.slide = kept;
+    placeCamera();
+    return result;
   }
 
   // Compile every material and upload every texture now, so the first
@@ -922,7 +1047,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     state,
     invalidate,
     renderNow: render,
-    hitsEnvelope,
+    pick,
+    grip,
+    holdAt,
+    slideUnder,
+    edge: EDGE,
     set onFrame(callback) { onFrame = callback; },
     get info() { return renderer.info; },
     dispose() {

@@ -53,7 +53,8 @@ normals, UVs and indices), so no glTF loader is bundled.
 
 ## Posters
 
-`letter-closed.webp` (the sealed envelope at rest) and `letter-open.webp`
+`letter-closed.webp` (the sealed envelope at rest, front up: the scene's
+first frame) and `letter-open.webp`
 (the sheet out, ready for inspection) are the realtime scene's own frames,
 read back from the transparent canvas in Firefox at 1280 × 960, device pixel
 ratio 1, and encoded with `ffmpeg -c:v libwebp -quality 78 -pix_fmt

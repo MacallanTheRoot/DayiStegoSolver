@@ -12,7 +12,7 @@ when previewing to check the same route shape as Pages.
 ```sh
 preview=$(mktemp -d)
 mkdir "$preview/DayiStegoSolver"
-cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/letter-intro.js site/specimen.js site/specimen-3d.js "$preview/DayiStegoSolver/"
+cp site/index.html site/en.html site/styles.css site/script.js site/motion.js site/specimen.js site/specimen-3d.js "$preview/DayiStegoSolver/"
 cp -R site/assets "$preview/DayiStegoSolver/"
 python3 -m http.server 8000 --bind 127.0.0.1 --directory "$preview"
 ```
@@ -53,11 +53,29 @@ Output lines stay in their original order. ANSI color codes, host paths and
 irrelevant lines were omitted from the excerpt. The flag is the public
 synthetic fixture's marker.
 
-The hero opens with a sealed evidence envelope lying on the page. Its
-window shows the top of the listing inside: the sprocket holes, the file
-name and the first printed line. "Zarfı aç" / "Open envelope", or a click or
-tap on the envelope, folds the flap back around its crease and slides the
-sheet out towards the viewer. Opening and inspecting are separate actions.
+The hero opens with a sealed evidence envelope lying on the page within
+reach, front up. Nothing moves until the visitor chooses, and two choices
+are offered at each point, beside the envelope:
+
+- Sealed: "Zarfı çevir" / "Turn envelope" rolls it over its long edge. The
+  back shows the flap and, through a window, the top of the listing inside:
+  the sprocket holes, the file name and the first printed line. "Ön yüzü
+  göster" / "Show the front" turns it back. "Zarfı aç" / "Open envelope"
+  works from either face; from the front it turns the envelope first. The
+  flap folds back around its crease and the sheet's edge comes out of the
+  mouth.
+- Open: the exposed edge can be dragged; the sheet follows the pointer or
+  finger, stays where it is released and can be taken again. The part
+  outside bends up a little; the part inside stays flat between the
+  panels. "Kâğıdı çek" / "Pull out the sheet" completes the extraction in
+  one action. "Zarfı kapat" / "Close envelope" puts a partly drawn sheet
+  back before folding the flap.
+- Out: "Satırı incele" / "Inspect the line" runs the inspection below, and
+  "Raporu gör" / "See the report" goes to the recorded report further down
+  the page, which links back to the document.
+
+A click or tap on the envelope does the same as the matching choice: the
+front turns it, the back opens it, and the open flap closes it.
 
 The sheet is a continuous-form listing of the fixture: the file
 name, its size and SHA-256 prefix, and the sentence, printed at 10 cpi and
@@ -85,32 +103,30 @@ With WebGL, `specimen.js` loads `specimen-3d.js`, the authored envelope
 viewport, together with the self-hosted [GSAP 3.15.1][gsap] distribution
 under the [GSAP Standard License][gsap-license]. The canvas is transparent,
 so the envelope lies on the page itself and casts its shadows there. The
-scene renders only when its state changes: an arrival, opening or
-inspection step, a drag or a key press.
+scene renders only when its state changes: a movement the visitor asked
+for, a drag or a key press.
 
-On the first visit in a session, `letter-intro.js` runs before first paint
-and hides the poster, and the envelope arrives on the empty desk in about a
-second once the stage is mostly in view. If the arrival cannot play (no
-WebGL, the scene is slow to load, or no script runs at all), the poster
-slides in instead. Later visits in the session show the envelope at rest,
-and "Baştan oynat" / "Start over" replays the arrival. The poster is the
-scene's own resting frame, so the switch to the live canvas does not jump.
-The visitor's place (sealed, open, or an inspection step) is kept in
-session storage, so switching language reopens the same state.
+The poster is the scene's own first frame, so the envelope is visible on
+first paint, however slowly the scene loads, and the switch to the live
+canvas does not jump. "Baştan başla" / "Start over" returns to the sealed
+front step by step. The visitor's place (the face up, how far the sheet is
+out, or an inspection step) is kept in session storage, so switching
+language reopens the same state.
 
 The inspection moves the camera to the selected row, raises its marks and
 holds the legend, prints the bits and bytes, then decodes the run and
 highlights the reported finding. An inspection started mid-sequence
-restarts from the open sheet. Pause holds the current step.
+restarts from the sheet at rest. Pause holds the current step.
 
 The view can be turned and tilted within small limits by dragging, or with
 the arrow keys when the view has focus. Home or Escape resets it, as does
 the reset button. Mouse wheel and vertical touch movement keep scrolling
-the page. With reduced motion, there is no arrival and GSAP is not loaded:
-the button shows the sealed, open and four inspection states without
-movement. Without WebGL, or if the WebGL context is lost, the button swaps
-the sealed poster for a still of the open sheet and then advances the three
-HTML highlights. With JavaScript disabled, the sealed poster, excerpt,
+the page; only touch on the sheet's edge moves the sheet. With reduced
+motion, GSAP is not loaded and each choice lands on its result: the turned
+envelope, the open flap with the edge out, the sheet out, and the four
+inspection states. The edge can still be dragged. Without WebGL, or if the
+WebGL context is lost, "Zarfı aç" swaps the sealed poster for a still of
+the sheet out, and the inspection advances the three HTML highlights. With JavaScript disabled, the sealed poster, excerpt,
 legend, decoder and finding are all present. Authoring sources for the
 envelope, the vendored subset, the baked textures and the posters are in
 [authoring](authoring/README.md).

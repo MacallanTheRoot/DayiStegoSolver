@@ -18,7 +18,6 @@
   <link rel="alternate" hreflang="x-default" href="https://macallantheroot.github.io/DayiStegoSolver/">
   <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./letter-intro.js"></script>
   <script src="./script.js" defer></script>
   <script src="./motion.js" defer></script>
   <script src="./specimen.js" defer></script>
@@ -60,15 +59,19 @@
         <figcaption class="specimen-head" data-specimen-input><span class="specimen-kicker">Synthetic scan specimen</span> <code id="specimen-file">whitespace-positive.txt</code> <span class="specimen-size">243 bytes</span></figcaption>
         <div class="specimen-image" data-specimen-stage>
           <img src="./assets/letter-closed.webp" width="1280" height="960" alt="" data-open-src="./assets/letter-open.webp">
-          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Select the envelope to open it. Drag the view or use the arrow keys to tilt and turn it; Home resets it.</p>
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Select the envelope to turn or open it; drag the sheet’s edge to pull it out. Drag the view or use the arrow keys to tilt and turn it; Home resets it.</p>
         </div>
         <div class="specimen-controls">
           <p class="specimen-progress" role="status" data-specimen-status hidden></p>
-          <button type="button" data-specimen-replay hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg> <span>Open envelope</span></button>
+          <div class="specimen-choices">
+            <button type="button" data-specimen-choice="first" hidden>Turn envelope</button>
+            <button type="button" data-specimen-choice="second" hidden>Open envelope</button>
+            <a class="specimen-choice" href="#reports" data-specimen-report hidden>See the report</a>
+          </div>
           <button type="button" class="specimen-secondary" data-specimen-restart hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4 3.5v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.5 3.5v9l-7-4.5z" fill="currentColor"/></svg> <span>Start over</span></button>
           <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Pause</span></button>
           <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Reset view</span></button>
-          <div hidden data-specimen-labels data-closed-hint="The envelope is sealed. Use “Open envelope” to open it." data-ready-hint="The sheet is out of the envelope. Inspect the line in four steps." data-reduced-hint="The sheet is out of the envelope. Inspect the line in four steps, without motion." data-static-hint="The sheet is out of the envelope. Inspect the line in three steps, without motion." data-open-label="Open envelope" data-play-label="Inspect the line" data-replay-label="Replay" data-next-label="Next step" data-pause-label="Pause" data-resume-label="Resume" data-stage-label="3D view of the document"><span data-step="input">Input file</span><span data-step="excerpt">Selected row</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported flag</span></div>
+          <div hidden data-specimen-labels data-front-hint="The envelope lies front up. Turn it over, or open it directly." data-back-hint="The back shows the flap and, through the window, the file name." data-open-hint="The flap is open and the sheet’s edge is out. Drag the edge, or use “Pull out the sheet”." data-partial-hint="The sheet is partly out. Take hold of the edge again, or use “Pull out the sheet” to finish." data-closed-hint="The envelope is sealed. Use “Open envelope” to open it." data-ready-hint="The sheet is out of the envelope. Inspect the line in four steps, or see the report." data-reduced-hint="The sheet is out of the envelope. Inspect the line in four steps without motion, or see the report." data-static-hint="The sheet is out of the envelope. Inspect the line in three steps without motion, or see the report." data-turn-label="Turn envelope" data-front-label="Show the front" data-open-label="Open envelope" data-pull-label="Pull out the sheet" data-close-label="Close envelope" data-play-label="Inspect the line" data-replay-label="Inspect again" data-next-label="Next step" data-pause-label="Pause" data-resume-label="Resume" data-stage-label="3D view of the document"><span data-step="input">Input file</span><span data-step="excerpt">Selected row</span><span data-step="pattern">Spaces and tabs</span><span data-step="decoder">Whitespace decoder</span><span data-step="finding">Reported flag</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
@@ -291,6 +294,7 @@ Report written: demo-report.json</code></pre>
           <div><dt>Input file <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
           <div><dt>Detector <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
         </dl>
+        <p class="proof-back"><a class="plain-link" href="#overview">Back to the document <span aria-hidden="true">↑</span></a></p>
         <details class="proof-json">
           <summary>Show the JSON fields</summary>
           <pre tabindex="0" aria-label="JSON report from the same scan"><code>{

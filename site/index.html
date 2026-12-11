@@ -18,7 +18,6 @@
   <link rel="alternate" hreflang="x-default" href="https://macallantheroot.github.io/DayiStegoSolver/">
   <link rel="icon" href="./assets/dayi-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./letter-intro.js"></script>
   <script src="./script.js" defer></script>
   <script src="./motion.js" defer></script>
   <script src="./specimen.js" defer></script>
@@ -60,15 +59,19 @@
         <figcaption class="specimen-head" data-specimen-input><span class="specimen-kicker">Sentetik tarama örneği</span> <code id="specimen-file">whitespace-positive.txt</code> <span class="specimen-size">243 bayt</span></figcaption>
         <div class="specimen-image" data-specimen-stage>
           <img src="./assets/letter-closed.webp" width="1280" height="960" alt="" data-open-src="./assets/letter-open.webp">
-          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Açmak için zarfa tıkla. Görünümü sürükleyerek ya da ok tuşlarıyla eğip döndür; Home tuşu sıfırlar.</p>
+          <p class="specimen-stage-hint" id="specimen-hint" data-specimen-hint hidden>Zarfa tıklayarak çevir ya da aç; kâğıdın kenarını sürükleyerek çek. Görünümü sürükleyerek ya da ok tuşlarıyla eğip döndür; Home tuşu sıfırlar.</p>
         </div>
         <div class="specimen-controls">
           <p class="specimen-progress" role="status" data-specimen-status hidden></p>
-          <button type="button" data-specimen-replay hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg> <span>Zarfı aç</span></button>
-          <button type="button" class="specimen-secondary" data-specimen-restart hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4 3.5v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.5 3.5v9l-7-4.5z" fill="currentColor"/></svg> <span>Baştan oynat</span></button>
+          <div class="specimen-choices">
+            <button type="button" data-specimen-choice="first" hidden>Zarfı çevir</button>
+            <button type="button" data-specimen-choice="second" hidden>Zarfı aç</button>
+            <a class="specimen-choice" href="#reports" data-specimen-report hidden>Raporu gör</a>
+          </div>
+          <button type="button" class="specimen-secondary" data-specimen-restart hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4 3.5v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.5 3.5v9l-7-4.5z" fill="currentColor"/></svg> <span>Baştan başla</span></button>
           <button type="button" class="specimen-secondary" data-specimen-pause hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg> <span>Duraklat</span></button>
           <button type="button" class="specimen-secondary" data-specimen-reset hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3.6 8a4.4 4.4 0 1 0 1.3-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.4v3.3h3.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>Görünümü sıfırla</span></button>
-          <div hidden data-specimen-labels data-closed-hint="Zarf mühürlü. Açmak için “Zarfı aç” düğmesini kullan." data-ready-hint="Belge zarftan çıktı. Satırı dört adımda incele." data-reduced-hint="Belge zarftan çıktı. Satırı hareketsiz dört adımda incele." data-static-hint="Belge zarftan çıktı. Satırı hareketsiz üç adımda incele." data-open-label="Zarfı aç" data-play-label="Satırı incele" data-replay-label="Yeniden oynat" data-next-label="Sonraki adım" data-pause-label="Duraklat" data-resume-label="Sürdür" data-stage-label="Belgenin 3B görünümü"><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Seçili satır</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan flag</span></div>
+          <div hidden data-specimen-labels data-front-hint="Zarf ön yüzü üstte duruyor. Çevirebilir ya da doğrudan açabilirsin." data-back-hint="Arka yüzde kapak ve pencereden dosya adı görünüyor." data-open-hint="Kapak açık, kâğıdın kenarı dışarıda. Kenarı sürükle ya da “Kâğıdı çek” düğmesini kullan." data-partial-hint="Kâğıdın bir kısmı dışarıda. Kenarı yeniden tutabilir ya da “Kâğıdı çek” ile tamamlayabilirsin." data-closed-hint="Zarf mühürlü. Açmak için “Zarfı aç” düğmesini kullan." data-ready-hint="Belge zarftan çıktı. Satırı dört adımda incele ya da raporu gör." data-reduced-hint="Belge zarftan çıktı. Satırı hareketsiz dört adımda incele ya da raporu gör." data-static-hint="Belge zarftan çıktı. Satırı hareketsiz üç adımda incele ya da raporu gör." data-turn-label="Zarfı çevir" data-front-label="Ön yüzü göster" data-open-label="Zarfı aç" data-pull-label="Kâğıdı çek" data-close-label="Zarfı kapat" data-play-label="Satırı incele" data-replay-label="Yeniden incele" data-next-label="Sonraki adım" data-pause-label="Duraklat" data-resume-label="Sürdür" data-stage-label="Belgenin 3B görünümü"><span data-step="input">Girdi dosyası</span><span data-step="excerpt">Seçili satır</span><span data-step="pattern">Boşluklar ve sekmeler</span><span data-step="decoder">Boşluk çözümleyicisi</span><span data-step="finding">Raporlanan flag</span></div>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/commit/b23a7721779068c35f81bcc9c370bcc210912017">main · v4.5.2 · b23a772</a>
         </div>
         <div class="specimen-excerpt" data-specimen-pattern>
@@ -291,6 +294,7 @@ Rapor yazıldı: demo-report.json</code></pre>
           <div><dt>Dosya <code>meta.target_file</code></dt><dd><code>whitespace-positive.txt</code></dd></div>
           <div><dt>Algılayan kaynak <code>flag_attribution</code></dt><dd><code>text_stego:whitespace&gt;binary</code></dd></div>
         </dl>
+        <p class="proof-back"><a class="plain-link" href="#overview">Belgeye dön <span aria-hidden="true">↑</span></a></p>
         <details class="proof-json">
           <summary>JSON alanlarını göster</summary>
           <pre tabindex="0" aria-label="Aynı taramanın JSON raporu"><code>{

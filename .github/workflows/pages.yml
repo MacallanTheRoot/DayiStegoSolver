@@ -38,7 +38,6 @@ jobs:
             styles.css
             script.js
             motion.js
-            letter-intro.js
             specimen.js
             specimen-3d.js
             assets/dayi-mark.svg
@@ -68,8 +67,8 @@ jobs:
             install -D -m 0644 -- "$source" "$staged/$file"
           done
           count=$(find "$staged" -type f -printf '.' | wc -c)
-          if [[ "$count" -ne 25 ]]; then
-            printf 'Expected 25 site files, found %s\n' "$count" >&2
+          if [[ "$count" -ne 24 ]]; then
+            printf 'Expected 24 site files, found %s\n' "$count" >&2
             exit 1
           fi
 

@@ -57,7 +57,9 @@ implemented site.
 The envelope and its listing are the warm elements of the first screen.
 The stage has no card: the canvas is transparent over a soft pool of light
 that fades into the page colour, and the desk only adds shadows. The
-envelope is manila; its seal carries the Dayı mark. In the
+envelope is manila; its seal and the small mark on its front carry the
+Dayı mark. The forward choice at each point (turn, pull out, inspect) has
+the mint border; the other choice is plain. In the
 specimen, a space is a neutral round dot (`--ink-200` in HTML) and a tab is a
 sky-blue arrow (`--sky-300`), so shape and colour both tell them apart.
 Mint frames the selected row, as it marks selection elsewhere. Amber is kept
