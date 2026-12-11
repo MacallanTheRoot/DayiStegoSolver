@@ -1020,3 +1020,7 @@ summary:hover { color: var(--link-text-hover); }
   .specimen-excerpt { grid-template-columns: minmax(0, 1fr); }
   .specimen-controls > a { margin-inline-start: 0; }
 }
+
+@media (max-width: 22rem) {
+  .site-nav { gap: 0 var(--space-2); }
+}
