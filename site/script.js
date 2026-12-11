@@ -47,7 +47,6 @@ if (copyStatus && navigator.clipboard) {
     let timer;
     button.addEventListener("click", async () => {
       window.clearTimeout(timer);
-      window.clearTimeout(statusTimer);
       try {
         await navigator.clipboard.writeText(block.querySelector("code").textContent);
         button.textContent = labels.copiedLabel;
@@ -60,6 +59,9 @@ if (copyStatus && navigator.clipboard) {
         button.textContent = labels.copyLabel;
         button.removeAttribute("data-copied");
       }, 2400);
+      // Cleared when this copy completes, so an earlier pending copy's
+      // timer cannot outlive it.
+      window.clearTimeout(statusTimer);
       statusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2400);
     });
     const wrap = document.createElement("div");

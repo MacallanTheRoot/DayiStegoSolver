@@ -433,6 +433,10 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       drag = { x: event.clientX, y: event.clientY, yaw: scene.state.yaw, tilt: scene.state.tilt, touch: event.pointerType !== "mouse", moved: false };
     });
     stage.addEventListener("pointermove", (event) => {
+      if (!scene) {
+        drag = null;
+        return;
+      }
       if (!drag) {
         if (event.pointerType === "mouse" && scene) {
           stage.dataset.specimenHover = !busy && actionFor(scene.pick(event.clientX, event.clientY)) ? "part" : "";
