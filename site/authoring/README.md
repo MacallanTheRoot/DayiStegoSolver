@@ -72,3 +72,33 @@ read back from the transparent canvas in Firefox at 1280 × 960, device pixel
 ratio 1, and encoded with `ffmpeg -c:v libwebp -quality 78 -pix_fmt
 yuva420p`. Recapture them after changing the envelope or sheet camera,
 lighting or materials.
+
+## Denetim Kulübesi (prototype)
+
+`kulube_build.py` models the hero's booth in Blender 4.5 LTS: the counter,
+posts, sign board, shelves, radio, tile and red awnings; Dayı with his arms
+crossed (trench-coat collar, grey side-swept hair, aviators with separate
+lens meshes, a pala moustache with curled ends); the desk lamp and the tulip
+tea glass. Units are inches, as in `../specimen-3d.js`; every part is one
+named mesh with a planar UV and its transforms applied, and the runtime
+gives each part its material by name. The script also renders the rainy
+street seen past the booth.
+
+```sh
+OUT=$(mktemp -d)
+blender -b --factory-startup -noaudio --python-exit-code 1 \
+  --python "$REPO/site/authoring/kulube_build.py" -- "$OUT" &&
+cp "$OUT/kulube.glb" "$REPO/site/assets/kulube.glb" &&
+ffmpeg -i "$OUT/kulube-backdrop.png" -c:v libwebp -quality 72 -pix_fmt yuv420p "$REPO/site/assets/kulube-backdrop.webp"
+```
+
+`kulube.webp` (1400 × 1050) and `kulube-mobile.webp` (780 × 624) are the
+live scene's own first frame at 1440 × 900 and 390 × 844, device pixel ratio
+2, read back with the stage's edge mask switched off; they are the first
+paint and the view without WebGL.
+
+The subset adds `PointLight`, `LineSegments`, `LineBasicMaterial`,
+`AdditiveBlending` and `Color` for the booth's lights, rain and lightning.
+
+`night_watch.py` is the earlier night-desk study (a still of Dayı's
+profile, the tea and the pencil line); its renders are no longer used.

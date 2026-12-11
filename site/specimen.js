@@ -1,6 +1,13 @@
 "use strict";
 
 // Hero letter controller. The HTML figure is complete without scripts.
+// "Dayı'nın Gece Nöbeti": the figure opens at the Denetim Kulübesi booth in
+// the rain (authoring/kulube_build.py), Dayı behind the counter and "DOSYA
+// 001" within reach. The still of that view is the first paint and the
+// view without WebGL. "Zarfı aç", or the envelope itself, runs one movement:
+// the envelope slides to the visitor, the red clasp comes loose, the flap
+// opens and the sheet comes out to the middle of the view, where the
+// inspection continues on the same sheet, right of Dayı's pencil line.
 // With WebGL, a realtime scene (specimen-3d.js, three.js subset) replaces
 // the poster with the same envelope at rest, front up. Nothing moves until
 // the visitor acts: turn the envelope, open it, draw the sheet out by its
@@ -58,7 +65,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const pause = specimen.querySelector("[data-specimen-pause]");
   const resetView = specimen.querySelector("[data-specimen-reset]");
   const stage = specimen.querySelector("[data-specimen-stage]");
-  const poster = stage.querySelector("img");
+  const poster = stage.querySelector("img[data-open-src]");
+  const plate = stage.querySelector("[data-specimen-plate]");
+  const note = stage.querySelector("[data-specimen-note]");
   const hint = specimen.querySelector("[data-specimen-hint]");
   const status = specimen.querySelector("[data-specimen-status]");
   const labelHost = specimen.querySelector("[data-specimen-labels]");
@@ -72,7 +81,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // Inspection steps in the realtime view, and the scene state each settles on.
   const sceneSteps = ["excerpt", "pattern", "decoder", "finding"];
   const inspection = { band: 0, lift: 0, bits: 0, wave: 0, decode: 0 };
-  const out = { turn: 0, flap: 1, slide: 1, grip: 0, settle: 1, shot: 1, ...inspection };
+  const out = { turn: 0, flap: 1, slide: 1, grip: 0, settle: 1, shot: 1, approach: 1, seal: 1, view: 1, ...inspection };
+  // The booth's opening view: the envelope waits on the counter, sealed.
+  const desk = { ...out, turn: 0, flap: 0, slide: 0, settle: 0, shot: 0, approach: 0, seal: 0, view: 0 };
   const settled = {
     "": out,
     excerpt: { ...out, shot: 2, band: 1 },
@@ -87,10 +98,12 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // phase: sealed, open (the sheet's edge or more of it out) or out.
   // face: which side of the sealed envelope is up.
   const saved = readPlace();
-  let phase = ["sealed", "open", "out"].includes(saved?.phase) ? saved.phase : "sealed";
-  let face = phase === "sealed" && saved?.face !== "back" ? "front" : "back";
+  // At the booth: the envelope waits on the counter, flap side up.
+  let atDesk = Boolean(plate) && (!saved || saved.desk === true);
+  let phase = atDesk ? "sealed" : ["sealed", "open", "out"].includes(saved?.phase) ? saved.phase : "sealed";
+  let face = atDesk || (phase === "sealed" && saved?.face === "back") ? "back" : phase === "sealed" ? "front" : "back";
   let slide = phase === "open" ? Math.min(0.96, Math.max(edge, Number(saved?.slide) || edge)) : 0;
-  let current = phase === "out" && [...sceneSteps, ...htmlSteps].includes(saved?.step) ? saved.step : "";
+  let current = !atDesk && phase === "out" && [...sceneSteps, ...htmlSteps].includes(saved?.step) ? saved.step : "";
   // The realtime choices are offered as soon as a scene can be expected.
   let realtime = webglAvailable() && !navigator.connection?.saveData;
   let scene = null;
@@ -105,13 +118,32 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const animated = () => live() && library && !reducedMotion.matches;
 
   function stateFor() {
+    if (atDesk) return desk;
     if (phase === "sealed") return { ...out, turn: face === "front" ? 1 : 0, flap: 0, slide: 0, settle: 0, shot: 0 };
     if (phase === "open") return { ...out, flap: 1, slide, settle: 0, shot: 0 };
     return settled[current] ?? out;
   }
 
   function remember() {
-    savePlace({ phase, face, slide, step: current });
+    savePlace({ phase, face, slide, step: current, desk: atDesk });
+  }
+
+  function setDesk(value) {
+    atDesk = value;
+    specimen.toggleAttribute("data-specimen-desk", value);
+  }
+
+  // The margin note: over the still at the desk, then on the live sheet
+  // while the selected line is the step; it is the page's annotation, not
+  // part of the file.
+  function placeNote() {
+    if (!note) return;
+    const shown = !atDesk && live() && phase === "out" && current === "excerpt" && scene;
+    note.hidden = !shown;
+    if (!shown) return;
+    const [x, y] = scene.pencil();
+    note.style.setProperty("--note-left", `${x.toFixed(1)}px`);
+    note.style.setProperty("--note-top", `${y.toFixed(1)}px`);
   }
 
   function show(step) {
@@ -127,7 +159,8 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     const steps = live() ? sceneSteps : htmlSteps;
     const index = steps.indexOf(step);
     const label = !live() && step === "pattern" ? labels.get("decoder") : labels.get(step);
-    if (phase === "sealed") status.textContent = !realtime ? text.closedHint : face === "front" ? text.frontHint : text.backHint;
+    if (atDesk) status.textContent = text.deskHint;
+    else if (phase === "sealed") status.textContent = !realtime ? text.closedHint : face === "front" ? text.frontHint : text.backHint;
     else if (phase === "open") status.textContent = slide > edge + 0.02 ? text.partialHint : text.openHint;
     else if (index >= 0) status.textContent = `${index + 1}/${steps.length} · ${label}`;
     else if (!live()) status.textContent = text.staticHint;
@@ -136,7 +169,11 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
 
   // Two choices at a time, next to the object.
   function setControls() {
-    if (phase === "sealed") {
+    if (atDesk) {
+      first.hidden = true;
+      second.hidden = false;
+      second.textContent = text.openLabel;
+    } else if (phase === "sealed") {
       first.hidden = !realtime;
       second.hidden = false;
       first.textContent = face === "front" ? text.turnLabel : text.frontLabel;
@@ -152,13 +189,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       first.textContent = !current ? text.playLabel : !animated() ? text.nextLabel : text.replayLabel;
     }
     report.hidden = phase !== "out";
-    restart.hidden = phase === "sealed" && (face === "front" || !realtime);
+    restart.hidden = atDesk || (phase === "sealed" && (face === "front" || !realtime));
     for (const control of [first, second, restart]) control.setAttribute("aria-disabled", String(busy));
     // A control that has just gone away hands focus to the next choice.
     if (specimen.contains(document.activeElement) && document.activeElement.hidden) first.focus();
     if (!live()) poster.src = phase === "sealed" ? posters.sealed : posters.out;
     stage.dataset.specimenHover = "";
     placeGrip();
+    placeNote();
   }
 
   function hidePause() {
@@ -167,7 +205,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   }
 
   // One action, one movement; the controls wait until it has settled.
-  function move(build, { inspecting = false } = {}) {
+  function move(build, { inspecting = false, then = null } = {}) {
     timeline?.kill();
     orbitTween?.kill();
     Object.assign(scene.state, { yaw: 0, tilt: 0 });
@@ -182,6 +220,8 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
         show(current);
         setControls();
         remember();
+        updateAmbient();
+        then?.();
       },
     });
     build(line, (vars, duration, ease, at) => line.to(state, { ...vars, duration, ease }, at));
@@ -212,13 +252,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   }
 
   function turn() {
-    if (busy || phase !== "sealed" || !realtime) return;
+    if (busy || atDesk || phase !== "sealed" || !realtime) return;
     face = face === "front" ? "back" : "front";
     if (!animated()) return jump();
     move((line, to) => to({ turn: face === "front" ? 1 : 0 }, 1.0, "power2.inOut", 0));
   }
 
   function openEnvelope() {
+    if (atDesk) return deliver();
     if (busy || phase !== "sealed") return;
     const turning = face === "front";
     face = "back";
@@ -500,7 +541,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
         reducedMotion.matches ? null : loadLibrary().then((value) => { library = value; }).catch(() => {}),
       ]);
       const compact = window.matchMedia("(max-width: 45rem)").matches;
-      scene = await createSpecimenScene(stage, { assetBase: new URL("./assets/", base), compact });
+      scene = await createSpecimenScene(stage, { assetBase: new URL("./assets/", base), compact, booth: Boolean(plate) });
       edge = scene.edge;
       if (phase === "out" && !sceneSteps.includes(current)) current = "";
       Object.assign(scene.state, stateFor());
@@ -514,8 +555,10 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
           hint.hidden = false;
           show(current);
           setControls();
+          updateAmbient();
         }
         if (pulling || !busy) placeGrip();
+        placeNote();
       };
       stage.addEventListener("specimen-context-lost", () => {
         timeline?.kill();
@@ -549,6 +592,82 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const sceneSettled = async () => {
     if (scenePromise && !scene) await scenePromise;
   };
+  // One movement from the booth to the sheet. The view holds on the booth
+  // while the envelope slides to the front edge; the clasp comes loose, the
+  // flap opens, the sheet comes out towards the visitor and the view follows
+  // it to the middle, where the inspection continues.
+  async function deliver() {
+    if (busy || !atDesk) return;
+    if (realtime && !scene) {
+      busy = true;
+      status.textContent = text.preparingHint;
+      await loadScene();
+      if (scene) {
+        await new Promise((resolve) => {
+          const check = () => (live() || !scene ? resolve() : requestAnimationFrame(check));
+          check();
+        });
+      }
+      busy = false;
+    }
+    setDesk(false);
+    phase = "out";
+    face = "back";
+    slide = 0;
+    current = "";
+    if (!live()) {
+      // Without the scene: the HTML file inspection, one step at a time.
+      useHtmlSteps();
+      inspect();
+      return;
+    }
+    if (!animated()) {
+      // Reduced motion: straight to the readable sheet, no lightning.
+      return jump();
+    }
+    move((line, to) => {
+      to({ approach: 1 }, 1.7, "power2.inOut", 0);
+      to({ seal: 1 }, 0.75, "power1.inOut", 1.55);
+      to({ flap: 1 }, 0.85, "power2.inOut", 1.95);
+      to({ slide: 1 }, 1.7, "power2.inOut", 2.55);
+      to({ view: 1 }, 2.4, "power2.inOut", 2.85);
+      to({ shot: 1 }, 2.4, "power2.inOut", 2.85);
+      to({ settle: 1 }, 0.7, "power1.out", 4.05);
+    }, { then: () => inspect() });
+  }
+
+  // Back to the booth: envelope, flap, sheet and view return together.
+  function backToDesk() {
+    if (busy) return;
+    timeline?.kill();
+    hidePause();
+    current = "";
+    setDesk(true);
+    phase = "sealed";
+    face = "back";
+    slide = 0;
+    if (!live() || !animated()) {
+      if (live()) {
+        Object.assign(scene.state, desk);
+        scene.invalidate();
+      }
+      show("");
+      setControls();
+      remember();
+      updateAmbient();
+      return;
+    }
+    move((line, to) => {
+      to({ ...desk, yaw: 0, tilt: 0 }, 1.8, "power2.inOut", 0);
+    });
+  }
+
+  // Rain, steam and lightning only while the booth can be seen.
+  let stageVisible = false;
+  function updateAmbient() {
+    scene?.setAmbient?.(stageVisible && !document.hidden && !reducedMotion.matches && atDesk);
+  }
+
   first.addEventListener("click", async () => {
     await sceneSettled();
     if (phase === "sealed") turn();
@@ -556,6 +675,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     else inspect();
   });
   second.addEventListener("click", async () => {
+    if (atDesk) return deliver();
     await sceneSettled();
     if (phase === "sealed") openEnvelope();
     else if (phase === "open") closeEnvelope();
@@ -597,6 +717,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   });
   restart.addEventListener("click", async () => {
     await sceneSettled();
+    if (plate) return backToDesk();
     startOver();
   });
   pause.addEventListener("click", togglePause);
@@ -621,6 +742,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   setControls();
   status.hidden = false;
 
+  setDesk(atDesk);
+  show(current);
+  new IntersectionObserver((entries) => {
+    stageVisible = entries.some((entry) => entry.isIntersecting);
+    updateAmbient();
+  }).observe(stage);
+  document.addEventListener("visibilitychange", updateAmbient);
+  reducedMotion.addEventListener("change", updateAmbient);
   if (realtime) {
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;

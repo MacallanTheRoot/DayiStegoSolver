@@ -5,7 +5,8 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Object3D,
   BufferGeometry, BufferAttribute, PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
   MeshStandardMaterial, MeshBasicMaterial, ShadowMaterial, CanvasTexture, Texture,
-  HemisphereLight, SpotLight, DirectionalLight, Vector2, Vector3, Raycaster, MathUtils,
+  HemisphereLight, SpotLight, DirectionalLight, PointLight, Vector2, Vector3, Raycaster, MathUtils,
+  LineSegments, LineBasicMaterial, AdditiveBlending, Color,
   SRGBColorSpace, NoColorSpace, PCFShadowMap, NeutralToneMapping, RepeatWrapping,
   FrontSide, BackSide, DoubleSide,
 } from "./assets/vendor/three-0.187.0.subset.min.js";
@@ -57,6 +58,10 @@ const cells = [...RUN].map((symbol, index) => {
   return { symbol, index, byte: Math.floor(index / 8), x, z: ROW_Z[row], selected: index < 16 };
 });
 const SELECTED = { x0: cells[0].x - CELL / 2, x1: cells[15].x + CELL / 2, z: ROW_Z[0] };
+// Dayı's pencil stroke where the visible sentence ends (column 34): the
+// same stroke as in the night-desk still (authoring/night_watch.py).
+// Inspection starts to its right.
+const PENCIL = { x: SELECTED.x0 + 0.02, top: ROW_Z[0] - 0.78, bottom: ROW_Z[0] + 0.46 };
 
 const INK = "#1d2a2b";
 const DECODE_INK = "#9a4b12";
@@ -76,10 +81,25 @@ export const FRAMES = {
   envelope: { target: [CENTRE.x, 0, -4.1], fit: [21, 19.6], az: -0.14, el: 0.98, fov: 32, light: [CENTRE.x - 1, 0, -4, 1.75, 0.66, 0.42] },
   pull: { target: [CENTRE.x, 0, 1.6], fit: [22, 25.8], az: -0.12, el: 1.08, fov: 32, light: [CENTRE.x - 0.5, 0, 0.5, 1.75, 0.66, 0.36] },
   ready: { target: [4.7, 0, 1.15], fit: [8.6, 5.4], az: -0.2, el: 0.96, fov: 30, light: [5.2, 0, 1.2, 1.3, 0.56, 0.3] },
-  row: { target: [SELECTED.x0 + 0.78, 0, SELECTED.z + 0.03], fit: [2.15, 0.9], az: -0.24, el: 0.8, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
+  row: { target: [SELECTED.x0 + 0.72, 0, SELECTED.z + 0.03], fit: [2.3, 0.9], az: -0.24, el: 0.8, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
   resolve: { target: [3.3, 0, 2.55], fit: [6.0, 2.3], az: -0.14, el: 1.02, fov: 28, light: [4.2, 0, 2.2, 1, 0.5, 0] },
 };
 const SHOTS = [null, FRAMES.ready, FRAMES.row, FRAMES.resolve];
+
+// Denetim Kulübesi (authoring/kulube_build.py): the booth around the
+// envelope, seen from the pavement under the rain. `height` fits the view
+// vertically for this near-level shot. `view` mixes from it to the shots
+// above as the sheet comes out.
+const BOOTH = {
+  wide: { target: [CENTRE.x, 24, -12], fit: [104, 0], height: 0, az: 0, el: 0.07, fov: 48, light: [CENTRE.x - 4, 0, -12, 2.1, 0.95, 0.18] },
+  compact: { target: [CENTRE.x + 2, 14, -14], fit: [46, 0], height: 0, az: 0, el: 0.1, fov: 46, light: [CENTRE.x - 4, 0, -12, 2.1, 0.95, 0.18] },
+};
+// Where the envelope waits on the counter, before it slides to the visitor.
+const APPROACH = 12;
+// It is pushed across at a slight angle and straightens as it arrives.
+const APPROACH_YAW = -0.17;
+const COLOR_LAMP = new Color("#ffb46a");
+const COLOR_KEY = new Color("#fff4e4");
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
 
 const ease = (t) => t * t * (3 - 2 * t);
@@ -153,6 +173,20 @@ function printTexture(width) {
     const [x, z] = at(LEFT + column * CELL, ROW_Z[0] + 0.035);
     context.fillText(character, x + (CELL * scale - context.measureText(character).width) / 2, z);
   });
+  // Graphite: a soft-pressed stroke, a little uneven, as in the still.
+  context.globalAlpha = 0.82;
+  context.strokeStyle = "#45474d";
+  context.lineCap = "round";
+  context.lineWidth = 0.075 * scale;
+  context.beginPath();
+  for (let step = 0; step <= 12; step += 1) {
+    const t = step / 12;
+    const [x, z] = at(PENCIL.x + 0.012 * Math.sin(t * 5.1) + 0.006 * t, PENCIL.top + (PENCIL.bottom - PENCIL.top) * t);
+    if (step === 0) context.moveTo(x, z);
+    else context.lineTo(x, z);
+  }
+  context.stroke();
+  context.globalAlpha = 1;
   return element;
 }
 
@@ -302,7 +336,7 @@ function drawSeal(context, x, y, radius, mirrored = false) {
 // gum strip along the tip. Canvas y runs from the crease (0) to the tip, so
 // the outside, seen folded over, shows the canvas mirrored top to bottom.
 const FLAP_UV = { w: ENVELOPE.w, h: 4.65 };
-function flapTexture(fibres, inside) {
+function flapTexture(fibres, inside, stamped = false) {
   const scale = 132;
   const element = canvas(Math.round(FLAP_UV.w * scale), Math.round(FLAP_UV.h * scale));
   const context = element.getContext("2d");
@@ -323,8 +357,106 @@ function flapTexture(fibres, inside) {
     context.beginPath();
     context.ellipse(middle, tip, 4.2 * scale, 0.55 * scale, 0, Math.PI, Math.PI * 2);
     context.fill();
+  } else if (stamped) {
+    drawStamp(context, middle, tip * 0.42, scale);
   } else {
     drawSeal(context, middle, tip, SEAL.r * scale, true);
+  }
+  return element;
+}
+
+// "DOSYA 001": a red rubber stamp on the flap, where the seal used to be.
+function drawStamp(context, x, y, scale) {
+  context.save();
+  context.translate(x, y);
+  context.rotate(-0.06);
+  context.scale(1, -1);
+  context.globalAlpha = 0.82;
+  context.strokeStyle = "#a3201c";
+  context.fillStyle = "#a3201c";
+  context.lineWidth = 0.09 * scale;
+  context.strokeRect(-2.6 * scale, -0.62 * scale, 5.2 * scale, 1.24 * scale);
+  context.font = `700 ${0.86 * scale}px "JetBrains Mono", monospace`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("DOSYA 001", 0, 0.05 * scale);
+  context.restore();
+}
+
+function signTexture() {
+  const element = canvas(1024, 180);
+  const context = element.getContext("2d");
+  context.fillStyle = "#d8cfb8";
+  context.fillRect(0, 0, 1024, 180);
+  context.strokeStyle = "#5c4a33";
+  context.lineWidth = 10;
+  context.strokeRect(10, 10, 1004, 160);
+  context.fillStyle = "#1d1a16";
+  context.font = `700 104px "Instrument Sans", sans-serif`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("DENETİM KULÜBESİ", 512, 96);
+  return element;
+}
+
+function tileTexture() {
+  const element = canvas(256, 256);
+  const context = element.getContext("2d");
+  context.fillStyle = "#e9e6dc";
+  context.fillRect(0, 0, 256, 256);
+  context.strokeStyle = "#1d4f8f";
+  context.lineWidth = 10;
+  context.strokeRect(14, 14, 228, 228);
+  context.fillStyle = "#1d4f8f";
+  context.beginPath();
+  context.ellipse(128, 120, 34, 62, 0, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#b3262b";
+  context.beginPath();
+  context.ellipse(128, 104, 16, 30, 0, 0, Math.PI * 2);
+  context.fill();
+  return element;
+}
+
+function saucerTexture() {
+  const element = canvas(256, 32);
+  const context = element.getContext("2d");
+  for (let i = 0; i < 16; i += 1) {
+    context.fillStyle = i % 2 ? "#f1ece4" : "#b3262b";
+    context.fillRect(i * 16, 0, 16, 32);
+  }
+  return element;
+}
+
+// Soft puff for the steam over the tea.
+function puffTexture() {
+  const element = canvas(64, 64);
+  const context = element.getContext("2d");
+  const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, "rgba(255,255,255,0.55)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 64, 64);
+  return element;
+}
+
+// One forked bolt, far away over the water.
+function boltTexture() {
+  const element = canvas(256, 512);
+  const context = element.getContext("2d");
+  const path = [[150, 0], [128, 120], [150, 150], [104, 290], [128, 310], [70, 512]];
+  for (const [width, alpha] of [[18, 0.12], [7, 0.4], [2.4, 1]]) {
+    context.strokeStyle = `rgba(214, 222, 255, ${alpha})`;
+    context.lineWidth = width;
+    context.lineJoin = "round";
+    context.beginPath();
+    path.forEach(([x, y], index) => (index ? context.lineTo(x, y) : context.moveTo(x, y)));
+    context.stroke();
+    context.beginPath();
+    context.moveTo(104, 290);
+    context.lineTo(60, 360);
+    context.lineTo(70, 420);
+    context.stroke();
   }
   return element;
 }
@@ -419,7 +551,7 @@ function fadeStrip() {
   return element;
 }
 
-export async function createSpecimenScene(host, { assetBase, compact = false } = {}) {
+export async function createSpecimenScene(host, { assetBase, compact = false, booth = false } = {}) {
   await Promise.all([
     document.fonts.load(`600 40px "JetBrains Mono"`),
     document.fonts.load(`400 40px "JetBrains Mono"`),
@@ -430,6 +562,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     loadImage(new URL("envelope-fibres.webp", assetBase).href),
     loadMeshes(new URL("envelope.glb", assetBase).href),
   ]);
+  const [kulube, backdropImage] = booth ? await Promise.all([
+    loadMeshes(new URL("kulube.glb", assetBase).href),
+    loadImage(new URL("kulube-backdrop.webp", assetBase).href),
+    document.fonts.load(`700 40px "Instrument Sans"`).catch(() => {}),
+  ]) : [null, null];
 
   // The canvas is transparent: the desk only darkens the page with shadows,
   // so the scene sits on the page background itself.
@@ -450,14 +587,15 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   const scene = new Scene();
   // The near plane stays well away: the print inside the envelope lies only
   // 0.018 in under the panel, and depth precision has to separate them.
-  const camera = new PerspectiveCamera(28, 4 / 3, 0.8, 120);
+  const camera = new PerspectiveCamera(28, 4 / 3, 0.8, booth ? 900 : 120);
   const disposable = [];
   const own = (resource) => {
     disposable.push(resource);
     return resource;
   };
 
-  scene.add(new HemisphereLight("#e8f1ec", "#0a1416", 0.36));
+  const hemisphere = new HemisphereLight("#e8f1ec", "#0a1416", 0.36);
+  scene.add(hemisphere);
   const key = new SpotLight("#fff4e4", 3.6, 0, 0.5, 1, 0);
   key.castShadow = true;
   key.shadow.mapSize.set(compact ? 1024 : 2048, compact ? 1024 : 2048);
@@ -533,6 +671,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   seal.rotation.x = -Math.PI / 2;
   seal.position.set(0, ENVELOPE.top + 0.0004, SEAL.z - SEAL.r / 2);
   seal.receiveShadow = true;
+  seal.visible = !booth;
   envelope.add(body, film, seal);
   // The front lies under the floor panel, facing the desk until turned.
   const frontMap = own(new CanvasTexture(frontTexture(fibres)));
@@ -554,7 +693,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   flapGeometry.computeVertexNormals();
   const upward = flapGeometry.attributes.normal.getY(0) > 0;
   const flapMap = (inside) => {
-    const texture = own(new CanvasTexture(flapTexture(fibres, inside)));
+    const texture = own(new CanvasTexture(flapTexture(fibres, inside, booth)));
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = anisotropy;
     return texture;
@@ -784,7 +923,273 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   const state = {
     turn: 1, flap: 0, slide: 0, grip: 0, settle: 0,
     shot: 0, band: 0, lift: 0, bits: 0, wave: 0, decode: 0, yaw: 0, tilt: 0,
+    // Booth: the envelope's way to the visitor (1 = at the front edge), the
+    // red clasp coming loose, and the view from the booth (0) to the sheet (1).
+    approach: booth ? 0 : 1, seal: booth ? 0 : 1, view: booth ? 0 : 1,
   };
+
+  // --- Denetim Kulübesi --------------------------------------------------------
+  // Built only for the booth opening. Dayı, the tea and the lamp do not move;
+  // the rain, the steam and a rare distant lightning flash run in an ambient
+  // loop that stops whenever the stage is off screen, the tab is hidden or
+  // motion is reduced.
+  const ambience = { on: false, last: 0, next: 0, start: -1, value: 0 };
+  const sweep = { value: -1 };
+  const flashUniform = { value: 0 };
+  let rain = null;
+  let rainDrops = [];
+  const puffs = [];
+  let bolt = null;
+  let backdrop = null;
+  let moustacheMaterial = null;
+  let rim = null;
+  let bounce = null;
+  let lampGlow = null;
+  const clasp = new Group();
+  const TEA = { x: CENTRE.x + 16, y: 6.4, z: -14 };
+  if (booth) {
+    desk.visible = false;
+    const texture = (source) => {
+      const map = own(source instanceof HTMLCanvasElement ? new CanvasTexture(source) : new Texture(source));
+      map.colorSpace = SRGBColorSpace;
+      map.anisotropy = anisotropy;
+      // The authored GLB stores V from the top, as glTF does.
+      map.flipY = false;
+      map.needsUpdate = true;
+      return map;
+    };
+    const standard = (options) => own(new MeshStandardMaterial(options));
+    // Dark aviator lenses: at a flash, a cold reflection crosses both lenses
+    // along their curve and ends at their rims.
+    const lensMaterial = standard({ color: "#06080b", roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.95, side: DoubleSide });
+    lensMaterial.defines = { USE_UV: "" };
+    lensMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uSweep = sweep;
+      shader.uniforms.uFlash = flashUniform;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float uSweep;\nuniform float uFlash;")
+        .replace("#include <dithering_fragment>", `
+          float along = vUv.x * 0.78 + vUv.y * 0.6 + normal.x * 0.14;
+          float band = smoothstep(0.15, 0.0, abs(along - uSweep));
+          float rimFade = smoothstep(0.0, 0.1, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
+          gl_FragColor.rgb += vec3(0.6, 0.74, 1.0) * band * uFlash * 2.4 * rimFade;
+          #include <dithering_fragment>`);
+    };
+    moustacheMaterial = standard({ color: "#2e2823", roughness: 0.5, emissive: "#9fb4ff", emissiveIntensity: 0 });
+    const binders = ["#262626", "#3b2a1e", "#1f2a33", "#4a3a26", "#2d2d2a"];
+    const palette = [
+      [/^counter$|^counter-edge$/, { color: "#2a190f", roughness: 0.24 }],
+      [/^counter-front$|^post|^beam$|^side-|^roof$/, { color: "#163a3b", roughness: 0.62 }],
+      [/^back-wall$/, { color: "#0a1c20", roughness: 0.85 }],
+      [/^shelf|^file-box$/, { color: "#3a2414", roughness: 0.7 }],
+      [/^book/, { color: "#5a2f1c", roughness: 0.8 }],
+      [/^radio$/, { color: "#5b3a22", roughness: 0.5 }],
+      [/^radio-grille$/, { color: "#2a2724", roughness: 0.7 }],
+      [/^awning/, { color: "#8a1c1d", roughness: 0.42, side: DoubleSide }],
+      [/^coat$|^upper-arm|^forearm|^collar$/, { color: "#4b3e30", roughness: 0.88 }],
+      [/^lapel/, { color: "#58493b", roughness: 0.85, side: DoubleSide }],
+      [/^shirt$/, { color: "#1b1b1d", roughness: 0.8 }],
+      [/^hand|^neck$|^head$|^jaw$|^ear|^nose/, { color: "#7a5440", roughness: 0.62 }],
+      [/^hair|^sideburn/, { color: "#a9acad", roughness: 0.55 }],
+      [/^frame|^temple|^bridge/, { color: "#8d7748", roughness: 0.3, metalness: 0.9 }],
+      [/^lamp-(base|neck|shade)$/, { color: "#2c312e", roughness: 0.38, metalness: 0.6, side: DoubleSide }],
+      [/^pen-cup$/, { color: "#3c3b38", roughness: 0.4, metalness: 0.6 }],
+      [/^pen-red$/, { color: "#9b1f1f", roughness: 0.5 }],
+      [/^pen-gold$/, { color: "#b08a3a", roughness: 0.3, metalness: 0.8 }],
+      [/^pencil-cup$/, { color: "#c99a2e", roughness: 0.6 }],
+      [/^tea-glass$/, { color: "#ffffff", roughness: 0.04, transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide }],
+      [/^tea$/, { color: "#6a1304", emissive: "#2c0600", roughness: 0.08, transparent: true, opacity: 0.94 }],
+      [/^spoon$/, { color: "#cfc8bd", roughness: 0.25, metalness: 0.9 }],
+    ];
+    const materials = new Map();
+    const materialFor = (name) => {
+      if (/^lens-/.test(name)) return lensMaterial;
+      if (/^moustache/.test(name)) return moustacheMaterial;
+      if (/^lamp-bulb$/.test(name)) return own(new MeshBasicMaterial({ color: "#ffe2b0", toneMapped: false }));
+      if (/^sign$/.test(name)) return standard({ map: texture(signTexture()), roughness: 0.7 });
+      if (/^tile$/.test(name)) return standard({ map: texture(tileTexture()), roughness: 0.4 });
+      if (/^saucer$/.test(name)) return standard({ map: texture(saucerTexture()), roughness: 0.3 });
+      if (/^binder-(\d+)/.test(name)) return standard({ color: binders[Number(name.split("-")[1]) % binders.length], roughness: 0.7 });
+      const entry = palette.find(([pattern]) => pattern.test(name));
+      const options = entry ? entry[1] : { color: "#333333", roughness: 0.7 };
+      if (!materials.has(options)) materials.set(options, standard(options));
+      return materials.get(options);
+    };
+    const kiosk = new Group();
+    for (const [name, geometry] of Object.entries(kulube)) {
+      own(geometry);
+      const mesh = new Mesh(geometry, materialFor(name));
+      mesh.name = name;
+      if (/^counter$/.test(name)) mesh.receiveShadow = true;
+      kiosk.add(mesh);
+    }
+    scene.add(kiosk);
+
+    // The street past the booth, a far plane; the flash lifts it a little.
+    const upright = (map) => {
+      map.flipY = true;
+      return map;
+    };
+    backdrop = new Mesh(own(new PlaneGeometry(1100, 458)), own(new MeshBasicMaterial({ map: upright(texture(backdropImage)), toneMapped: false })));
+    backdrop.position.set(CENTRE.x, -29, -420);
+    scene.add(backdrop);
+    // Wet pavement in front of and around the booth, at street level.
+    const pavement = new Mesh(own(new PlaneGeometry(1200, 700)), standard({ color: "#0b0f15", roughness: 0.16, metalness: 0.2 }));
+    pavement.rotation.x = -Math.PI / 2;
+    pavement.position.set(CENTRE.x, -34, -150);
+    scene.add(pavement);
+    bolt = new Mesh(own(new PlaneGeometry(62, 124)), own(new MeshBasicMaterial({
+      map: upright(texture(boltTexture())), transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false,
+    })));
+    bolt.position.set(CENTRE.x + 240, 150, -410);
+    scene.add(bolt);
+
+    // Warm light reflected up from the counter catches the moustache's
+    // curled ends; the eyes stay in the glasses' shade.
+    bounce = new PointLight("#ff9d55", 0, 30, 1.3);
+    bounce.position.set(CENTRE.x, 7, -21);
+    lampGlow = new PointLight("#ffb46a", 0, 60, 1.1);
+    lampGlow.position.set(CENTRE.x - 10.5, 17.0, -15.2);
+    // A cold light from the storm, only at a flash, from behind and right.
+    rim = new DirectionalLight("#a8bcff", 0);
+    rim.position.set(CENTRE.x + 70, 70, -80);
+    rim.target.position.set(CENTRE.x, 20, -34);
+    scene.add(bounce, lampGlow, rim, rim.target);
+
+    // Rain outside the booth: short streaks, left and right of it.
+    const count = compact ? 520 : 900;
+    const positions = new Float32Array(count * 6);
+    const random = (a, b) => a + Math.random() * (b - a);
+    rainDrops = [...Array(count)].map(() => {
+      const left = Math.random() < 0.5;
+      return {
+        x: left ? random(CENTRE.x - 260, CENTRE.x - 44) : random(CENTRE.x + 44, CENTRE.x + 260),
+        y: random(-40, 150), z: random(-330, 30), speed: random(150, 230), length: random(4, 8),
+      };
+    });
+    const rainGeometry = own(new BufferGeometry());
+    rainGeometry.setAttribute("position", new BufferAttribute(positions, 3));
+    rain = new LineSegments(rainGeometry, own(new LineBasicMaterial({ color: "#9cb1d6", transparent: true, opacity: 0.3, depthWrite: false })));
+    rain.frustumCulled = false;
+    scene.add(rain);
+    stepRain(0);
+
+    // Steam over the tea: a few soft puffs that rise, widen and thin out.
+    const puff = upright(texture(puffTexture()));
+    for (let index = 0; index < 6; index += 1) {
+      const mesh = new Mesh(own(new PlaneGeometry(1, 1)), own(new MeshBasicMaterial({ map: puff, transparent: true, opacity: 0, depthWrite: false })));
+      mesh.userData.offset = index / 6;
+      puffs.push(mesh);
+      scene.add(mesh);
+    }
+    stepSteam(0);
+
+    // The red clasp disc that holds the flap down.
+    const red = standard({ color: "#a3171c", roughness: 0.42 });
+    const disc = new Mesh(own(new CylinderGeometry(0.72, 0.72, 0.12, 40)), red);
+    const button = new Mesh(own(new CylinderGeometry(0.26, 0.28, 0.2, 24)), standard({ color: "#6e0f12", roughness: 0.5 }));
+    button.position.y = 0.08;
+    disc.castShadow = true;
+    clasp.add(disc, button);
+    envelope.add(clasp);
+  }
+
+  function stepRain(dt) {
+    if (!rain) return;
+    const positions = rain.geometry.attributes.position.array;
+    rainDrops.forEach((drop, index) => {
+      drop.y -= drop.speed * dt;
+      if (drop.y < -40) drop.y += 190;
+      const at = index * 6;
+      positions[at] = drop.x;
+      positions[at + 1] = drop.y;
+      positions[at + 2] = drop.z;
+      positions[at + 3] = drop.x - drop.length * 0.08;
+      positions[at + 4] = drop.y + drop.length;
+      positions[at + 5] = drop.z;
+    });
+    rain.geometry.attributes.position.needsUpdate = true;
+  }
+
+  function stepSteam(seconds) {
+    for (const mesh of puffs) {
+      const t = (seconds / 3.2 + mesh.userData.offset) % 1;
+      mesh.position.set(TEA.x + Math.sin(t * 5 + mesh.userData.offset * 9) * 0.5, TEA.y + t * 7, TEA.z);
+      mesh.scale.setScalar(0.9 + t * 2.4);
+      mesh.material.opacity = 0.32 * Math.sin(Math.PI * t) * (1 - clamp01(state.view * 2));
+      mesh.quaternion.copy(camera.quaternion);
+    }
+  }
+
+  // A single flash: a fast rise, then it fades. Never a strobe.
+  function applyFlash(value, sweepAt) {
+    ambience.value = value;
+    flashUniform.value = value;
+    sweep.value = sweepAt;
+    if (!booth) return;
+    bolt.material.opacity = value;
+    backdrop.material.color.setScalar(1 + 0.5 * value);
+    rim.intensity = 2.4 * value;
+    moustacheMaterial.emissiveIntensity = 0.1 * value;
+  }
+
+  function stepFlash(now) {
+    // Only over the calm booth, never once the delivery has begun.
+    if (ambience.start < 0 && now >= ambience.next && state.approach < 0.01) ambience.start = now;
+    if (ambience.start < 0) return;
+    const t = now - ambience.start;
+    if (t > 1000) {
+      ambience.start = -1;
+      ambience.next = now + 7000 + Math.random() * 9000;
+      applyFlash(0, -1);
+      return;
+    }
+    const value = t < 70 ? t / 70 : Math.exp(-(t - 70) / 340);
+    applyFlash(value, -0.25 + 1.55 * ease(clamp01((t - 30) / 420)));
+  }
+
+  function tick(now) {
+    if (!ambience.on || disposed) return;
+    const dt = ambience.last ? Math.min(0.05, (now - ambience.last) / 1000) : 0;
+    ambience.last = now;
+    stepRain(dt);
+    stepFlash(now);
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  function setAmbient(on) {
+    if (!booth || Boolean(on) === ambience.on) return;
+    ambience.on = Boolean(on);
+    ambience.last = 0;
+    if (ambience.on) {
+      if (!ambience.next) ambience.next = performance.now() + 3000 + Math.random() * 3000;
+      requestAnimationFrame(tick);
+    } else {
+      ambience.start = -1;
+      applyFlash(0, -1);
+      invalidate();
+    }
+  }
+
+  function placeBooth() {
+    if (!booth) return;
+    const outside = 1 - ease(clamp01(state.view));
+    bounce.intensity = 70 * (0.35 + 0.65 * outside);
+    lampGlow.intensity = 90 * (0.4 + 0.6 * outside);
+    key.intensity = 3.6 - 2.4 * outside;
+    hemisphere.intensity = 0.36 - 0.2 * outside;
+    hemisphere.color.set(outside > 0.5 ? "#7e8fb3" : "#e8f1ec");
+    stepSteam(performance.now() / 1000);
+    // The clasp works loose, lifts, turns over and drops onto the counter
+    // to the left; the flap is free.
+    const loose = clamp01(state.seal);
+    const arc = Math.sin(Math.PI * loose);
+    // Once it has dropped, it stays behind on the counter as the view moves in.
+    clasp.visible = state.view < 0.6;
+    clasp.position.set(-6.2 * ease(loose), ENVELOPE.top + 0.07 + 2.6 * arc - (ENVELOPE.top + 0.02) * ease(loose), SEAL.z + 1.6 * loose);
+    clasp.rotation.set(1.3 * arc, 0, 4.2 * loose);
+  }
   const helper = new Object3D();
   const target = new Vector3();
   let width = 0;
@@ -801,6 +1206,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
       az: mix(a.az, b.az),
       el: mix(a.el, b.el),
       fov: mix(a.fov, b.fov),
+      height: mix(a.height ?? 0, b.height ?? 0),
       light: a.light.map((value, axis) => mix(value, b.light[axis])),
     };
   }
@@ -811,7 +1217,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     // draws it back the rest of the way.
     const drawn = ease(clamp01(0.3 * clamp01(state.flap) + 0.7 * (state.slide - EDGE) / (1 - EDGE)));
     const first = mixFrames(FRAMES.envelope, FRAMES.pull, drawn);
-    return mixFrames(index === 0 ? first : SHOTS[index], SHOTS[index + 1], ease(clamp01(shot - index)));
+    const frame = mixFrames(index === 0 ? first : SHOTS[index], SHOTS[index + 1], ease(clamp01(shot - index)));
+    if (!booth || state.view >= 1) return frame;
+    const from = compact ? BOOTH.compact : BOOTH.wide;
+    return mixFrames({ ...from, fit: [from.fit[0], 1] }, frame, ease(clamp01(state.view)));
   }
 
   function placeCamera() {
@@ -829,6 +1238,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     const distance = Math.max(
       frame.fit[0] / 2 / Math.tan(horizontal / 2),
       (frame.fit[1] * Math.sin(el)) / 2 / Math.tan(vertical / 2),
+      (frame.height ?? 0) / 2 / Math.tan(vertical / 2),
     ) * 1.06;
     target.set(...frame.target);
     camera.position.set(
@@ -841,10 +1251,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     key.target.position.set(lx, ly, lz);
     key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
     key.angle = angle;
+    if (booth) key.color.lerpColors(COLOR_LAMP, COLOR_KEY, ease(clamp01(state.view)));
     // Faces that stand up, the turning envelope or the lifting flap, face
     // away from the key light; the fill rises while they do.
     const standing = Math.max(Math.sin(Math.PI * clamp01(state.turn)), Math.sin(Math.PI * clamp01(state.flap)));
-    fill.intensity = fillLevel + 0.9 * standing;
+    // In the booth the lamp lights the flap; the fill boost would light the whole kiosk.
+    fill.intensity = fillLevel + 0.9 * standing * (booth ? ease(clamp01(state.view)) : 1);
     fill.target.position.copy(target);
     fill.position.set(target.x + 2, target.y + 6, target.z + 14);
   }
@@ -859,9 +1271,13 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     const half = ENVELOPE.w / 2;
     const lift = half * sin - Math.min(0, THICK * cos) + 0.12 * sin;
     const shift = angle <= Math.PI / 2 ? -half * (1 - cos) : -half * sin;
-    delivery.position.set(CENTRE.x + shift, lift, CENTRE.z);
-    delivery.rotation.set(0, 0, angle);
-    envelopeContact.position.set(CENTRE.x + shift * 0.6, -0.001, CENTRE.z);
+    const away = 1 - ease(clamp01(state.approach));
+    const waiting = APPROACH * away;
+    const yaw = APPROACH_YAW * away;
+    delivery.position.set(CENTRE.x + shift, lift, CENTRE.z - waiting);
+    delivery.rotation.set(0, yaw, angle);
+    envelopeContact.position.set(CENTRE.x + shift * 0.6, -0.001, CENTRE.z - waiting);
+    envelopeContact.rotation.set(-Math.PI / 2, 0, yaw);
     envelopeContact.material.opacity = 0.8 * (1 - clamp01((lift - THICK) / 0.5));
     // A standing envelope would throw a long shadow over the whole desk.
     desk.material.opacity = 0.5 * (1 - 0.75 * sin);
@@ -936,6 +1352,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     if (disposed || !width) return;
     placeCamera();
     placeDelivery();
+    placeBooth();
     placeMarks();
     placeLabels();
     renderer.render(scene, camera);
@@ -943,7 +1360,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
   }
 
   function invalidate() {
-    if (frameRequested || disposed) return;
+    if (frameRequested || disposed || ambience.on) return;
     frameRequested = true;
     requestAnimationFrame(render);
   }
@@ -1051,11 +1468,16 @@ export async function createSpecimenScene(host, { assetBase, compact = false } =
     element,
     state,
     invalidate,
-    renderNow: render,
+    renderNow: () => (ambience.on ? undefined : render()),
+    // The booth's rain, steam and lightning run only while this is on.
+    setAmbient,
+    flashNow: () => { ambience.next = 0; },
     pick,
     grip,
     holdAt,
     slideUnder,
+    // Stage position of the pencil stroke's top end, for the margin note.
+    pencil: () => toCanvas(PENCIL.x, PENCIL.top),
     edge: EDGE,
     set onFrame(callback) { onFrame = callback; },
     get info() { return renderer.info; },

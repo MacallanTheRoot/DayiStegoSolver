@@ -46,6 +46,10 @@ jobs:
             assets/plugins.json
             assets/letter-closed.webp
             assets/letter-open.webp
+            assets/kulube.glb
+            assets/kulube-backdrop.webp
+            assets/kulube.webp
+            assets/kulube-mobile.webp
             assets/envelope.glb
             assets/envelope-fibres.webp
             assets/paper-grain.webp
@@ -67,8 +71,8 @@ jobs:
             install -D -m 0644 -- "$source" "$staged/$file"
           done
           count=$(find "$staged" -type f -printf '.' | wc -c)
-          if [[ "$count" -ne 24 ]]; then
-            printf 'Expected 24 site files, found %s\n' "$count" >&2
+          if [[ "$count" -ne 28 ]]; then
+            printf 'Expected 28 site files, found %s\n' "$count" >&2
             exit 1
           fi
 

@@ -4,7 +4,8 @@ export {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, InstancedMesh, Object3D,
   BufferGeometry, BufferAttribute, PlaneGeometry, CylinderGeometry, ExtrudeGeometry, Shape,
   MeshStandardMaterial, MeshBasicMaterial, ShadowMaterial, CanvasTexture, Texture,
-  HemisphereLight, SpotLight, DirectionalLight, Vector2, Vector3, Raycaster, MathUtils,
+  HemisphereLight, SpotLight, DirectionalLight, PointLight, Vector2, Vector3, Raycaster, MathUtils,
+  LineSegments, LineBasicMaterial, AdditiveBlending, Color,
   SRGBColorSpace, NoColorSpace, PCFShadowMap, NeutralToneMapping, RepeatWrapping,
   FrontSide, BackSide, DoubleSide,
 } from "three";
