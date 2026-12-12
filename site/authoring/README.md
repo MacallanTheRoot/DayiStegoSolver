@@ -90,8 +90,11 @@ shoulder in U-shaped folds (`fold()`) that close up towards the elbow,
 the cloth bunches on the inside of each bent elbow, the near cuff
 gathers the sleeve into short folds just behind it, and the lapels roll
 back towards the chest; the fine weave is the runtime's bump map, not
-geometry; each aviator lens is turned and tilted on its own, so
-a flash catches the two differently. Units are inches, as in `../specimen-3d.js`; every part is one
+geometry; the runtime shades the moustache as combed hair (its bundles'
+normals lean towards one rounded mass and the lamp's sheen runs along
+the comb) and leans the sleeve folds' normals towards the sleeve; each
+aviator lens is turned and tilted on its own, so a flash catches the two
+differently. Units are inches, as in `../specimen-3d.js`; every part is one
 named mesh with a planar UV and its transforms applied, and the runtime
 gives each part its material by name. The script also renders the rainy
 street seen past the booth.

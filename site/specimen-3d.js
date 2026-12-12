@@ -1224,7 +1224,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       return material;
     };
     const lenses = { "lens-left": lens(0, 2.5), "lens-right": lens(-0.09, 1.7) };
-    moustacheMaterial = standard({ color: "#3a332d", roughness: 0.42, emissive: "#9fb4ff", emissiveIntensity: 0 });
+    moustacheMaterial = standard({ color: "#3a332d", roughness: 0.62, emissive: "#9fb4ff", emissiveIntensity: 0 });
     // Coat fabric: a soft wrinkle field as a bump map over the planar UVs.
     const cloth = (() => {
       const element = canvas(256, 256);
@@ -1337,9 +1337,21 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // towards the lamp catch it (the moustache's curled points, the collar's
     // edge, the front cuff), so the face itself stays dark behind the
     // aviators. `wrap` lets the light reach round a curl a little.
-    const lampRim = (material, colour, strength, wrap = 0, power = 1.8) => {
+    // `lean` ([x, y, z, amount]) tips the part's normals towards the surface
+    // it lies on, so a fold shades into its sleeve instead of edging out.
+    const lampRim = (material, colour, strength, wrap = 0, power = 1.8, lean = null) => {
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uLampDir = lampDirection;
+        if (lean) {
+          shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vLean;")
+            .replace("#include <defaultnormal_vertex>", `#include <defaultnormal_vertex>
+              vLean = normalize(normalMatrix * vec3(${lean.slice(0, 3).map((v) => v.toFixed(2)).join(", ")}));`);
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vLean;")
+            .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+              normal = normalize(mix(normal, normalize(vLean), ${lean[3].toFixed(2)}));`);
+        }
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", "#include <common>\nuniform vec3 uLampDir;")
           .replace("#include <dithering_fragment>", `
@@ -1351,22 +1363,71 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
           .replace("uniform vec3 uLampDir;", "uniform vec3 uLampDir;\nuniform float uLampOn;");
         shader.uniforms.uLampOn = lampOn;
       };
-      material.customProgramCacheKey = () => `lamp-rim:${colour}:${strength}:${wrap}:${power}`;
+      material.customProgramCacheKey = () => `lamp-rim:${colour}:${strength}:${wrap}:${power}:${lean}`;
+      return material;
+    };
+    // The moustache as combed hair. Its bundles' normals lean towards one
+    // rounded mass, so each bundle no longer lights as its own band; the
+    // lamp's warm sheen runs along the strands, which are combed out from
+    // the middle, droop past the mouth and turn up at the points
+    // (authoring/kulube_build.py), and breaks into fine strands up close.
+    // The moustache is centred on x = 7.5 in the model; `droop` is the slope
+    // of its bundles' midline against the distance from there.
+    const hair = (material, colour, strength) => {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uLampDir = lampDirection;
+        shader.uniforms.uLampOn = lampOn;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vHairPos;\nvarying vec3 vMass;\nvarying vec3 vStrand;\nvarying vec2 vAcross;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            vHairPos = position;
+            float d = abs(position.x - 7.5);
+            float side = clamp((position.x - 7.5) / 0.6, -1.0, 1.0);
+            float droop = -0.15 - 0.45 * smoothstep(1.0, 3.0, d) + 2.3 * smoothstep(3.6, 6.0, d);
+            vec3 strand = vec3(1.0, droop * side, -0.5 * smoothstep(0.5, 2.5, d) * side);
+            vStrand = normalize(mat3(modelViewMatrix) * strand);
+            vAcross = vec2(-strand.y, 1.0);
+            vMass = normalize(normalMatrix * ((position - vec3(7.5, 18.6, -25.5)) / vec3(49.0, 3.2, 12.0)));`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform vec3 uLampDir;\nuniform float uLampOn;\nvarying vec3 vHairPos;\nvarying vec3 vMass;\nvarying vec3 vStrand;\nvarying vec2 vAcross;")
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+            normal = normalize(mix(normal, normalize(vMass), 0.6));`)
+          .replace("#include <dithering_fragment>", `
+            vec3 t = normalize(vStrand);
+            vec3 h = normalize(uLampDir + normalize(vViewPosition));
+            float th = dot(t, h);
+            float sheen = pow(sqrt(max(0.0, 1.0 - th * th)), 24.0);
+            float facing = saturate(dot(normal, uLampDir) * 0.6 + 0.4);
+            float q = dot(vHairPos.xy, normalize(vAcross)) * 4.0;
+            float strands = mix(0.55, 1.0, fract(sin(floor(q) * 91.7) * 4375.85));
+            strands = mix(0.8, strands, 1.0 - smoothstep(0.35, 0.9, fwidth(q)));
+            gl_FragColor.rgb *= mix(0.8, 1.0, strands);
+            gl_FragColor.rgb += vec3(${colour}) * sheen * facing * strands * ${strength.toFixed(2)} * uLampOn;
+            #include <dithering_fragment>`);
+      };
+      material.customProgramCacheKey = () => `hair:${colour}:${strength}`;
       return material;
     };
     const binders = ["#262626", "#3b2a1e", "#1f2a33", "#4a3a26", "#2d2d2a"];
     const coat = { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide };
     const lapel = { color: "#463a2f", roughness: 0.86, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide };
-    // Lit edges by part: [pattern, base options, colour, strength, wrap].
+    // Lit edges by part: [pattern, base options, colour, strength, wrap, power, lean].
     const rims = [
       [/^collar$/, coat, "1.0, 0.62, 0.3", 0.55, 0.0],
       [/^lapel/, lapel, "1.0, 0.62, 0.3", 0.55, 0.0],
-      [/^cuff-high|^forearm-high|^crease-high/, coat, "1.0, 0.64, 0.32", 0.8, 0.1],
-      // The sleeves' folds catch the lamp on their upper edges, so the cloth's
-      // weight reads at the booth's distance.
-      [/^crease-(left|right|low)/, coat, "1.0, 0.6, 0.3", 0.55, 0.0],
-      // Grey running through the moustache, where the lamp finds it.
-      [/^whisker-grey/, { color: "#857f77", roughness: 0.45 }, "1.0, 0.72, 0.45", 0.8, 0.3],
+      // The cloth gathered behind the near cuff: each fold rounds into the
+      // lamp's light, the gaps between them stay in shade.
+      [/^crease-high-cuff/, { ...coat, color: "#4a3d30" }, "1.0, 0.62, 0.3", 0.6, 0.4, 1.1],
+      // The near forearm's upper side turns to the lamp, so its outline
+      // stands off the coat behind it.
+      [/^forearm-high/, coat, "1.0, 0.64, 0.32", 0.6, 0.3, 1.3],
+      [/^cuff-high|^crease-high/, coat, "1.0, 0.64, 0.32", 0.8, 0.1],
+      // The sleeves' folds catch the lamp in a soft gradient over their
+      // upper edges, so the cloth's weight reads at the booth's distance
+      // without a bright line along each fold.
+      [/^crease-left/, coat, "1.0, 0.6, 0.3", 0.3, 0.2, 1.1, [-0.6, 0.1, 0.8, 0.3]],
+      [/^crease-right/, coat, "1.0, 0.6, 0.3", 0.3, 0.2, 1.1, [0.6, 0.1, 0.8, 0.3]],
+      [/^crease-low/, coat, "1.0, 0.6, 0.3", 0.28, 0.2, 1.1],
     ];
     // The far forearm, behind the near one and in its shade, a step darker.
     const coatBehind = { ...coat, color: "#2a231c" };
@@ -1406,6 +1467,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
         return materials.get("wood");
       }
       if (/^moustache/.test(name)) return moustacheMaterial;
+      // Grey running through the moustache, where the lamp finds it.
+      if (/^whisker-grey/.test(name)) {
+        if (!materials.has("grey")) materials.set("grey", hair(standard({ color: "#514b44", roughness: 0.6 }), "1.0, 0.72, 0.45", 0.55));
+        return materials.get("grey");
+      }
       if (/^lamp-bulb$/.test(name)) return own(new MeshBasicMaterial({ color: "#ffe2b0", toneMapped: false }));
       if (/^sign$/.test(name)) return standard({ map: texture(signTexture()), roughness: 0.7 });
       if (/^tile$/.test(name)) return standard({ map: texture(tileTexture()), roughness: 0.4 });
@@ -1416,11 +1482,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       const rim = rims.find(([pattern]) => pattern.test(name));
       const key = rim ? rim : options;
       if (!materials.has(key)) {
-        materials.set(key, rim ? lampRim(standard(rim[1]), rim[2], rim[3], rim[4]) : standard(options));
+        materials.set(key, rim ? lampRim(standard(rim[1]), rim[2], rim[3], rim[4], rim[5], rim[6]) : standard(options));
       }
       return materials.get(key);
     };
-    lampRim(moustacheMaterial, "1.0, 0.64, 0.32", 0.95, 0.3, 2.4);
+    hair(moustacheMaterial, "1.0, 0.64, 0.32", 0.4);
     const kiosk = new Group();
     for (const [name, geometry] of Object.entries(kulube)) {
       own(geometry);
