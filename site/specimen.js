@@ -64,6 +64,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const restart = specimen.querySelector("[data-specimen-restart]");
   const pause = specimen.querySelector("[data-specimen-pause]");
   const resetView = specimen.querySelector("[data-specimen-reset]");
+  const more = specimen.querySelector("[data-specimen-more]");
   const stage = specimen.querySelector("[data-specimen-stage]");
   const poster = stage.querySelector("img[data-open-src]");
   const plate = stage.querySelector("[data-specimen-plate]");
@@ -114,6 +115,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   let orbitTween = null;
   let busy = false;
   let pulling = null;
+  // Whether the visitor has gone on down the page since the envelope was
+  // opened: the reminder that there is more below has then done its work.
+  let movedOn = false;
 
   const live = () => specimen.dataset.specimenMode === "scene";
   const animated = () => live() && library && !reducedMotion.matches;
@@ -181,6 +185,14 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     else if (index >= 0) status.textContent = `${index + 1}/${steps.length} · ${label}`;
     else if (!live()) status.textContent = text.staticHint;
     else status.textContent = reducedMotion.matches ? text.reducedHint : text.readyHint;
+    offerMore();
+  }
+
+  // Once the animation has run to its end (the flag reported), a reminder
+  // fades in over the bar: the page goes on below the scene. Without motion
+  // it is there as soon as the sheet is out.
+  function offerMore() {
+    more.hidden = movedOn || atDesk || phase !== "out" || (animated() && current !== "finding");
   }
 
   // Two choices at a time, next to the object.
@@ -631,6 +643,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // inspection continues.
   async function deliver() {
     if (busy || !atDesk) return;
+    movedOn = false;
     if (stage.getBoundingClientRect().top < -2) stage.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
     if (realtime && !scene) {
       busy = true;
@@ -777,6 +790,20 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     startOver();
   });
   pause.addEventListener("click", togglePause);
+  more.addEventListener("click", () => {
+    movedOn = true;
+    const next = specimen.nextElementSibling;
+    next.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
+    const heading = next.querySelector("h1, h2");
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+    offerMore();
+  });
+  window.addEventListener("scroll", () => {
+    if (movedOn || stage.getBoundingClientRect().bottom > window.innerHeight * 0.5) return;
+    movedOn = true;
+    offerMore();
+  }, { passive: true });
   resetView.addEventListener("click", () => {
     resetOrbit();
     resetView.hidden = true;

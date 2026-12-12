@@ -1108,7 +1108,7 @@ body { overflow-x: clip; }
 .specimen > .specimen-head { order: 2; margin-block-start: var(--space-6); }
 .specimen > .specimen-finding { order: 3; }
 .specimen > .specimen-excerpt { order: 4; }
-.hero > .hero-copy { position: static; padding-block: var(--space-12) var(--space-6); }
+.hero > .hero-copy { position: static; padding-block: var(--space-12) var(--space-6); scroll-margin-block-start: var(--header-height); }
 .hero > .hero-transcript { grid-column: auto; }
 
 /* The choices lie over the scene: at the booth, "Zarfı aç" just below the
@@ -1181,6 +1181,29 @@ body:has(.specimen:not([data-specimen-desk])) .site-header:not([data-docked]) :i
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-2);
   background: rgb(6 14 16 / 0.86);
+}
+/* At the end of the animation, a reminder over the bar that the page goes
+   on below; it fades in once and stays still. */
+.specimen-controls .specimen-more {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-3));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-color: var(--color-divider);
+  border-radius: 999px;
+  padding-inline: var(--space-4);
+  background: rgb(6 14 16 / 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  animation: specimen-more-in 0.8s ease-out both;
+}
+.specimen-controls .specimen-more svg { color: var(--color-accent); }
+@keyframes specimen-more-in {
+  from { opacity: 0; transform: translate(-50%, 0.5rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .specimen-controls .specimen-more { animation: none; }
 }
 /* While the file is on its way the scene has the whole view. */
 .specimen[data-specimen-delivering] > .specimen-controls { opacity: 0; pointer-events: none; transition: none; }
