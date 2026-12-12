@@ -95,7 +95,8 @@ const BOOTH = {
   // booth, close enough to reach the envelope: fitted to the approved calm
   // frame (sign above Dayı's head, aviators near a third of the height, the
   // envelope and counter lip in the lower fifth).
-  wide: { pos: [CENTRE.x, 10, 38], target: [CENTRE.x, 11.8, -30], fov: 46, light: [CENTRE.x - 4, 0, -10, 2.1, 0.95, 0.18] },
+  // The lamp's pool falls on the near half of the envelope, over the stamp.
+  wide: { pos: [CENTRE.x, 10, 38], target: [CENTRE.x, 11.8, -30], fov: 46, light: [CENTRE.x - 3, 0, -6.5, 2.1, 0.95, 0.18] },
   // Portrait: the envelope and the tea side by side, Dayı above them.
   compact: { pos: [CENTRE.x + 4, 16, 48], target: [CENTRE.x + 4, 21, -20], fov: 62, light: [CENTRE.x - 4, 0, -10, 2.1, 0.95, 0.18] },
 };
@@ -123,6 +124,9 @@ const HELD_LIGHT = new Vector3(-15, 16, -5);
 const BOOTH_FLAP_TAPER = 0.62;
 const flapNarrowing = (s) => 1 - BOOTH_FLAP_TAPER * MathUtils.clamp(s / FLAP_UV.h, 0, 1);
 const COLOR_LAMP = new Color("#ffb46a");
+// The desk lamp's bulb and the middle of Dayı's moustache (authoring/kulube_build.py).
+const LAMP_BULB = new Vector3(CENTRE.x - 15.7, 16.5, -9.6);
+const DAYI_FACE = new Vector3(CENTRE.x, 19.5, -23.8);
 const COLOR_KEY = new Color("#fff4e4");
 const LIGHT_OFFSET = [-5.2, 6.6, -3.1];
 
@@ -584,9 +588,10 @@ function kraftTextures(fibres) {
   c.save();
   c.translate(W / 2, H - 3.0 * scale);
   c.rotate(-0.045);
-  c.globalAlpha = 0.86;
-  c.strokeStyle = "#a3201c";
-  c.fillStyle = "#a3201c";
+  // A deep red, so it stays apart from the kraft under the lamp's orange.
+  c.globalAlpha = 0.94;
+  c.strokeStyle = "#7f120e";
+  c.fillStyle = "#7f120e";
   c.scale(1.18, 1.3);
   c.lineWidth = 0.2 * scale;
   c.strokeRect(-3.5 * scale, -0.85 * scale, 7.0 * scale, 1.7 * scale);
@@ -827,7 +832,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const kraftBump = own(new CanvasTexture(kraft.height));
     kraftBump.colorSpace = NoColorSpace;
     kraftBump.anisotropy = anisotropy;
-    topMaterial = own(new MeshStandardMaterial({ map: kraftMap, bumpMap: kraftBump, bumpScale: 1.6, roughness: 0.82 }));
+    topMaterial = own(new MeshStandardMaterial({ map: kraftMap, bumpMap: kraftBump, bumpScale: 1.6, roughness: 0.92 }));
     kraftUv(bodyGeometry);
   }
   const body = new Mesh(bodyGeometry, [
@@ -1177,6 +1182,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   let lampGlow = null;
   const clasp = new Group();
   const claspPoint = new Vector3();
+  // The lamp's direction as seen from Dayı's face, in view space, for the
+  // lit edges; and how much of the lamp is on (all of it at the booth).
+  const lampDirection = { value: new Vector3() };
+  const lampOn = { value: 1 };
   const TEA = { x: CENTRE.x + 16.5, y: 6.4, z: -6 };
   if (booth) {
     desk.visible = false;
@@ -1296,6 +1305,25 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     };
     // The tea glass: clear, its waist and rim caught by the light along its
     // edges, where the glass is seen at a glancing angle.
+    // The wet front edge of the counter: a warm reflection of the lamp, in
+    // a band along the edge under the lamp, broken by the grain (strong where
+    // the grain is wet, weak where it is dry).
+    const wetEdge = (material) => {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uLampOn = lampOn;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uLampOn;")
+          .replace("#include <dithering_fragment>", `
+            float x = vMapUv.x * 34.0;
+            float front = smoothstep(-0.24, -0.04, vMapUv.y) * (1.0 - smoothstep(0.16, 0.3, vMapUv.y));
+            float under = exp(-pow((x - ${(CENTRE.x - 6.5).toFixed(2)}) / 5.0, 2.0));
+            float wet = pow(saturate(1.0 - roughnessFactor), 1.5);
+            gl_FragColor.rgb += vec3(1.0, 0.6, 0.26) * front * under * wet * 0.85 * uLampOn;
+            #include <dithering_fragment>`);
+      };
+      material.customProgramCacheKey = () => "wet-edge";
+      return material;
+    };
     const glassMaterial = standard({ color: "#ffffff", roughness: 0.03, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide });
     glassMaterial.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", `
@@ -1305,9 +1333,39 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
         gl_FragColor.a = max(gl_FragColor.a, edge * 0.8);
         #include <dithering_fragment>`);
     };
+    // The desk lamp's light where it grazes Dayı: only the edges that turn
+    // towards the lamp catch it (the moustache's curled points, the collar's
+    // edge, the front cuff), so the face itself stays dark behind the
+    // aviators. `wrap` lets the light reach round a curl a little.
+    const lampRim = (material, colour, strength, wrap = 0, power = 1.8) => {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uLampDir = lampDirection;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform vec3 uLampDir;")
+          .replace("#include <dithering_fragment>", `
+            vec3 n = normalize(normal);
+            float edge = pow(1.0 - saturate(dot(n, normalize(vViewPosition))), ${power.toFixed(2)});
+            float toward = saturate((dot(n, uLampDir) + ${wrap.toFixed(2)}) / ${(1 + wrap).toFixed(2)});
+            gl_FragColor.rgb += vec3(${colour}) * edge * toward * ${strength.toFixed(2)} * uLampOn;
+            #include <dithering_fragment>`)
+          .replace("uniform vec3 uLampDir;", "uniform vec3 uLampDir;\nuniform float uLampOn;");
+        shader.uniforms.uLampOn = lampOn;
+      };
+      material.customProgramCacheKey = () => `lamp-rim:${colour}:${strength}:${wrap}:${power}`;
+      return material;
+    };
     const binders = ["#262626", "#3b2a1e", "#1f2a33", "#4a3a26", "#2d2d2a"];
+    const coat = { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide };
+    const lapel = { color: "#463a2f", roughness: 0.86, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide };
+    // Lit edges by part: [pattern, base options, colour, strength, wrap].
+    const rims = [
+      [/^collar$/, coat, "1.0, 0.62, 0.3", 0.55, 0.0],
+      [/^lapel/, lapel, "1.0, 0.62, 0.3", 0.55, 0.0],
+      [/^cuff-high|^forearm-high/, coat, "1.0, 0.64, 0.32", 0.8, 0.1],
+    ];
+    // The far forearm, behind the near one and in its shade, a step darker.
+    const coatBehind = { ...coat, color: "#2a231c" };
     const palette = [
-      [/^counter$|^counter-edge$/, { map: woodMap, roughnessMap: woodWet, roughness: 1, color: "#d8c8bc" }],
       [/^counter-front$|^post|^beam$|^roof$/, { color: "#1b4446", roughness: 0.6 }],
       [/^side-/, { color: "#0c2023", roughness: 0.85 }],
       [/^back-wall$/, { color: "#0a1c20", roughness: 0.85 }],
@@ -1316,10 +1374,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       [/^radio$/, { color: "#5b3a22", roughness: 0.5 }],
       [/^radio-grille$/, { color: "#2a2724", roughness: 0.7 }],
       [/^awning/, { color: "#8a1c1d", roughness: 0.42, side: DoubleSide }],
-      [/^coat$|^upper-arm|^forearm|^collar$|^elbow|^crease|^cuff|^epaulette/, { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
-      [/^lapel/, { color: "#463a2f", roughness: 0.86, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
+      [/^forearm-low|^cuff-low/, coatBehind],
+      [/^coat$|^upper-arm|^forearm|^collar$|^elbow|^crease|^cuff|^epaulette/, coat],
+      [/^lapel/, lapel],
       [/^shirt$/, { color: "#1b1b1d", roughness: 0.8 }],
-      [/^hand|^neck$|^head$|^jaw$|^ear|^nose|^cheek|^brow$|^chin$/, { color: "#2c1f19", roughness: 0.7 }],
+      [/^hand|^neck$|^head$|^jaw$|^ear|^nose|^cheek|^brow$|^chin$/, { color: "#21170f", roughness: 0.75 }],
       [/^hair$/, { color: "#3b3f44", roughness: 0.6 }],
       [/^hair-tuft/, { color: "#4c5258", roughness: 0.5 }],
       [/^hair-light/, { color: "#9a9ea2", roughness: 0.4 }],
@@ -1338,6 +1397,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const materialFor = (name) => {
       if (lenses[name]) return lenses[name];
       if (/^tea-glass$/.test(name)) return glassMaterial;
+      if (/^counter$|^counter-edge$/.test(name)) {
+        if (!materials.has("wood")) materials.set("wood", wetEdge(standard({ map: woodMap, roughnessMap: woodWet, roughness: 1, color: "#d8c8bc" })));
+        return materials.get("wood");
+      }
       if (/^moustache/.test(name)) return moustacheMaterial;
       if (/^lamp-bulb$/.test(name)) return own(new MeshBasicMaterial({ color: "#ffe2b0", toneMapped: false }));
       if (/^sign$/.test(name)) return standard({ map: texture(signTexture()), roughness: 0.7 });
@@ -1346,15 +1409,23 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       if (/^binder-(\d+)/.test(name)) return standard({ color: binders[Number(name.split("-")[1]) % binders.length], roughness: 0.7 });
       const entry = palette.find(([pattern]) => pattern.test(name));
       const options = entry ? entry[1] : { color: "#333333", roughness: 0.7 };
-      if (!materials.has(options)) materials.set(options, standard(options));
-      return materials.get(options);
+      const rim = rims.find(([pattern]) => pattern.test(name));
+      const key = rim ? rim : options;
+      if (!materials.has(key)) {
+        materials.set(key, rim ? lampRim(standard(rim[1]), rim[2], rim[3], rim[4]) : standard(options));
+      }
+      return materials.get(key);
     };
+    lampRim(moustacheMaterial, "1.0, 0.64, 0.32", 0.95, 0.3, 2.4);
     const kiosk = new Group();
     for (const [name, geometry] of Object.entries(kulube)) {
       own(geometry);
       const mesh = new Mesh(geometry, materialFor(name));
       mesh.name = name;
       if (/^counter$/.test(name)) mesh.receiveShadow = true;
+      // The front forearm lies over the other: it shades it where they meet.
+      if (/^forearm-high|^cuff-high|^hand-right/.test(name)) mesh.castShadow = true;
+      if (/^forearm-low|^cuff-low|^hand-left|^coat$|^elbow|^upper-arm/.test(name)) mesh.receiveShadow = true;
       if (/^counter$|^counter-edge$/.test(name)) woodUv(geometry);
       kiosk.add(mesh);
     }
@@ -1382,7 +1453,8 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // Warm light reflected up from the counter catches the moustache's
     // curled ends; the eyes stay in the glasses' shade.
     bounce = new PointLight("#ff9d55", 0, 30, 1.3);
-    bounce.position.set(CENTRE.x, 2.5, -12);
+    // Behind the envelope, so its glow stays on the counter and off the flap.
+    bounce.position.set(CENTRE.x, 2.5, -17);
     lampGlow = new PointLight("#ffb46a", 0, 60, 1.1);
     lampGlow.position.set(CENTRE.x - 12.5, 16.5, -1.5);
     // A cold light from the storm, only at a flash, from behind and right.
@@ -1510,8 +1582,11 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   function placeBooth() {
     if (!booth) return;
     const outside = 1 - ease(clamp01(state.view));
-    bounce.intensity = 45 * (0.35 + 0.65 * outside);
-    lampGlow.intensity = 55 * (0.4 + 0.6 * outside);
+    bounce.intensity = 30 * (0.35 + 0.65 * outside);
+    lampGlow.intensity = 40 * (0.4 + 0.6 * outside);
+    camera.updateMatrixWorld();
+    lampDirection.value.copy(LAMP_BULB).sub(DAYI_FACE).normalize().transformDirection(camera.matrixWorldInverse);
+    lampOn.value = outside;
     key.intensity = 3.6 - 2.4 * outside + 2.6 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
     hemisphere.intensity = 0.36 - 0.2 * outside;
     hemisphere.color.set(outside > 0.5 ? "#7e8fb3" : "#e8f1ec");
