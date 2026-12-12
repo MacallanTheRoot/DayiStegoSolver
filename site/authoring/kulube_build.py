@@ -138,6 +138,26 @@ def ring(name, centre, axis, radius, thickness):
     return smooth(obj)
 
 
+def fold(name, centre, axis, radius, spread, sag, thickness, facing=(0.0, 0.0, 1.0), turn=0.0, steps=7):
+    """A fold of cloth: an arc round a limb (runtime space) of `radius` about
+    `centre`, perpendicular to `axis`, spanning `spread` degrees either side
+    of `facing` (turned by `turn` degrees), its middle sagging `sag` along
+    the axis; thickest in the middle, fading out at both ends."""
+    a = Vector(axis).normalized()
+    f = Vector(facing)
+    u = (f - a * f.dot(a)).normalized()
+    v = a.cross(u)
+    c = Vector(centre)
+    points, radii = [], []
+    for i in range(steps):
+        k = i / (steps - 1)
+        angle = math.radians(turn + spread * (2 * k - 1))
+        p = c + (u * math.cos(angle) + v * math.sin(angle)) * radius + a * sag * math.sin(math.pi * k)
+        points.append(tuple(p))
+        radii.append(thickness * (0.25 + 0.75 * math.sin(math.pi * k)))
+    return tube(name, points, radii, resolution=4, bevel=4)
+
+
 def lathe(name, profile, centre, steps=48, arc=None):
     """Revolve (radius, height) points around the vertical axis at centre;
     over a whole turn, or over arc = (from, to) in degrees, left open."""
@@ -245,7 +265,8 @@ def dayi():
     # The wide trench collar: lapels open over the chest, the collar up at the neck.
     for side in (-1, 1):
         pts = [(0, 0), (side * 7.4, 2.0), (side * 9.8, -1.6), (side * 6.2, -8.8), (side * 0.6, -11.0)]
-        lapel = outline(f"lapel-{'left' if side < 0 else 'right'}", pts, (X0 + side * 0.4, 13.2, -19.0), 0.6)
+        # Bent back with x², so each lapel rolls over towards the chest.
+        lapel = outline(f"lapel-{'left' if side < 0 else 'right'}", pts, (X0 + side * 0.4, 13.2, -19.0), 0.6, bend=0.032)
         smooth(lapel)
     collar = lathe("collar", [(3.9, 0), (5.1, 2.0), (5.8, 4.2), (5.6, 4.7)], (X0, 12.6, hz - 0.4), arc=(155, 385))
     shirt = outline("shirt", [(-1.8, 0), (1.8, 0), (0.9, -6.5), (-0.9, -6.5)], (X0, 13.4, -19.15), 0.2)
@@ -256,14 +277,21 @@ def dayi():
         elbow = elbows[name]
         tube(f"upper-arm-{name}", [shoulder, (X0 + side * 12.6, 8.0, -23.5), elbow], [3.25, 3.1, 2.95], 10, 10)
         ellipsoid(f"elbow-{name}", elbow, (3.0, 2.9, 3.1))
-        # Folds of the sleeve from the shoulder down to the bent elbow: soft
-        # ridges, each a little askew, bunching towards the elbow.
+        # The sleeve's weight: the heavy cloth hangs from the shoulder in
+        # long U-shaped folds on its front, each sagging towards the elbow,
+        # closer together as they near it.
         arm = tuple(b - a for a, b in zip(shoulder, elbow))
-        for k, (f, r, lean, width) in enumerate(((0.3, 3.2, 0.35, 0.2), (0.46, 3.15, -0.3, 0.24), (0.6, 3.1, 0.4, 0.26),
-                                                 (0.72, 3.05, -0.25, 0.3), (0.82, 3.05, 0.3, 0.3), (0.9, 3.0, -0.2, 0.28))):
+        outward = (side * 0.6, 0.0, 1.0)
+        for k, (f, spread, sag, width) in enumerate(((0.22, 62, 1.8, 0.46), (0.42, 68, 1.5, 0.52), (0.6, 72, 1.15, 0.54), (0.75, 66, 0.8, 0.48))):
             at = tuple(a + (b - a) * f for a, b in zip(shoulder, elbow))
-            axis = (arm[0] + lean * 3.0, arm[1], arm[2] + lean * side * 2.0)
-            ring(f"crease-{name}-{k}", at, axis, r - 0.12, width)
+            fold(f"crease-{name}-{k}", at, arm, 3.05, spread, sag, width, facing=outward)
+        # Where the elbow bends, the cloth bunches on its inner side, towards
+        # the forearm: short, tight folds stacked close.
+        inner = {"left": (X0 - 4.0, 5.0, -16.8), "right": (X0 + 4.0, 6.7, -16.0)}[name]
+        towards = tuple(b - a for a, b in zip(elbow, inner))
+        for k, (f, spread, width) in enumerate(((0.86, 48, 0.34), (0.92, 40, 0.3), (0.97, 34, 0.28))):
+            at = tuple(a + (b - a) * f for a, b in zip(shoulder, elbow))
+            fold(f"crease-{name}-inner-{k}", at, arm, 2.95, spread, -0.25, width, facing=towards, turn=8 * (k - 1))
         # The trench coat's shoulder strap.
         box(f"epaulette-{name}", (X0 + side * 9.4 - 1.6, 12.6, -27.6), (X0 + side * 9.4 + 1.6, 13.4, -25.0))
     # The lower forearm crosses first and tucks its hand under the right arm;
@@ -271,7 +299,7 @@ def dayi():
     low = [elbows["left"], (X0 - 4.0, 5.0, -16.8), (X0 + 3.5, 5.6, -16.9), (X0 + 8.6, 5.9, -17.7)]
     high = [elbows["right"], (X0 + 4.0, 6.7, -16.0), (X0 - 3.5, 7.5, -16.2), (X0 - 8.4, 7.9, -17.1)]
     tube("forearm-low", low, [3.05, 2.7, 2.45, 2.25], 14, 10)
-    tube("forearm-high", high, [3.05, 2.75, 2.5, 2.3], 14, 10)
+    tube("forearm-high", high, [3.05, 2.75, 2.45, 2.12], 14, 10)
     for name, path in (("low", low), ("high", high)):
         end, before = path[-1], path[-2]
         axis = tuple(b - a for a, b in zip(before, end))
@@ -280,10 +308,17 @@ def dayi():
         ring(f"cuff-{name}", at, axis, 2.55, 0.62)
         back = tuple(e - 0.55 * a for e, a in zip(end, axis))
         ring(f"cuff-{name}-edge", back, axis, 2.6, 0.32)
-        for k, (f, lean) in enumerate(((0.16, 0.25), (0.3, -0.2), (0.45, 0.3), (0.62, -0.15))):
-            fold = tuple(a + (b - a) * f for a, b in zip(path[0], path[1]))
-            d = tuple(b - a for a, b in zip(path[0], path[1]))
-            ring(f"crease-{name}-{k}", fold, (d[0], d[1] + lean * 4, d[2] + lean * 3), 2.6 - 0.1 * k, 0.24)
+        # Out of the bend the sleeve twists in a few loose folds.
+        d = tuple(b - a for a, b in zip(path[0], path[1]))
+        for k, (f, turn, sag) in enumerate(((0.14, -20, 0.5), (0.3, 15, -0.4), (0.48, -10, 0.45))):
+            at = tuple(a + (b - a) * f for a, b in zip(path[0], path[1]))
+            fold(f"crease-{name}-{k}", at, d, 2.7 - 0.1 * k, 60, sag, 0.42, facing=(0.0, 0.6, 1.0), turn=turn)
+        # The cuff holds the sleeve in: just behind it the cloth gathers in
+        # short folds, round the front and the top.
+        if name == "high":
+            for k, (back_by, turn, spread) in enumerate(((0.62, -12, 46), (0.86, 18, 40), (1.12, -4, 52))):
+                at = tuple(e - back_by * a for e, a in zip(end, axis))
+                fold(f"crease-{name}-cuff-{k}", at, axis, 2.28, spread, 0.12 * (-1) ** k, 0.32, facing=(0.0, 0.7, 1.0), turn=turn)
     ellipsoid("hand-left", (X0 + 9.4, 5.9, -17.4), (1.6, 1.4, 1.9))
     ellipsoid("hand-right", (X0 - 9.4, 8.1, -17.1), (1.7, 1.45, 2.0))
     # The upper hand's fingers lie over the far sleeve.
@@ -360,24 +395,35 @@ def dayi():
     tube("bridge-low", [(X0 - 0.4, eye_y + 0.15, eye_z + 0.15), (X0, eye_y + 0.25, eye_z + 0.3), (X0 + 0.4, eye_y + 0.15, eye_z + 0.15)], [0.06] * 3, 6, 4)
     # Pala moustache: full under the nose, sweeping down and out, the ends
     # curling up.
-    # The root is full and wide under the nose; each side thins as it sweeps
-    # out and down, then turns up to a fine curled point. The right side
-    # sweeps a touch wider and curls higher than the left.
+    # Pala moustache. It is dense over the upper lip, a mass of hair combed
+    # out to each side: several tapering bundles leave the root, one above
+    # another, and gather towards the end, which thins and turns up to a
+    # point. Under them a core fills the mass. The right side sweeps a little
+    # wider and turns up higher. Grey runs through it in a few bundles near
+    # the surface, thick enough to stay steady at a phone's size.
     mz = hz + 4.75
-    for side, name, wide, curl in ((-1, "moustache-left", 1.0, 1.0), (1, "moustache-right", 1.06, 1.18)):
+    # One mass across the lip: the two sides meet under the nose.
+    ellipsoid("moustache-centre", (X0, 19.2, mz + 0.35), (1.4, 0.95, 0.8), 24, 12)
+    for side, name, wide, lift in ((-1, "left", 1.0, 0.0), (1, "right", 1.05, 0.22)):
         s = side
-        pts = [(X0 + s * 0.05, 19.55, mz + 0.7), (X0 + s * 1.3, 19.3, mz + 0.5), (X0 + s * 2.7 * wide, 18.65, mz - 0.1),
-               (X0 + s * 3.95 * wide, 18.05, mz - 0.8), (X0 + s * 5.0 * wide, 18.2, mz - 1.3), (X0 + s * 5.6 * wide, 18.95 + 0.15 * curl, mz - 1.5),
-               (X0 + s * 5.35 * wide, 19.75 + 0.35 * (curl - 1) + 0.1, mz - 1.4), (X0 + s * 4.75 * wide, 19.85 + 0.4 * (curl - 1), mz - 1.25)]
-        tube(name, pts, [1.05, 1.0, 0.86, 0.64, 0.44, 0.27, 0.13, 0.04], resolution=9, bevel=6)
-        # Layered strands over the body give it volume and a combed edge.
-        for k, (dy, dz, gain) in enumerate(((0.35, 0.3, 0.55), (-0.3, 0.45, 0.6), (0.1, -0.35, 0.5))):
-            strand = [(x, y + dy * (1 - i / 7), z + dz * (1 - i / 7)) for i, (x, y, z) in enumerate(pts[:6])]
-            tube(f"moustache-{'left' if s < 0 else 'right'}-strand-{k}", strand, [r * gain for r in (1.0, 0.95, 0.8, 0.6, 0.4, 0.2)], resolution=6, bevel=4)
-        # A few grey hairs on the surface, where the warm light finds them.
-        for k, (dy, dz, reach) in enumerate(((0.55, 0.85, 4), (0.2, 1.0, 5), (-0.25, 0.9, 4), (0.75, 0.55, 3), (-0.5, 0.6, 5))):
-            hair = [(x, y + dy * (1 - i / 6) * 0.9, z + dz * (1 - i / 6)) for i, (x, y, z) in enumerate(pts[:reach + 1])][1:]
-            tube(f"whisker-grey-{'left' if s < 0 else 'right'}-{k}", hair, [0.05] * len(hair), resolution=4, bevel=2)
+
+        def path(v, dz):
+            # v: height in the root (-1 low, 1 high); the bundles converge
+            # towards the point.
+            return [(X0 - s * 0.35, 19.3 + 0.85 * v, mz + 0.8 + dz), (X0 + s * 1.45, 19.0 + 0.78 * v, mz + 0.65 + dz),
+                    (X0 + s * 2.85 * wide, 18.35 + 0.55 * v, mz + 0.05 + dz * 0.8), (X0 + s * 4.05 * wide, 17.85 + 0.32 * v, mz - 0.7 + dz * 0.5),
+                    (X0 + s * 4.95 * wide, 18.0 + 0.14 * v + lift * 0.4, mz - 1.2), (X0 + s * 5.5 * wide, 18.55 + lift, mz - 1.45),
+                    (X0 + s * 5.72 * wide, 19.25 + lift * 1.3, mz - 1.55)]
+
+        tube(f"moustache-{name}", path(0.0, -0.15), [1.2, 1.15, 0.92, 0.66, 0.42, 0.2, 0.05], resolution=8, bevel=6)
+        for k, (v, dz, gain) in enumerate(((0.9, 0.1, 0.46), (0.45, 0.28, 0.55), (0.0, 0.36, 0.58), (-0.45, 0.26, 0.54), (-0.9, 0.05, 0.46))):
+            tube(f"moustache-{name}-bundle-{k}", path(v, dz), [r * gain for r in (1.0, 1.0, 0.86, 0.66, 0.46, 0.25, 0.06)], resolution=5, bevel=4)
+        # Each grey bundle lies in the front of the mass, just under its
+        # skin, so it shows as a lighter streak.
+        core = (1.2, 1.15, 0.92, 0.66, 0.42, 0.2, 0.05)
+        for k, (v, depth) in enumerate(((0.32, 0.9), (-0.22, 0.93))):
+            grey = [(x, y + v * r * 0.6, z + depth * r * math.sqrt(1 - (v * 0.6) ** 2)) for (x, y, z), r in zip(path(0.0, -0.15), core)]
+            tube(f"whisker-grey-{name}-{k}", grey, [0.1, 0.14, 0.14, 0.12, 0.09, 0.05, 0.02], resolution=5, bevel=2)
 
 
 # --- lamp and tea --------------------------------------------------------------

@@ -1361,7 +1361,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const rims = [
       [/^collar$/, coat, "1.0, 0.62, 0.3", 0.55, 0.0],
       [/^lapel/, lapel, "1.0, 0.62, 0.3", 0.55, 0.0],
-      [/^cuff-high|^forearm-high/, coat, "1.0, 0.64, 0.32", 0.8, 0.1],
+      [/^cuff-high|^forearm-high|^crease-high/, coat, "1.0, 0.64, 0.32", 0.8, 0.1],
+      // The sleeves' folds catch the lamp on their upper edges, so the cloth's
+      // weight reads at the booth's distance.
+      [/^crease-(left|right|low)/, coat, "1.0, 0.6, 0.3", 0.55, 0.0],
+      // Grey running through the moustache, where the lamp finds it.
+      [/^whisker-grey/, { color: "#857f77", roughness: 0.45 }, "1.0, 0.72, 0.45", 0.8, 0.3],
     ];
     // The far forearm, behind the near one and in its shade, a step darker.
     const coatBehind = { ...coat, color: "#2a231c" };
@@ -1382,7 +1387,6 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       [/^hair$/, { color: "#3b3f44", roughness: 0.6 }],
       [/^hair-tuft/, { color: "#4c5258", roughness: 0.5 }],
       [/^hair-light/, { color: "#9a9ea2", roughness: 0.4 }],
-      [/^whisker-grey/, { color: "#cfc7b8", roughness: 0.3 }],
       [/^sideburn/, { color: "#7c8084", roughness: 0.6 }],
       [/^frame|^temple|^bridge/, { color: "#8d7748", roughness: 0.3, metalness: 0.9 }],
       [/^lamp-(base|neck|shade)$/, { color: "#2c312e", roughness: 0.38, metalness: 0.6, side: DoubleSide }],

@@ -80,11 +80,17 @@ posts, sign board, shelves, radio, tile and red awnings; Dayı with his arms
 crossed (trench-coat collar, grey side-swept hair, aviators with separate
 lens meshes, a pala moustache with curled ends); the desk lamp and the tulip
 tea glass. Dayı's face reads in silhouette (a broad square jaw, cheekbones,
-a heavy brow, a firm chin); the moustache is full at the root and thins to
-upturned points, the right side a touch wider and higher, layered strands
-and a few grey hairs over it; the grey hair lies in tufts swept from a
-left parting; the sleeves fold from shoulder to elbow and end in deep
-turned-back cuffs; each aviator lens is turned and tilted on its own, so
+a heavy brow, a firm chin); the pala moustache is one dense mass over the
+upper lip, a core under five tapering bundles combed out to each side
+that droop, gather and turn up to thin points (the right side a touch
+wider and higher), with two grey streaks per side lying just under its
+front surface, thick enough to stay steady on a phone; the grey hair
+lies in tufts swept from a left parting; the sleeves hang from the
+shoulder in U-shaped folds (`fold()`) that close up towards the elbow,
+the cloth bunches on the inside of each bent elbow, the near cuff
+gathers the sleeve into short folds just behind it, and the lapels roll
+back towards the chest; the fine weave is the runtime's bump map, not
+geometry; each aviator lens is turned and tilted on its own, so
 a flash catches the two differently. Units are inches, as in `../specimen-3d.js`; every part is one
 named mesh with a planar UV and its transforms applied, and the runtime
 gives each part its material by name. The script also renders the rainy
