@@ -1,0 +1,105 @@
+{
+  "language": "tr",
+  "revision": "b23a7721779068c35f81bcc9c370bcc210912017",
+  "version": "4.5.2",
+  "command": [
+    "dayi",
+    "scan",
+    "whitespace-positive.txt",
+    "--neutral",
+    "--full-scan",
+    "--format",
+    "json",
+    "--output",
+    "demo-report.json"
+  ],
+  "sample": {
+    "file": "whitespace-positive.txt",
+    "sha256": "2341d4ab073d2bed66d3f28e9e7ba9412ce8dc8ee52fea50b75dc8da946cc730"
+  },
+  "report": {
+    "scan_status": "completed",
+    "schema_version": 3,
+    "full_scan": true,
+    "flag_attribution": {
+      "FLAG{benchmark_whitespace}": [
+        "text_stego:whitespace>binary"
+      ]
+    },
+    "plugins_not_run": [
+      {
+        "plugin_id": "steghide_mini_bf",
+        "reason": "mini_wordlist_missing"
+      },
+      {
+        "plugin_id": "outguess_mini_bf",
+        "reason": "mini_wordlist_missing"
+      },
+      {
+        "plugin_id": "steghide_main_bf",
+        "reason": "wordlist_missing"
+      },
+      {
+        "plugin_id": "outguess_main_bf",
+        "reason": "wordlist_missing"
+      }
+    ]
+  },
+  "lines": [
+    {
+      "kind": "command",
+      "phase": null,
+      "text": "$ dayi scan whitespace-positive.txt --neutral --full-scan --format json --output demo-report.json"
+    },
+    {
+      "kind": "log",
+      "phase": null,
+      "text": "Tam tarama etkin."
+    },
+    {
+      "kind": "log",
+      "phase": "CONCURRENT",
+      "text": "Eş zamanlı çalışan eklenti sayısı: 12."
+    },
+    {
+      "kind": "log",
+      "phase": "ARCHIVE",
+      "text": "ARCHIVE aşaması başladı. Eklenti sayısı: 5."
+    },
+    {
+      "kind": "log",
+      "phase": "MINI_BRUTE_FORCE",
+      "text": "Üstveride parola adayı bulunamadı. Kısa liste turu atlandı."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_PRIMARY",
+      "text": "MAIN_PRIMARY aşaması başladı. Eklenti sayısı: 1."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_PRIMARY",
+      "text": "[stegseek] UTF-8 text biçimi desteklenmiyor ve atlandı."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_FALLBACK",
+      "text": "MAIN_FALLBACK aşamasında uygun eklenti kalmadı."
+    },
+    {
+      "kind": "log",
+      "phase": "MAIN_FINAL",
+      "text": "MAIN_FINAL aşamasında uygun eklenti kalmadı."
+    },
+    {
+      "kind": "flag",
+      "phase": null,
+      "text": "    FLAG{benchmark_whitespace} ← text_stego:whitespace>binary [confirmed]"
+    },
+    {
+      "kind": "log",
+      "phase": null,
+      "text": "Rapor yazıldı: demo-report.json"
+    }
+  ]
+}
