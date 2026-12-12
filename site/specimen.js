@@ -617,6 +617,12 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   const sceneSettled = async () => {
     if (scenePromise && !scene) await scenePromise;
   };
+  // The full sheet holds still for reading for about 1.5 s before the
+  // inspection moves in on the line. The view comes to rest before its
+  // tween ends (its last stretch barely moves), a little sooner on a narrow
+  // screen, so the timeline adds less than that after 7.1 s; measured on
+  // normal-speed recordings.
+  const readPause = () => (window.matchMedia("(max-width: 45rem)").matches ? 0.05 : 0.6);
   // One movement from the booth to the sheet, in three beats with the view
   // held on the booth for the first two: the envelope opens where it lies
   // (the clasp comes loose, the flap lifts, the sheet's edge shows); the open
@@ -657,7 +663,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       to({ seal: 1 }, 0.75, "power1.inOut", 0);
       to({ flap: 1 }, 0.9, "power2.inOut", 0.5);
       // The sheet's top edge shows at the mouth, and stays out as it is carried.
-      to({ slide: 0.3 }, 0.6, "power2.out", 1.3);
+      to({ slide: 0.2 }, 0.6, "power2.out", 1.3);
       // A moment on the open envelope, then it is carried to the visitor.
       to({ approach: 1 }, 2.0, "power2.inOut", 2.7);
       to({ reach: 1 }, 2.0, "sine.inOut", 2.7);
@@ -665,7 +671,11 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       to({ view: 1 }, 2.2, "power2.inOut", 4.9);
       to({ shot: 1 }, 2.2, "power2.inOut", 4.9);
       to({ settle: 1 }, 0.7, "power1.out", 6.3);
-    }, { then: () => { delivering(false); inspect(); } });
+      // The sheet fills the view and reads; a pause before the inspection
+      // moves in on the line.
+      line.call(() => delivering(false), null, 7.1);
+      line.to({}, { duration: readPause() }, 7.1);
+    }, { then: () => inspect() });
     delivering(true);
   }
   // While the file is on its way the scene has the whole view: no bar.

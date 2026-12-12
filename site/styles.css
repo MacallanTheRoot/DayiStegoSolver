@@ -1134,16 +1134,31 @@ body { overflow-x: clip; }
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* "Zarfı aç" as the booth's own sign: a dark ground in a warm amber frame,
+   lit like the lamp; a large, easy target. */
 .specimen[data-specimen-desk] [data-specimen-choice="second"] {
-  min-block-size: var(--control-min-size);
+  min-block-size: 3rem;
+  min-inline-size: 10rem;
+  justify-content: center;
   padding-inline: var(--space-6);
-  border-color: transparent;
-  background: var(--action-bg);
-  color: var(--action-text);
+  border: 2px solid #c98f35;
+  border-radius: 999px;
+  background: rgb(22 14 7 / 0.92);
+  color: #f4e2bd;
+  font-size: 1.125rem;
   font-weight: 700;
-  box-shadow: 0 0 0 4px rgb(3 8 11 / 0.55), 0 8px 24px rgb(0 0 0 / 0.45);
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 0 0 1px rgb(255 214 150 / 0.18), 0 0 18px rgb(214 146 52 / 0.28), 0 8px 24px rgb(0 0 0 / 0.5);
 }
-.specimen[data-specimen-desk] [data-specimen-choice="second"]:hover { background: var(--action-bg-hover); }
+.specimen[data-specimen-desk] [data-specimen-choice="second"]:hover {
+  border-color: #eab35a;
+  background: rgb(34 21 9 / 0.95);
+  color: #fff1d6;
+}
+.specimen[data-specimen-desk] [data-specimen-choice="second"]:focus-visible {
+  outline: 3px solid #ffd892;
+  outline-offset: 4px;
+}
 .specimen:not([data-specimen-desk]) > .specimen-controls {
   inset-inline-start: 50%;
   inset-block-start: calc(100svh - var(--space-4));

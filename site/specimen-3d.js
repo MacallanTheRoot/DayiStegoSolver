@@ -115,6 +115,9 @@ const HOLD_FILL = { wide: 0.62, compact: 0.92 };
 // Open, the flap stands well up from the far edge, so its triangle and its
 // crease read from the visitor's eye.
 const BOOTH_FLAP_OPEN = 0.6;
+// The warm light on the carried envelope, from the lamp's side: left, above
+// and a little towards the visitor.
+const HELD_LIGHT = new Vector3(-15, 16, -5);
 // The booth's flap narrows to a point: its width at the tip, as a share of
 // the authored flap's (the stamp is drawn wider to match).
 const BOOTH_FLAP_TAPER = 0.62;
@@ -373,37 +376,24 @@ function flapTexture(fibres, inside, stamped = false) {
   }
   const middle = element.width / 2;
   const tip = element.height;
+  if (stamped) {
+    // The crease: a dark fold line with the paper's turn lit just beyond it.
+    context.fillStyle = inside ? "rgba(60, 38, 14, 0.55)" : "rgba(70, 48, 22, 0.4)";
+    context.fillRect(0, 0, element.width, 0.05 * scale);
+    context.fillStyle = "rgba(255, 240, 210, 0.3)";
+    context.fillRect(0, 0.05 * scale, element.width, 0.035 * scale);
+  }
   if (inside) {
     context.fillStyle = "rgba(160, 120, 50, 0.28)";
     context.beginPath();
     context.ellipse(middle, tip, 4.2 * scale, 0.55 * scale, 0, Math.PI, Math.PI * 2);
     context.fill();
   } else if (stamped) {
-    // Turned with the booth's envelope, so it reads the right way up.
-    drawStamp(context, middle, tip * 0.42, scale, Math.PI, 1 / flapNarrowing(FLAP_UV.h * 0.42));
+    // The booth's stamp is on the body, below the clasp.
   } else {
     drawSeal(context, middle, tip, SEAL.r * scale, true);
   }
   return element;
-}
-
-// "DOSYA 001": a red rubber stamp on the flap, where the seal used to be.
-function drawStamp(context, x, y, scale, turn = 0, widen = 1) {
-  context.save();
-  context.translate(x, y);
-  context.scale(widen, 1);
-  context.rotate(turn - 0.06);
-  context.scale(1, -1);
-  context.globalAlpha = 0.82;
-  context.strokeStyle = "#a3201c";
-  context.fillStyle = "#a3201c";
-  context.lineWidth = 0.09 * scale;
-  context.strokeRect(-2.6 * scale, -0.62 * scale, 5.2 * scale, 1.24 * scale);
-  context.font = `700 ${0.86 * scale}px "JetBrains Mono", monospace`;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText("DOSYA 001", 0, 0.05 * scale);
-  context.restore();
 }
 
 function signTexture() {
@@ -486,6 +476,136 @@ function boltTexture() {
 
 // The envelope's front: plain manila with the Dayı mark printed small in a
 // corner and a ruled block for the addressee. Canvas top is the far edge.
+// The booth's envelope top, seen close: kraft with its fibres, a light rim
+// where the paper's edge turns, a softly creased corner at each end of the
+// near edge, a dark lip at the open mouth, and the "DOSYA 001" stamp near
+// the visitor. Canvas x runs left to right as the visitor sees it, y from
+// the mouth (top) to the near edge. Returns the colour map and a matching
+// height map for the bump.
+function kraftTextures(fibres) {
+  const scale = 132;
+  const W = Math.round(ENVELOPE.w * scale);
+  const H = Math.round(ENVELOPE.h * scale);
+  const colour = canvas(W, H);
+  const height = canvas(W, H);
+  const c = colour.getContext("2d");
+  const h = height.getContext("2d");
+  c.fillStyle = COLORS.envelope;
+  c.fillRect(0, 0, W, H);
+  h.fillStyle = "#808080";
+  h.fillRect(0, 0, W, H);
+  if (fibres) {
+    c.save();
+    c.globalCompositeOperation = "multiply";
+    c.scale(0.7, 0.7);
+    c.fillStyle = c.createPattern(fibres, "repeat");
+    c.fillRect(0, 0, W / 0.7, H / 0.7);
+    c.restore();
+  }
+  // Fibres: short strokes, lighter and darker than the kraft, mostly along
+  // the paper's machine direction; the same strokes raise the bump.
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 9000; i += 1) {
+    const x = random() * W;
+    const y = random() * H;
+    const length = (0.06 + random() * 0.22) * scale;
+    const angle = (random() - 0.5) * 0.9;
+    const dark = random() < 0.55;
+    c.strokeStyle = dark ? `rgba(92, 64, 30, ${0.06 + random() * 0.12})` : `rgba(255, 238, 200, ${0.05 + random() * 0.1})`;
+    c.lineWidth = 0.6 + random() * 1.4;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+    c.stroke();
+    h.strokeStyle = dark ? "rgba(40, 40, 40, 0.18)" : "rgba(220, 220, 220, 0.16)";
+    h.lineWidth = c.lineWidth;
+    h.beginPath();
+    h.moveTo(x, y);
+    h.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+    h.stroke();
+  }
+  // A gentle unevenness over the sheet.
+  for (let i = 0; i < 26; i += 1) {
+    const x = random() * W;
+    const y = random() * H;
+    const r = (1 + random() * 2.5) * scale;
+    const glow = c.createRadialGradient(x, y, 0, x, y, r);
+    glow.addColorStop(0, random() < 0.5 ? "rgba(120, 84, 40, 0.07)" : "rgba(255, 236, 196, 0.06)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    c.fillStyle = glow;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // The edge: a light turn of the paper, a soft dark line just inside it.
+  const rim = 0.06 * scale;
+  c.strokeStyle = "rgba(255, 240, 210, 0.55)";
+  c.lineWidth = rim;
+  c.strokeRect(rim / 2, rim / 2, W - rim, H - rim);
+  c.strokeStyle = "rgba(70, 48, 22, 0.35)";
+  c.lineWidth = 0.03 * scale;
+  c.strokeRect(rim * 1.6, rim * 1.6, W - rim * 3.2, H - rim * 3.2);
+  h.strokeStyle = "rgba(255, 255, 255, 0.6)";
+  h.lineWidth = rim;
+  h.strokeRect(rim / 2, rim / 2, W - rim, H - rim);
+  // Creased corners at the near edge: a fold line across each corner, the
+  // tip a shade lighter, a darker crease beside it.
+  for (const side of [0, 1]) {
+    const x0 = side ? W : 0;
+    const dir = side ? -1 : 1;
+    const a = (0.9 + 0.2 * side) * scale;
+    c.fillStyle = "rgba(255, 236, 200, 0.18)";
+    c.beginPath();
+    c.moveTo(x0, H - a);
+    c.lineTo(x0 + dir * a * 0.95, H);
+    c.lineTo(x0, H);
+    c.fill();
+    for (const [offset, tone, width] of [[0, "rgba(64, 42, 18, 0.45)", 0.035], [0.05, "rgba(255, 240, 210, 0.35)", 0.025]]) {
+      c.strokeStyle = tone;
+      c.lineWidth = width * scale;
+      c.beginPath();
+      c.moveTo(x0, H - a - offset * scale);
+      c.quadraticCurveTo(x0 + dir * a * 0.42, H - a * 0.46, x0 + dir * (a * 0.95 + offset * scale), H);
+      c.stroke();
+    }
+    h.strokeStyle = "rgba(30, 30, 30, 0.7)";
+    h.lineWidth = 0.05 * scale;
+    h.beginPath();
+    h.moveTo(x0, H - a);
+    h.quadraticCurveTo(x0 + dir * a * 0.42, H - a * 0.46, x0 + dir * a * 0.95, H);
+    h.stroke();
+  }
+  // The open mouth's lip, a dark band along the top edge.
+  const lip = c.createLinearGradient(0, 0, 0, 0.5 * scale);
+  lip.addColorStop(0, "rgba(40, 24, 8, 0.75)");
+  lip.addColorStop(1, "rgba(40, 24, 8, 0)");
+  c.fillStyle = lip;
+  c.fillRect(0, 0, W, 0.5 * scale);
+  // "DOSYA 001", stamped large on the near half, below the clasp.
+  c.save();
+  c.translate(W / 2, H - 3.0 * scale);
+  c.rotate(-0.045);
+  c.globalAlpha = 0.86;
+  c.strokeStyle = "#a3201c";
+  c.fillStyle = "#a3201c";
+  c.scale(1.18, 1.3);
+  c.lineWidth = 0.2 * scale;
+  c.strokeRect(-3.5 * scale, -0.85 * scale, 7.0 * scale, 1.7 * scale);
+  c.lineWidth = 0.06 * scale;
+  c.strokeRect(-3.28 * scale, -0.64 * scale, 6.56 * scale, 1.28 * scale);
+  c.font = `800 ${1.16 * scale}px "JetBrains Mono", monospace`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText("DOSYA 001", 0, 0.06 * scale);
+  // Worn ink: a few gaps in the stamp.
+  c.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 160; i += 1) {
+    c.globalAlpha = 0.25 + random() * 0.5;
+    c.fillRect((random() - 0.5) * 7.2 * scale, (random() - 0.5) * 1.8 * scale, (0.02 + random() * 0.08) * scale, (0.02 + random() * 0.05) * scale);
+  }
+  c.restore();
+  return { colour, height };
+}
+
 function frontTexture(fibres) {
   const scale = 96;
   const element = canvas(Math.round(ENVELOPE.w * scale), Math.round(ENVELOPE.h * scale));
@@ -687,8 +807,31 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     bodyGeometry.addGroup(0, top.length, 0);
     bodyGeometry.addGroup(top.length, floor.length, 1);
   }
+  // In the booth the top panel carries the close-up kraft: its UVs are
+  // laid from the panel's own x and z, left to right as the visitor sees it.
+  let topMaterial = own(new MeshStandardMaterial({ color: COLORS.envelope, map: fibreMap, roughness: 0.86 }));
+  const kraftUv = (geometry) => {
+    const position = geometry.attributes.position;
+    const uv = new Float32Array(position.count * 2);
+    for (let index = 0; index < position.count; index += 1) {
+      uv[index * 2] = (ENVELOPE.w / 2 - position.getX(index)) / ENVELOPE.w;
+      uv[index * 2 + 1] = (position.getZ(index) + ENVELOPE.h) / ENVELOPE.h;
+    }
+    geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+  };
+  if (booth) {
+    const kraft = kraftTextures(fibres);
+    const kraftMap = own(new CanvasTexture(kraft.colour));
+    kraftMap.colorSpace = SRGBColorSpace;
+    kraftMap.anisotropy = anisotropy;
+    const kraftBump = own(new CanvasTexture(kraft.height));
+    kraftBump.colorSpace = NoColorSpace;
+    kraftBump.anisotropy = anisotropy;
+    topMaterial = own(new MeshStandardMaterial({ map: kraftMap, bumpMap: kraftBump, bumpScale: 1.6, roughness: 0.82 }));
+    kraftUv(bodyGeometry);
+  }
   const body = new Mesh(bodyGeometry, [
-    own(new MeshStandardMaterial({ color: COLORS.envelope, map: fibreMap, roughness: 0.86 })),
+    topMaterial,
     own(new MeshStandardMaterial({ color: COLORS.inside, roughness: 0.95 })),
   ]);
   body.castShadow = true;
@@ -706,6 +849,20 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   seal.receiveShadow = true;
   seal.visible = !booth;
   envelope.add(body, film, seal);
+  // The booth's envelope has no window: the film goes, and a patch of the
+  // same kraft closes the opening over it.
+  if (booth) {
+    film.visible = false;
+    film.geometry.computeBoundingBox();
+    const { min, max } = film.geometry.boundingBox;
+    const patchGeometry = own(new PlaneGeometry(max.x - min.x + 0.3, max.z - min.z + 0.3));
+    patchGeometry.rotateX(-Math.PI / 2);
+    patchGeometry.translate((min.x + max.x) / 2, ENVELOPE.top + 0.0006, (min.z + max.z) / 2);
+    kraftUv(patchGeometry);
+    const patch = new Mesh(patchGeometry, topMaterial);
+    patch.receiveShadow = true;
+    envelope.add(patch);
+  }
   // The front lies under the floor panel, facing the desk until turned.
   const frontMap = own(new CanvasTexture(frontTexture(fibres)));
   frontMap.colorSpace = SRGBColorSpace;
@@ -754,7 +911,8 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const position = flapGeometry.attributes.position;
     const length = ENVELOPE.crease;
     const radius = angle > 1e-4 ? length / angle : 0;
-    const bow = (0.45 * Math.sin(angle)) / 4.65;
+    // The booth's flap stands straight, so the sheet can lie on it.
+    const bow = booth ? 0 : (0.45 * Math.sin(angle)) / 4.65;
     for (let index = 0; index < position.count; index += 1) {
       const x = flapRest[index * 3];
       const s = flapRest[index * 3 + 2];
@@ -795,12 +953,12 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
   // The open mouth's inner shadow along the body's edge (booth only).
   const mouthMap = own(new CanvasTexture(fadeStrip()));
   mouthMap.flipY = false;
-  const mouthShade = new Mesh(own(new PlaneGeometry(ENVELOPE.w - 0.2, 0.55)), own(new MeshBasicMaterial({
+  const mouthShade = new Mesh(own(new PlaneGeometry(ENVELOPE.w - 0.2, 0.9)), own(new MeshBasicMaterial({
     color: "#000000", alphaMap: mouthMap, transparent: true, opacity: 0, depthWrite: false,
     polygonOffset: true, polygonOffsetUnits: -8,
   })));
   mouthShade.rotation.x = -Math.PI / 2;
-  mouthShade.position.set(0, ENVELOPE.top + 0.003, -0.275);
+  mouthShade.position.set(0, ENVELOPE.top + 0.003, -0.45);
   mouthShade.visible = booth;
   envelope.add(mouthShade);
 
@@ -876,9 +1034,10 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
         const z = rest[index * 3 + 2];
         if (rise !== null) {
           const beyond = Math.max(0, mouth - z);
-          const clear = 0.05 * Math.min(1, beyond / 0.4) * Math.min(1, rise / 0.1);
-          position.setY(index, lift + curl(x) * settle + beyond * Math.sin(rise) + clear);
-          position.setZ(index, z + beyond * (1 - Math.cos(rise)));
+          // Clear of the flap's inner face, off it along its normal.
+          const clear = 0.12 * Math.min(1, beyond / 0.4) * Math.min(1, rise / 0.1);
+          position.setY(index, lift + curl(x) * settle + beyond * Math.sin(rise) + clear * Math.cos(rise));
+          position.setZ(index, z + beyond * (1 - Math.cos(rise)) + clear * Math.sin(rise));
           if (colour) {
             const tone = 1 - shade * (1 - MathUtils.smoothstep(beyond, 0, 0.6));
             colour.setXYZ(index, tone, tone, tone * 0.97);
@@ -1033,20 +1192,29 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const standard = (options) => own(new MeshStandardMaterial(options));
     // Dark aviator lenses: at a flash, a cold reflection crosses both lenses
     // along their curve and ends at their rims.
-    const lensMaterial = standard({ color: "#06080b", roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.95, side: DoubleSide });
-    lensMaterial.defines = { USE_UV: "" };
-    lensMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.uSweep = sweep;
-      shader.uniforms.uFlash = flashUniform;
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float uSweep;\nuniform float uFlash;")
-        .replace("#include <dithering_fragment>", `
-          float along = vUv.x * 0.78 + vUv.y * 0.6 + normal.x * 0.14;
-          float band = smoothstep(0.15, 0.0, abs(along - uSweep));
-          float rimFade = smoothstep(0.0, 0.1, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
-          gl_FragColor.rgb += vec3(0.6, 0.74, 1.0) * band * uFlash * 2.4 * rimFade;
-          #include <dithering_fragment>`);
+    // Each lens is turned at its own angle (authoring/kulube_build.py): the
+    // band follows the lens's facing, so it sits a little further along on
+    // the right lens, and the right lens, turned further from the flash,
+    // catches it more faintly.
+    const lens = (shift, gain) => {
+      const material = standard({ color: "#06080b", roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.95, side: DoubleSide });
+      material.defines = { USE_UV: "" };
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uSweep = sweep;
+        shader.uniforms.uFlash = flashUniform;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uSweep;\nuniform float uFlash;")
+          .replace("#include <dithering_fragment>", `
+            float along = vUv.x * 0.78 + vUv.y * 0.6 + normal.x * 0.32 + ${shift.toFixed(3)};
+            float band = smoothstep(0.15, 0.0, abs(along - uSweep));
+            float rimFade = smoothstep(0.0, 0.1, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
+            gl_FragColor.rgb += vec3(0.6, 0.74, 1.0) * band * uFlash * ${gain.toFixed(2)} * rimFade;
+            #include <dithering_fragment>`);
+      };
+      material.customProgramCacheKey = () => `lens:${shift}:${gain}`;
+      return material;
     };
+    const lenses = { "lens-left": lens(0, 2.5), "lens-right": lens(-0.09, 1.7) };
     moustacheMaterial = standard({ color: "#3a332d", roughness: 0.42, emissive: "#9fb4ff", emissiveIntensity: 0 });
     // Coat fabric: a soft wrinkle field as a bump map over the planar UVs.
     const cloth = (() => {
@@ -1073,9 +1241,73 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       map.flipY = false;
       return map;
     })();
+    // The counter's wood: grain along its length in the colour map, and the
+    // same grain in the roughness, so the wet sheen of the lamp breaks
+    // along it.
+    const [woodMap, woodWet] = (() => {
+      const colour = canvas(1024, 512);
+      const wet = canvas(1024, 512);
+      const c = colour.getContext("2d");
+      const w = wet.getContext("2d");
+      c.fillStyle = "#3a2213";
+      c.fillRect(0, 0, 1024, 512);
+      w.fillStyle = "rgb(0, 90, 0)";
+      w.fillRect(0, 0, 1024, 512);
+      let seed = 11;
+      const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let line = 0; line < 150; line += 1) {
+        const y0 = random() * 512;
+        const amplitude = 2 + random() * 9;
+        const period = 180 + random() * 420;
+        const phase = random() * 6.3;
+        const dark = random() < 0.6;
+        c.strokeStyle = dark ? `rgba(20, 10, 4, ${0.25 + random() * 0.35})` : `rgba(120, 74, 38, ${0.18 + random() * 0.25})`;
+        c.lineWidth = 0.8 + random() * 3.2;
+        w.strokeStyle = dark ? "rgba(0, 150, 0, 0.55)" : "rgba(0, 25, 0, 0.6)";
+        w.lineWidth = c.lineWidth;
+        for (const context of [c, w]) {
+          context.beginPath();
+          for (let x = 0; x <= 1024; x += 16) {
+            const y = y0 + Math.sin(x / period * 6.28 + phase) * amplitude;
+            if (x) context.lineTo(x, y);
+            else context.moveTo(x, y);
+          }
+          context.stroke();
+        }
+      }
+      return [colour, wet].map((element, index) => {
+        const map = own(new CanvasTexture(element));
+        map.colorSpace = index ? NoColorSpace : SRGBColorSpace;
+        map.wrapS = map.wrapT = RepeatWrapping;
+        map.anisotropy = anisotropy;
+        return map;
+      });
+    })();
+    // UVs for the counter laid from its own x and z (its planar UVs face the
+    // visitor and collapse on the flat top).
+    const woodUv = (geometry) => {
+      const position = geometry.attributes.position;
+      const uv = new Float32Array(position.count * 2);
+      for (let index = 0; index < position.count; index += 1) {
+        uv[index * 2] = position.getX(index) / 34;
+        uv[index * 2 + 1] = (position.getZ(index) - position.getY(index)) / 17;
+      }
+      geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+    };
+    // The tea glass: clear, its waist and rim caught by the light along its
+    // edges, where the glass is seen at a glancing angle.
+    const glassMaterial = standard({ color: "#ffffff", roughness: 0.03, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide });
+    glassMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", `
+        float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
+        float edge = pow(1.0 - facing, 2.2);
+        gl_FragColor.rgb += vec3(1.0, 0.86, 0.66) * edge * 0.9;
+        gl_FragColor.a = max(gl_FragColor.a, edge * 0.8);
+        #include <dithering_fragment>`);
+    };
     const binders = ["#262626", "#3b2a1e", "#1f2a33", "#4a3a26", "#2d2d2a"];
     const palette = [
-      [/^counter$|^counter-edge$/, { color: "#2a190f", roughness: 0.24 }],
+      [/^counter$|^counter-edge$/, { map: woodMap, roughnessMap: woodWet, roughness: 1, color: "#d8c8bc" }],
       [/^counter-front$|^post|^beam$|^roof$/, { color: "#1b4446", roughness: 0.6 }],
       [/^side-/, { color: "#0c2023", roughness: 0.85 }],
       [/^back-wall$/, { color: "#0a1c20", roughness: 0.85 }],
@@ -1084,12 +1316,14 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       [/^radio$/, { color: "#5b3a22", roughness: 0.5 }],
       [/^radio-grille$/, { color: "#2a2724", roughness: 0.7 }],
       [/^awning/, { color: "#8a1c1d", roughness: 0.42, side: DoubleSide }],
-      [/^coat$|^upper-arm|^forearm|^collar$|^elbow|^crease|^cuff/, { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
+      [/^coat$|^upper-arm|^forearm|^collar$|^elbow|^crease|^cuff|^epaulette/, { color: "#3b3228", roughness: 0.9, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
       [/^lapel/, { color: "#463a2f", roughness: 0.86, bumpMap: cloth, bumpScale: 2.2, side: DoubleSide }],
       [/^shirt$/, { color: "#1b1b1d", roughness: 0.8 }],
-      [/^hand|^neck$|^head$|^jaw$|^ear|^nose/, { color: "#2c1f19", roughness: 0.7 }],
-      [/^hair$/, { color: "#2f3235", roughness: 0.6 }],
-      [/^hair-sweep$/, { color: "#4a4e52", roughness: 0.55 }],
+      [/^hand|^neck$|^head$|^jaw$|^ear|^nose|^cheek|^brow$|^chin$/, { color: "#2c1f19", roughness: 0.7 }],
+      [/^hair$/, { color: "#3b3f44", roughness: 0.6 }],
+      [/^hair-tuft/, { color: "#4c5258", roughness: 0.5 }],
+      [/^hair-light/, { color: "#9a9ea2", roughness: 0.4 }],
+      [/^whisker-grey/, { color: "#cfc7b8", roughness: 0.3 }],
       [/^sideburn/, { color: "#7c8084", roughness: 0.6 }],
       [/^frame|^temple|^bridge/, { color: "#8d7748", roughness: 0.3, metalness: 0.9 }],
       [/^lamp-(base|neck|shade)$/, { color: "#2c312e", roughness: 0.38, metalness: 0.6, side: DoubleSide }],
@@ -1097,13 +1331,13 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       [/^pen-red$/, { color: "#9b1f1f", roughness: 0.5 }],
       [/^pen-gold$/, { color: "#b08a3a", roughness: 0.3, metalness: 0.8 }],
       [/^pencil-cup$/, { color: "#c99a2e", roughness: 0.6 }],
-      [/^tea-glass$/, { color: "#ffffff", roughness: 0.04, transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide }],
-      [/^tea$/, { color: "#6a1304", emissive: "#2c0600", roughness: 0.08, transparent: true, opacity: 0.94 }],
+      [/^tea$/, { color: "#8a3407", emissive: "#4a1502", roughness: 0.06, transparent: true, opacity: 0.9 }],
       [/^spoon$/, { color: "#cfc8bd", roughness: 0.25, metalness: 0.9 }],
     ];
     const materials = new Map();
     const materialFor = (name) => {
-      if (/^lens-/.test(name)) return lensMaterial;
+      if (lenses[name]) return lenses[name];
+      if (/^tea-glass$/.test(name)) return glassMaterial;
       if (/^moustache/.test(name)) return moustacheMaterial;
       if (/^lamp-bulb$/.test(name)) return own(new MeshBasicMaterial({ color: "#ffe2b0", toneMapped: false }));
       if (/^sign$/.test(name)) return standard({ map: texture(signTexture()), roughness: 0.7 });
@@ -1121,6 +1355,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
       const mesh = new Mesh(geometry, materialFor(name));
       mesh.name = name;
       if (/^counter$/.test(name)) mesh.receiveShadow = true;
+      if (/^counter$|^counter-edge$/.test(name)) woodUv(geometry);
       kiosk.add(mesh);
     }
     scene.add(kiosk);
@@ -1277,7 +1512,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const outside = 1 - ease(clamp01(state.view));
     bounce.intensity = 45 * (0.35 + 0.65 * outside);
     lampGlow.intensity = 55 * (0.4 + 0.6 * outside);
-    key.intensity = 3.6 - 2.4 * outside;
+    key.intensity = 3.6 - 2.4 * outside + 2.6 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
     hemisphere.intensity = 0.36 - 0.2 * outside;
     hemisphere.color.set(outside > 0.5 ? "#7e8fb3" : "#e8f1ec");
     stepSteam(performance.now() / 1000);
@@ -1436,8 +1671,16 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const [lx, ly, lz, reach, angle, fillLevel] = light;
     key.target.position.set(lx, ly, lz);
     key.position.set(lx + LIGHT_OFFSET[0] * reach, ly + LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach);
-    // The lamp stays over the counter; the sheet's own light goes with it.
+    // The lamp stays over the counter; carried towards the visitor the
+    // envelope keeps a warm light from the lamp's side (left, above), which
+    // throws the open flap's shadow on it; the sheet's own light goes with it.
     if (booth) {
+      const held = ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
+      if (held > 0) {
+        delivery.localToWorld(lightPoint.set(0, 0, 0));
+        key.target.position.lerp(lightPoint, held);
+        key.position.lerp(lightPoint.add(HELD_LIGHT), held);
+      }
       const shotLight = ease(clamp01(state.view));
       key.target.position.lerp(sheet.localToWorld(lightPoint.set(lx, 0, lz)), shotLight);
       key.position.lerp(sheet.localToWorld(lightPoint.set(lx + LIGHT_OFFSET[0] * reach, LIGHT_OFFSET[1] * reach, lz + LIGHT_OFFSET[2] * reach)), shotLight);
@@ -1452,7 +1695,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     // In the booth the lamp lights the flap; the fill boost would light the whole kiosk.
     fill.intensity = fillLevel + 0.9 * standing * (booth ? ease(clamp01(state.view)) : 1);
     // Carried out of the lamp's pool, the envelope is lit from the visitor's side.
-    if (booth) fill.intensity += 1.8 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
+    if (booth) fill.intensity += 0.8 * ease(clamp01(state.reach)) * (1 - ease(clamp01(state.view)));
     fill.target.position.copy(target);
     fill.position.set(target.x + 2, target.y + 6, target.z + 14);
   }
@@ -1488,7 +1731,7 @@ export async function createSpecimenScene(host, { assetBase, compact = false, bo
     const flapOpen = Math.PI * (1 - BOOTH_FLAP_OPEN * ease(clamp01(state.flap)));
     foldFlap(booth ? flapOpen : Math.PI * (1 - ease(clamp01(state.flap))));
     flapEdge.material.opacity = 0.5 * (1 - clamp01(state.flap * 6));
-    mouthShade.material.opacity = 0.8 * clamp01(state.flap * 2);
+    mouthShade.material.opacity = 0.95 * clamp01(state.flap * 2);
 
     const slide = clamp01(state.slide);
     const offset = INSIDE_Z * (1 - slide);

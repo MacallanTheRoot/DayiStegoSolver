@@ -79,7 +79,13 @@ lighting or materials.
 posts, sign board, shelves, radio, tile and red awnings; Dayı with his arms
 crossed (trench-coat collar, grey side-swept hair, aviators with separate
 lens meshes, a pala moustache with curled ends); the desk lamp and the tulip
-tea glass. Units are inches, as in `../specimen-3d.js`; every part is one
+tea glass. Dayı's face reads in silhouette (a broad square jaw, cheekbones,
+a heavy brow, a firm chin); the moustache is full at the root and thins to
+upturned points, the right side a touch wider and higher, layered strands
+and a few grey hairs over it; the grey hair lies in tufts swept from a
+left parting; the sleeves fold from shoulder to elbow and end in deep
+turned-back cuffs; each aviator lens is turned and tilted on its own, so
+a flash catches the two differently. Units are inches, as in `../specimen-3d.js`; every part is one
 named mesh with a planar UV and its transforms applied, and the runtime
 gives each part its material by name. The script also renders the rainy
 street seen past the booth.

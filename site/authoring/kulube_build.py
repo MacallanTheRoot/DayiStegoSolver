@@ -132,7 +132,7 @@ def tube(name, points, radii, resolution=12, bevel=10):
 
 
 def ring(name, centre, axis, radius, thickness):
-    obj = primitive("torus", name, major_radius=radius, minor_radius=thickness, major_segments=32, minor_segments=8, location=t(*centre))
+    obj = primitive("torus", name, major_radius=radius, minor_radius=thickness, major_segments=24, minor_segments=6, location=t(*centre))
     direction = (t(*axis) - t(0, 0, 0)).normalized()
     obj.rotation_euler = direction.to_track_quat("Z", "Y").to_euler()
     return smooth(obj)
@@ -256,9 +256,16 @@ def dayi():
         elbow = elbows[name]
         tube(f"upper-arm-{name}", [shoulder, (X0 + side * 12.6, 8.0, -23.5), elbow], [3.25, 3.1, 2.95], 10, 10)
         ellipsoid(f"elbow-{name}", elbow, (3.0, 2.9, 3.1))
-        for k, (f, r) in enumerate(((0.72, 3.05), (0.86, 3.1))):
+        # Folds of the sleeve from the shoulder down to the bent elbow: soft
+        # ridges, each a little askew, bunching towards the elbow.
+        arm = tuple(b - a for a, b in zip(shoulder, elbow))
+        for k, (f, r, lean, width) in enumerate(((0.3, 3.2, 0.35, 0.2), (0.46, 3.15, -0.3, 0.24), (0.6, 3.1, 0.4, 0.26),
+                                                 (0.72, 3.05, -0.25, 0.3), (0.82, 3.05, 0.3, 0.3), (0.9, 3.0, -0.2, 0.28))):
             at = tuple(a + (b - a) * f for a, b in zip(shoulder, elbow))
-            ring(f"crease-{name}-{k}", at, tuple(b - a for a, b in zip(shoulder, elbow)), r - 0.15, 0.22)
+            axis = (arm[0] + lean * 3.0, arm[1], arm[2] + lean * side * 2.0)
+            ring(f"crease-{name}-{k}", at, axis, r - 0.12, width)
+        # The trench coat's shoulder strap.
+        box(f"epaulette-{name}", (X0 + side * 9.4 - 1.6, 12.6, -27.6), (X0 + side * 9.4 + 1.6, 13.4, -25.0))
     # The lower forearm crosses first and tucks its hand under the right arm;
     # the upper one lies over it, its hand on the left sleeve.
     low = [elbows["left"], (X0 - 4.0, 5.0, -16.8), (X0 + 3.5, 5.6, -16.9), (X0 + 8.6, 5.9, -17.7)]
@@ -269,16 +276,29 @@ def dayi():
         end, before = path[-1], path[-2]
         axis = tuple(b - a for a, b in zip(before, end))
         at = tuple(e - 0.18 * a for e, a in zip(end, axis))
-        ring(f"cuff-{name}", at, axis, 2.45, 0.42)
-        for k, f in enumerate((0.3, 0.45)):
+        # A deep turned-back cuff: a broad band with a raised edge each side.
+        ring(f"cuff-{name}", at, axis, 2.55, 0.62)
+        back = tuple(e - 0.55 * a for e, a in zip(end, axis))
+        ring(f"cuff-{name}-edge", back, axis, 2.6, 0.32)
+        for k, (f, lean) in enumerate(((0.16, 0.25), (0.3, -0.2), (0.45, 0.3), (0.62, -0.15))):
             fold = tuple(a + (b - a) * f for a, b in zip(path[0], path[1]))
-            ring(f"crease-{name}-{k}", fold, tuple(b - a for a, b in zip(path[0], path[1])), 2.55, 0.18)
+            d = tuple(b - a for a, b in zip(path[0], path[1]))
+            ring(f"crease-{name}-{k}", fold, (d[0], d[1] + lean * 4, d[2] + lean * 3), 2.6 - 0.1 * k, 0.24)
     ellipsoid("hand-left", (X0 + 9.4, 5.9, -17.4), (1.6, 1.4, 1.9))
     ellipsoid("hand-right", (X0 - 9.4, 8.1, -17.1), (1.7, 1.45, 2.0))
+    # The upper hand's fingers lie over the far sleeve.
+    for k in range(4):
+        ellipsoid(f"hand-right-finger-{k}", (X0 - 10.6 - 0.15 * k, 8.9 - 0.75 * k, -16.0 + 0.1 * k), (0.95, 0.36, 0.42), 16, 8)
     rod("neck", (X0, 12.5, hz), (X0, 17.5, hz + 0.4), 2.7)
     # Head and face.
     ellipsoid("head", (X0, 21.4, hz), (3.65, 4.9, 4.3), 40, 20)
-    ellipsoid("jaw", (X0, 18.4, hz + 0.9), (3.2, 2.2, 3.4), 32, 16)
+    # A broad, square jaw, high cheekbones, a heavy brow and a firm chin:
+    # the face's silhouette against the dark booth.
+    ellipsoid("jaw", (X0, 18.3, hz + 0.9), (3.6, 2.45, 3.5), 32, 16)
+    ellipsoid("chin", (X0, 16.9, hz + 2.6), (1.7, 1.15, 1.35), 24, 12)
+    for side in (-1, 1):
+        ellipsoid(f"cheek-{'left' if side < 0 else 'right'}", (X0 + side * 2.45, 20.1, hz + 2.55), (1.45, 1.3, 1.45), 24, 12)
+    ellipsoid("brow", (X0, 22.75, hz + 3.35), (3.25, 0.7, 1.35), 32, 12)
     for side in (-1, 1):
         ellipsoid(f"ear-{'left' if side < 0 else 'right'}", (X0 + side * 3.6, 21.2, hz - 0.3), (0.5, 1.2, 0.9))
     ellipsoid("nose", (X0, 20.8, hz + 4.25), (0.55, 1.45, 0.85))
@@ -294,7 +314,24 @@ def dayi():
     bmesh.ops.delete(bm, geom=cut, context="VERTS")
     bm.to_mesh(hair.data)
     bm.free()
-    ellipsoid("hair-sweep", (X0 + 1.4, 25.4, hz + 2.2), (2.6, 1.0, 1.9))
+    # Swept to one side in tufts from a parting on the left: each lies close
+    # over the skull from the parting across to the right temple, the front
+    # one lifted a little off the forehead.
+    cx, cy, cz, rx, ry, rz = X0 + 0.25, 22.4, hz - 0.35, 3.95, 4.55, 4.6
+
+    def over_skull(x, z, lift):
+        inside = 1.0 - ((x - cx) / rx) ** 2 - ((z - cz) / rz) ** 2
+        return (x, cy + ry * math.sqrt(max(0.04, inside)) + lift, z)
+
+    for k, (dz, lift, radius) in enumerate(((3.3, 0.55, 0.55), (2.4, 0.42, 0.6), (1.4, 0.34, 0.62), (0.4, 0.3, 0.6),
+                                            (-0.6, 0.28, 0.58), (-1.6, 0.26, 0.52), (-2.6, 0.24, 0.48))):
+        xs = (-1.9, -0.6, 1.0, 2.5, 3.6, 4.05)
+        path = [over_skull(cx + x, cz + dz - 0.18 * i, lift * (1.0 - 0.12 * i)) for i, x in enumerate(xs)]
+        tube(f"hair-tuft-{k}", path, [radius * 0.5, radius, radius * 0.95, radius * 0.8, radius * 0.5, radius * 0.15], resolution=6, bevel=4)
+    for k, (dz, dx) in enumerate(((2.9, 0.2), (1.0, -0.2), (-0.9, 0.15))):
+        xs = (-1.6, 0.2, 1.8, 3.2)
+        path = [over_skull(cx + x + dx, cz + dz - 0.2 * i, 0.78) for i, x in enumerate(xs)]
+        tube(f"hair-light-{k}", path, [0.1, 0.17, 0.14, 0.04], resolution=6, bevel=4)
     ellipsoid("sideburn-left", (X0 - 3.5, 20.6, hz + 0.3), (0.45, 1.6, 1.1))
     ellipsoid("sideburn-right", (X0 + 3.5, 20.6, hz + 0.3), (0.45, 1.6, 1.1))
     # Aviators: teardrop lenses, curved, set apart from the frame.
@@ -307,23 +344,40 @@ def dayi():
         if side > 0:
             pts = list(reversed(pts))
         centre = (X0 + side * 1.75, eye_y, eye_z)
-        outline(name, pts, centre, 0, bend=0.06)
+        lens_obj = outline(name, pts, centre, 0, bend=0.06)
         rim_points = [(x * 1.08, y * 1.08) for x, y in pts] + [pts[0]]
-        tube(f"frame-{'left' if side < 0 else 'right'}", [(centre[0] + x, centre[1] + y, centre[2] - 0.06 * x * x + 0.05) for x, y in rim_points],
-             [0.09] * len(rim_points), resolution=4, bevel=4)
+        frame = tube(f"frame-{'left' if side < 0 else 'right'}", [(centre[0] + x, centre[1] + y, centre[2] - 0.06 * x * x + 0.05) for x, y in rim_points],
+                     [0.09] * len(rim_points), resolution=4, bevel=4)
+        # Each lens turns in towards the nose and leans a little differently,
+        # so a flash catches the two at different places.
+        pivot = t(*centre)
+        turn = Matrix.Translation(pivot) @ Matrix.Rotation(-side * math.radians(6), 4, "Z") @ Matrix.Rotation(math.radians(6 if side < 0 else -3), 4, "X") @ Matrix.Translation(-pivot)
+        for obj in (lens_obj, frame):
+            obj.data.transform(turn)
         tube(f"temple-{'left' if side < 0 else 'right'}", [(X0 + side * 3.25, eye_y + 0.75, eye_z - 0.3), (X0 + side * 3.75, eye_y + 0.6, eye_z - 2.5), (X0 + side * 3.75, eye_y + 0.2, eye_z - 5.0)],
              [0.08] * 3, resolution=6, bevel=4)
     tube("bridge", [(X0 - 0.45, eye_y + 0.75, eye_z + 0.1), (X0, eye_y + 0.95, eye_z + 0.2), (X0 + 0.45, eye_y + 0.75, eye_z + 0.1)], [0.08] * 3, 6, 4)
     tube("bridge-low", [(X0 - 0.4, eye_y + 0.15, eye_z + 0.15), (X0, eye_y + 0.25, eye_z + 0.3), (X0 + 0.4, eye_y + 0.15, eye_z + 0.15)], [0.06] * 3, 6, 4)
     # Pala moustache: full under the nose, sweeping down and out, the ends
     # curling up.
+    # The root is full and wide under the nose; each side thins as it sweeps
+    # out and down, then turns up to a fine curled point. The right side
+    # sweeps a touch wider and curls higher than the left.
     mz = hz + 4.75
-    for side, name in ((-1, "moustache-left"), (1, "moustache-right")):
+    for side, name, wide, curl in ((-1, "moustache-left", 1.0, 1.0), (1, "moustache-right", 1.06, 1.18)):
         s = side
-        pts = [(X0 + s * 0.1, 19.5, mz + 0.6), (X0 + s * 1.4, 19.25, mz + 0.4), (X0 + s * 2.8, 18.6, mz - 0.2),
-               (X0 + s * 4.0, 18.05, mz - 0.85), (X0 + s * 5.0, 18.3, mz - 1.3), (X0 + s * 5.45, 19.25, mz - 1.45),
-               (X0 + s * 5.0, 19.95, mz - 1.3), (X0 + s * 4.45, 19.7, mz - 1.15)]
-        tube(name, pts, [0.82, 0.78, 0.68, 0.52, 0.38, 0.25, 0.14, 0.05], resolution=12, bevel=8)
+        pts = [(X0 + s * 0.05, 19.55, mz + 0.7), (X0 + s * 1.3, 19.3, mz + 0.5), (X0 + s * 2.7 * wide, 18.65, mz - 0.1),
+               (X0 + s * 3.95 * wide, 18.05, mz - 0.8), (X0 + s * 5.0 * wide, 18.2, mz - 1.3), (X0 + s * 5.6 * wide, 18.95 + 0.15 * curl, mz - 1.5),
+               (X0 + s * 5.35 * wide, 19.75 + 0.35 * (curl - 1) + 0.1, mz - 1.4), (X0 + s * 4.75 * wide, 19.85 + 0.4 * (curl - 1), mz - 1.25)]
+        tube(name, pts, [1.05, 1.0, 0.86, 0.64, 0.44, 0.27, 0.13, 0.04], resolution=9, bevel=6)
+        # Layered strands over the body give it volume and a combed edge.
+        for k, (dy, dz, gain) in enumerate(((0.35, 0.3, 0.55), (-0.3, 0.45, 0.6), (0.1, -0.35, 0.5))):
+            strand = [(x, y + dy * (1 - i / 7), z + dz * (1 - i / 7)) for i, (x, y, z) in enumerate(pts[:6])]
+            tube(f"moustache-{'left' if s < 0 else 'right'}-strand-{k}", strand, [r * gain for r in (1.0, 0.95, 0.8, 0.6, 0.4, 0.2)], resolution=6, bevel=4)
+        # A few grey hairs on the surface, where the warm light finds them.
+        for k, (dy, dz, reach) in enumerate(((0.55, 0.85, 4), (0.2, 1.0, 5), (-0.25, 0.9, 4), (0.75, 0.55, 3), (-0.5, 0.6, 5))):
+            hair = [(x, y + dy * (1 - i / 6) * 0.9, z + dz * (1 - i / 6)) for i, (x, y, z) in enumerate(pts[:reach + 1])][1:]
+            tube(f"whisker-grey-{'left' if s < 0 else 'right'}-{k}", hair, [0.05] * len(hair), resolution=4, bevel=2)
 
 
 # --- lamp and tea --------------------------------------------------------------
