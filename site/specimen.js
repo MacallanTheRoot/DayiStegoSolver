@@ -27,6 +27,26 @@ function webglAvailable() {
   }
 }
 
+// A renderer that draws in software (Chrome's SwiftShader, Mesa's llvmpipe
+// or softpipe, Windows' basic display driver) is known to be slow before the
+// first frame is drawn. Chrome names it only through the debug extension;
+// Firefox names it directly.
+function softwareRenderer() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return false;
+    let name = gl.getParameter(gl.RENDERER);
+    if (name === "WebKit WebGL") {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (info) name = gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+    }
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Basic Render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 function loadLibrary() {
   if (window.gsap) return Promise.resolve(window.gsap);
   return new Promise((resolve, reject) => {
@@ -118,9 +138,12 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // Whether the visitor has gone on down the page since the envelope was
   // opened: the reminder that there is more below has then done its work.
   let movedOn = false;
+  // Whether this device draws too slowly for the animation (see watchPace).
+  let slow = realtime && softwareRenderer();
+  specimen.toggleAttribute("data-specimen-slow", slow);
 
   const live = () => specimen.dataset.specimenMode === "scene";
-  const animated = () => live() && library && !reducedMotion.matches;
+  const animated = () => live() && library && !reducedMotion.matches && !slow;
 
   function stateFor() {
     if (atDesk) return desk;
@@ -184,7 +207,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     else if (phase === "open") status.textContent = slide > edge + 0.02 ? text.partialHint : text.openHint;
     else if (index >= 0) status.textContent = `${index + 1}/${steps.length} · ${label}`;
     else if (!live()) status.textContent = text.staticHint;
-    else status.textContent = reducedMotion.matches ? text.reducedHint : text.readyHint;
+    else status.textContent = reducedMotion.matches || slow ? text.reducedHint : text.readyHint;
     offerMore();
   }
 
@@ -570,18 +593,52 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     setControls();
   }
 
+  // Without the scene from here on: the static view, as without WebGL.
+  function dropScene() {
+    realtime = false;
+    if (scene) {
+      timeline?.kill();
+      orbitTween?.kill();
+      library?.killTweensOf(scene.state);
+      resetView.hidden = true;
+      busy = false;
+      pulling = null;
+      hidePause();
+      scene.dispose();
+      scene = null;
+      grip.remove();
+      hint.hidden = true;
+      stage.removeAttribute("tabindex");
+      stage.removeAttribute("role");
+      stage.removeAttribute("aria-label");
+      stage.removeAttribute("aria-describedby");
+    }
+    useHtmlSteps();
+  }
+
+  // Frames drawn since the scene first showed.
+  let framesLive = 0;
+
   async function loadScene() {
     scenePromise ??= (async () => {
       const [{ createSpecimenScene }] = await Promise.all([
         import(new URL("./specimen-3d.js", base).href),
         reducedMotion.matches ? null : loadLibrary().then((value) => { library = value; }).catch(() => {}),
       ]);
+      // The visitor went on to the file without it (see deliver).
+      if (!realtime) return null;
       const compact = window.matchMedia("(max-width: 45rem)").matches;
       scene = await createSpecimenScene(stage, { assetBase: new URL("./assets/", base), compact, booth: Boolean(plate) });
+      if (!realtime) {
+        scene.dispose();
+        scene = null;
+        return null;
+      }
       edge = scene.edge;
       if (phase === "out" && !sceneSteps.includes(current)) current = "";
       Object.assign(scene.state, stateFor());
       scene.onFrame = () => {
+        if (live()) framesLive += 1;
         if (!live()) {
           specimen.dataset.specimenMode = "scene";
           stage.tabIndex = 0;
@@ -596,25 +653,12 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
         if (pulling || !busy) placeGrip();
         placeNote();
         placeControls();
+        watchPace();
+        const drawn = afterFrame;
+        afterFrame = null;
+        drawn?.();
       };
-      stage.addEventListener("specimen-context-lost", () => {
-        timeline?.kill();
-        orbitTween?.kill();
-        library?.killTweensOf(scene.state);
-        resetView.hidden = true;
-        busy = false;
-        pulling = null;
-        hidePause();
-        scene.dispose();
-        scene = null;
-        grip.remove();
-        hint.hidden = true;
-        stage.removeAttribute("tabindex");
-        stage.removeAttribute("role");
-        stage.removeAttribute("aria-label");
-        stage.removeAttribute("aria-describedby");
-        useHtmlSteps();
-      }, { once: true });
+      stage.addEventListener("specimen-context-lost", dropScene, { once: true });
       bindStage();
       bindGrip();
       scene.invalidate();
@@ -635,6 +679,77 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   // screen, so the timeline adds less than that after 7.1 s; measured on
   // normal-speed recordings.
   const readPause = () => (window.matchMedia("(max-width: 45rem)").matches ? 0.05 : 0.6);
+  // Where a frame takes more than half a second, GSAP's lag smoothing moves
+  // a timeline on only 33 ms a frame: on software WebGL at 1440 px (about
+  // 0.8 s a frame) the 7.1 s delivery took about three minutes. Two such
+  // frames in a row while the scene draws without a break (the booth's
+  // weather or the delivery; the first frame of each run is not counted, a
+  // GPU's slowest single frames measured 50-150 ms) mark the device as slow,
+  // whether before "Zarfı aç" or once the envelope has begun to open; a
+  // software renderer is marked from the start. The delivery then shows its
+  // three moments, each faded in, and the file is stepped through as without
+  // motion.
+  const SLOW_FRAME = 500;
+  let lastFrame = 0;
+  let slowFrames = 0;
+  let afterFrame = null;
+  let carrying = null;
+  function watchPace() {
+    const now = performance.now();
+    const drawing = Boolean(timeline?.isActive()) || ambientWanted();
+    const interval = lastFrame && drawing ? now - lastFrame : 0;
+    lastFrame = drawing ? now : 0;
+    slowFrames = interval > SLOW_FRAME ? slowFrames + 1 : 0;
+    if (slow || slowFrames < 2) return;
+    slow = true;
+    specimen.toggleAttribute("data-specimen-slow", true);
+    if (!carrying?.isActive()) return;
+    const at = carrying.time();
+    // Outside GSAP's own update, from the moment the delivery had reached.
+    setTimeout(() => deliverInBeats(at < 2.7 ? 0 : at < 4.7 ? 1 : 2));
+  }
+
+  // The delivery's three moments: the envelope open where it lies, the open
+  // envelope carried to the visitor with the sheet inside, the sheet filling
+  // the view (the state the animation ends on).
+  const beats = [
+    { ...desk, seal: 1, flap: 1, slide: 0.2 },
+    { ...desk, seal: 1, flap: 1, slide: 0.2, approach: 1, reach: 1 },
+    out,
+  ];
+  const beatHold = [900, 1100];
+  async function deliverInBeats(from) {
+    carrying = null;
+    timeline?.kill();
+    timeline = null;
+    busy = true;
+    hidePause();
+    delivering(true);
+    const canvas = stage.querySelector("canvas");
+    for (let index = from; index < beats.length; index += 1) {
+      if (!scene || atDesk) return;
+      // A short dip while the next moment is drawn, then it fades in.
+      canvas.animate([{ opacity: 1 }, { opacity: 0.4 }], { duration: 200, fill: "forwards" });
+      Object.assign(scene.state, beats[index]);
+      await new Promise((resolve) => {
+        afterFrame = resolve;
+        scene.invalidate();
+      });
+      // Held by the clock, not by frames: a frame here takes up to a second.
+      const shown = canvas.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 300, easing: "ease-out", fill: "forwards" }).finished;
+      if (index < beatHold.length) await new Promise((resolve) => setTimeout(resolve, beatHold[index]));
+      else await shown;
+    }
+    if (!scene || atDesk) return;
+    canvas.getAnimations().forEach((animation) => animation.cancel());
+    busy = false;
+    delivering(false);
+    show(current);
+    setControls();
+    remember();
+    updateAmbient();
+  }
+
   // One movement from the booth to the sheet, in three beats with the view
   // held on the booth for the first two: the envelope opens where it lies
   // (the clasp comes loose, the flap lifts, the sheet's edge shows); the open
@@ -644,6 +759,11 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
   async function deliver() {
     if (busy || !atDesk) return;
     movedOn = false;
+    // Drawing in software, the scene needs seconds more before it is drawing
+    // (its first frame took about 8 s at 1440 px, and the three moments
+    // about 7 s more): a click before then goes to the file as without
+    // WebGL, and the scene is let go.
+    if (slow && realtime && framesLive < 2 && !reducedMotion.matches) dropScene();
     if (stage.getBoundingClientRect().top < -2) stage.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
     if (realtime && !scene) {
       busy = true;
@@ -670,8 +790,10 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
     }
     if (!animated()) {
       // Reduced motion: straight to the readable sheet, no lightning.
-      return jump();
+      // Drawing too slowly: the three moments.
+      return slow && !reducedMotion.matches ? deliverInBeats(0) : jump();
     }
+    lastFrame = 0;
     move((line, to) => {
       to({ seal: 1 }, 0.75, "power1.inOut", 0);
       to({ flap: 1 }, 0.9, "power2.inOut", 0.5);
@@ -689,6 +811,7 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
       line.call(() => delivering(false), null, 7.1);
       line.to({}, { duration: readPause() }, 7.1);
     }, { then: () => inspect() });
+    carrying = timeline;
     delivering(true);
   }
   // While the file is on its way the scene has the whole view: no bar.
@@ -733,8 +856,9 @@ for (const specimen of document.querySelectorAll("[data-specimen]")) {
 
   // Rain, steam and lightning only while the booth can be seen.
   let stageVisible = false;
+  const ambientWanted = () => stageVisible && !document.hidden && !reducedMotion.matches && atDesk;
   function updateAmbient() {
-    scene?.setAmbient?.(stageVisible && !document.hidden && !reducedMotion.matches && atDesk);
+    scene?.setAmbient?.(ambientWanted());
   }
 
   first.addEventListener("click", async () => {
