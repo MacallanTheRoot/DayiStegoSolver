@@ -82,7 +82,8 @@ trusted code; Dayı does not sandbox them.
 
 ### Custom flag patterns (`--flag`)
 
-*Added in v4.6.0; not part of v4.5.2.*
+*Time-limited matching in a separate worker was added in v4.6.0. v4.5.2
+already accepted `--flag` patterns with the same validation.*
 
 A custom pattern is a Python `re` regular expression. Python cannot interrupt
 a running match, and a pattern that looks harmless, such as `F.*L.*A.*G.*\}`,
@@ -254,7 +255,8 @@ kod olarak çalışır; Dayı onları sandbox içinde çalıştırmaz.
 
 ### Özel flag desenleri (`--flag`)
 
-*v4.6.0 ile eklendi; v4.5.2 paketinde yoktur.*
+*Ayrı bir işçide süre sınırlı eşleştirme v4.6.0 ile eklendi. v4.5.2 de
+`--flag` desenlerini aynı doğrulamayla kabul ediyordu.*
 
 Özel desen bir Python `re` düzenli ifadesidir. Python çalışmakta olan bir
 eşleştirmeyi kesemez; `F.*L.*A.*G.*\}` gibi zararsız görünen bir desen, uzun ve

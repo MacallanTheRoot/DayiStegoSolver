@@ -439,7 +439,8 @@ Limitations:
 
 ### Analysis limits
 
-*Added in v4.6.0; not part of v4.5.2.*
+*Reporting these limits in `analysis_limits` was added in v4.6.0. v4.5.2
+applied the same budgets but did not report most of them.*
 
 Every parser and extractor works within fixed size, count and time budgets so
 that a hostile or huge file cannot exhaust memory, CPU or disk. When one of
@@ -890,7 +891,8 @@ Sınırlamalar:
 
 ### Analiz sınırları
 
-*v4.6.0 ile eklendi; v4.5.2 paketinde yoktur.*
+*Bu sınırların `analysis_limits` ile raporlanması v4.6.0 ile eklendi. v4.5.2
+aynı bütçeleri uygular ama çoğunu raporlamazdı.*
 
 Her ayrıştırıcı ve çıkarıcı sabit boyut, sayı ve süre bütçeleriyle çalışır;
 böylece kötü niyetli veya çok büyük bir dosya belleği, işlemciyi ya da diski
