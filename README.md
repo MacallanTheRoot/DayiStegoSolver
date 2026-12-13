@@ -65,7 +65,7 @@ local diagnostics or `dayi plugins list` for the plugin inventory.
 
 ### Release and main
 
-The published release prints `dayi 4.5.2`. A build from `main` can print a
+The v4.5.2 release prints `dayi 4.5.2`. A build from `main` can print a
 version that is not published yet. Use the release tag or the Git commit you
 installed to tell them apart. See the
 [4.5.2 release notes](RELEASE_NOTES_v4.5.2.md) and [changelog](CHANGELOG.md).
@@ -171,7 +171,7 @@ Yerel tanı için `dayi doctor`, eklenti listesi için `dayi plugins list` çal�
 
 ### Sürüm ve main
 
-Yayımlanan sürüm `dayi 4.5.2` yazar. `main` dalından kurulan paket henüz
+v4.5.2 sürümü `dayi 4.5.2` yazar. `main` dalından kurulan paket henüz
 yayımlanmamış bir sürüm numarası yazabilir. Ayırt etmek için kurduğun sürüm
 etiketine veya Git commit kimliğine bak.
 [4.5.2 sürüm notlarına](RELEASE_NOTES_v4.5.2.md) ve [değişiklik günlüğüne](CHANGELOG.md) göz at.

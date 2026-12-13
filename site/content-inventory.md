@@ -72,7 +72,7 @@ settings, recognized document variants and limits.
 
 ## Published v4.5.2 and main
 
-The published build prints `dayi 4.5.2`; a build from main can print an
+The v4.5.2 build prints `dayi 4.5.2`; a build from main can print an
 unpublished version. Keep the release or source revision beside
 each install path. The published build writes TXT and unversioned scan JSON
 as files and can produce a Markdown writeup. Doctor and plugin-list JSON
