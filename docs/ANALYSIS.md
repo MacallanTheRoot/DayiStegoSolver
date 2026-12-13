@@ -4,7 +4,7 @@
 
 ## English
 
-This guide describes the current `main` branch. See the [version comparison](../README.md#release-and-main) for the published v4.5.2 package.
+This guide describes v4.6.0 and the current `main` branch. See the [version comparison](../README.md#release-and-main) for what changed since v4.5.2.
 
 ### What it analyzes
 
@@ -98,7 +98,7 @@ concurrent plugins**.
 
 ## Turkish
 
-Bu kılavuz güncel `main` dalını anlatır. Yayımlanan v4.5.2 paketinin farkları için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak.
+Bu kılavuz v4.6.0 sürümünü ve güncel `main` dalını anlatır. v4.5.2'den bu yana değişenler için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak.
 
 ### Neleri analiz eder?
 

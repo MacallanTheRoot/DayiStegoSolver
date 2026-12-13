@@ -345,11 +345,11 @@ Rapor yazıldı: demo-report.json</code></pre>
       <div class="reports-detail">
         <dl class="report-builds">
           <div><dt>v4.5.2</dt><dd>TXT, dosyaya sürümsüz JSON ve isteğe bağlı Markdown writeup.</dd></div>
-          <div><dt>main</dt><dd>JSON v3; tarama durumu, kanıtın güven düzeyi ve varsa çıkarım kaynak zinciri. Çevrimdışı HTML de kullanılabilir.</dd></div>
+          <div><dt>v4.6.0</dt><dd>JSON v3; tarama durumu, kanıtın güven düzeyi ve varsa çıkarım kaynak zinciri. Çevrimdışı HTML de kullanılabilir.</dd></div>
         </dl>
         <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#turkish">Rapor biçimleri ve kanıt <span aria-hidden="true">↗</span></a></p>
         <aside class="notice" aria-labelledby="redact-title">
-          <h3 id="redact-title">Rapor maskeleme · yalnız main</h3>
+          <h3 id="redact-title">Rapor maskeleme · v4.6.0</h3>
           <p><code>--redact</code>, stdout’a yazılan JSON dahil TXT ve JSON raporlarında seçili kimlik bilgilerini ve URL değerlerini maskeler. Flag alanları, terminal ve günlükler maskelenmez. HTML ve Markdown writeup bu seçenekle kullanılamaz. Paylaşmadan önce raporu incele.</p>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#maskelenmiş-raporlar---redact">Maskeleme kapsamı ve sınırları <span aria-hidden="true">↗</span></a>
         </aside>
@@ -363,11 +363,11 @@ Rapor yazıldı: demo-report.json</code></pre>
         <p>CPython 3.10–3.13 kullan. Çekirdeğin zorunlu üçüncü taraf çalışma zamanı bağımlılığı yoktur.</p>
       </div>
       <div class="install" id="releases">
-        <ol class="install-steps" role="list" aria-label="Yayımlanan v4.5.2 sürümünü kur">
+        <ol class="install-steps" role="list" aria-label="Yayımlanan v4.6.0 sürümünü kur">
           <li>
             <h3>İndir</h3>
-            <p>v4.5.2 wheel, kaynak arşivi ve <code>SHA256SUMS</code> dosyalarını aynı GitHub sürümünden aynı klasöre indir.</p>
-            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 dosyaları</a></p>
+            <p>v4.6.0 wheel, kaynak arşivi ve <code>SHA256SUMS</code> dosyalarını aynı GitHub sürümünden aynı klasöre indir.</p>
+            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.6.0">v4.6.0 dosyaları</a></p>
           </li>
           <li>
             <h3>Doğrula</h3>
@@ -378,7 +378,7 @@ Rapor yazıldı: demo-report.json</code></pre>
             <h3>Kur</h3>
             <pre class="command" data-copy tabindex="0"><code>python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+python -m pip install ./dayi_stego_solver-4.6.0-py3-none-any.whl
 dayi --version
 dayi doctor</code></pre>
             <p>Desteklenen yorumlayıcın farklı bir adla kuruluysa <code>python3.13</code> yerine onu kullan.</p>
@@ -391,8 +391,8 @@ dayi scan sample.txt --output first-report.txt</code></pre>
           </li>
         </ol>
         <aside class="main-only" aria-labelledby="main-only-title">
-          <h3 id="main-only-title">Yalnız güncel main</h3>
-          <p>Kaynaktan kurulumda bunlar da kullanılabilir:</p>
+          <h3 id="main-only-title">v4.6.0 ile gelenler</h3>
+          <p>Bu sürüm v4.5.2’ye şunları ekler:</p>
           <ul role="list">
             <li><code>--full-scan</code> ile ilk flag’den sonra da süren tarama</li>
             <li><code>--neutral</code>, <code>--lang en</code> ve <code>DAYI_LANG</code></li>
@@ -413,7 +413,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
     <div class="closing">
       <section class="section" id="security" aria-labelledby="security-title">
         <h2 id="security-title">Bilinmeyen dosyalarla çalışırken</h2>
-        <p>Dayı ve çağırdığı araçlar girdi dosyasını kullanıcının yetkileriyle işler. Güncel main dalında POSIX işçileri, gerekli bir kaynak sınırı uygulanamazsa girdiyi okumadan durur. Dosya sistemi ve ağ erişimi çalışma ortamına bağlıdır. Bilinmeyen dosyaları tek kullanımlık bir ortamda incele.</p>
+        <p>Dayı ve çağırdığı araçlar girdi dosyasını kullanıcının yetkileriyle işler. v4.6.0’dan itibaren POSIX işçileri, gerekli bir kaynak sınırı uygulanamazsa girdiyi okumadan durur. Dosya sistemi ve ağ erişimi çalışma ortamına bağlıdır. Bilinmeyen dosyaları tek kullanımlık bir ortamda incele.</p>
         <div class="text-links">
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#linuxta-ayrı-çalışan-işçiler">Güvenlik modeli ve sınırlar <span aria-hidden="true">↗</span></a>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#güvenlik-politikası">Güvenlik açığını özel bildir <span aria-hidden="true">↗</span></a>
@@ -425,7 +425,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
         <div class="faq">
           <details>
             <summary>Dayı neden ilk flag’de durdu?</summary>
-            <p>Varsayılan tarama ilk bildirilen flag’den sonra durabilir. Main dalındaki <code>--full-scan</code> bu durmayı kapatır, eklenti ve analiz sınırları devam eder.</p>
+            <p>Varsayılan tarama ilk bildirilen flag’den sonra durabilir. v4.6.0’dan itibaren <code>--full-scan</code> bu durmayı kapatır, eklenti ve analiz sınırları devam eder.</p>
           </details>
           <details>
             <summary>Eksik bir araç taramayı engeller mi?</summary>
@@ -445,7 +445,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
       <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
       <div class="footer-links">
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#turkish">Kılavuzlar</a>
-        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Sürüm notları</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.6.0">Sürüm notları</a>
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Sorun bildir</a>
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT lisansı</a>
       </div>

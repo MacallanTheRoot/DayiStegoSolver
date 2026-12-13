@@ -65,12 +65,13 @@ local diagnostics or `dayi plugins list` for the plugin inventory.
 
 ### Release and main
 
-The v4.5.2 release prints `dayi 4.5.2`. A build from `main` can print a
-version that is not published yet. Use the release tag or the Git commit you
-installed to tell them apart. See the
-[4.5.2 release notes](RELEASE_NOTES_v4.5.2.md) and [changelog](CHANGELOG.md).
+Each release prints its own version: v4.6.0 prints `dayi 4.6.0`. A build
+from `main` can print a version that is not published yet. Use the release tag
+or the Git commit you installed to tell them apart. See the
+[4.6.0 release notes](RELEASE_NOTES_v4.6.0.md) and [changelog](CHANGELOG.md).
+The table lists what v4.6.0 added to v4.5.2.
 
-| Workflow | Published v4.5.2 | Current `main` |
+| Workflow | v4.5.2 | v4.6.0 |
 | --- | --- | --- |
 | Analysis | Stops on the first reported flag | Same default, with opt-in `--full-scan` |
 | Terminal | Default Turkish persona | Adds `--neutral`, `--lang en`, and `DAYI_LANG` |
@@ -78,7 +79,7 @@ installed to tell them apart. See the
 | Exit status | 0 for a successful scan, typically 1 for runtime errors, 130 for cancellation | Adds opt-in `--flag-exit-code` (2 for a successful scan with no flag) |
 | Distribution | GitHub wheel, sdist, and checksums | Also builds a local container and produces checksummed CI archives |
 
-On `main`, for a flag-only terminal result or one machine-readable report:
+From v4.6.0, for a flag-only terminal result or one machine-readable report:
 
 ```bash
 dayi scan sample.txt --lang en --quiet --output quiet-report.txt
@@ -171,12 +172,13 @@ Yerel tanı için `dayi doctor`, eklenti listesi için `dayi plugins list` çal�
 
 ### Sürüm ve main
 
-v4.5.2 sürümü `dayi 4.5.2` yazar. `main` dalından kurulan paket henüz
-yayımlanmamış bir sürüm numarası yazabilir. Ayırt etmek için kurduğun sürüm
-etiketine veya Git commit kimliğine bak.
-[4.5.2 sürüm notlarına](RELEASE_NOTES_v4.5.2.md) ve [değişiklik günlüğüne](CHANGELOG.md) göz at.
+Her sürüm kendi numarasını yazar: v4.6.0 `dayi 4.6.0` yazar. `main` dalından
+kurulan paket henüz yayımlanmamış bir sürüm numarası yazabilir. Ayırt etmek
+için kurduğun sürüm etiketine veya Git commit kimliğine bak.
+[4.6.0 sürüm notlarına](RELEASE_NOTES_v4.6.0.md) ve [değişiklik günlüğüne](CHANGELOG.md) göz at.
+Tablo, v4.6.0'ın v4.5.2'ye eklediklerini gösterir.
 
-| İş akışı | Yayımlanan v4.5.2 | Güncel `main` |
+| İş akışı | v4.5.2 | v4.6.0 |
 | --- | --- | --- |
 | Analiz | İlk bildirilen flag'de durur | Aynı varsayılan davranış, isteğe bağlı `--full-scan` |
 | Terminal | Dayı üslubuyla Türkçe | Ek olarak `--neutral`, `--lang en` ve `DAYI_LANG` |
@@ -184,7 +186,7 @@ etiketine veya Git commit kimliğine bak.
 | Çıkış durumu | Başarılı taramada 0, çalışma hatasında genellikle 1, iptalde 130 | Ek olarak isteğe bağlı `--flag-exit-code` (başarılı taramada flag yoksa 2) |
 | Dağıtım | GitHub'da wheel, kaynak arşivi ve sağlama toplamları | Ek olarak yerel konteyner derlemesi ve CI sağlama toplamlı arşivleri |
 
-`main` dalında, terminalde yalnızca flag'leri görmek veya tek bir
+v4.6.0 ile, terminalde yalnızca flag'leri görmek veya tek bir
 makinece okunabilir rapor almak için:
 
 ```bash

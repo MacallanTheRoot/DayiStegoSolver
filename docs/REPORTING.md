@@ -4,7 +4,7 @@
 
 ## English
 
-This guide describes the current `main` branch. See the [version comparison](../README.md#release-and-main) for the published v4.5.2 package.
+This guide describes v4.6.0 and the current `main` branch. See the [version comparison](../README.md#release-and-main) for what changed since v4.5.2.
 
 Use the [synthetic file from the quick start](../README.md#quick-start). A scan
 writes TXT by default. `--writeup` adds Markdown, including when the main
@@ -63,8 +63,8 @@ fast.
 
 `--full-scan` turns off only that flag-triggered stop. It is useful when a
 challenge hides several flags, when the first hit may be a decoy, or when you
-want every eligible plugin's output for deeper analysis. It was added after
-the v4.5.2 release and is not available in published v4.5.2 packages.
+want every eligible plugin's output for deeper analysis. It was added in
+v4.6.0 and is not available in v4.5.2 packages.
 
 ```bash
 dayi scan sample.txt --full-scan
@@ -439,7 +439,7 @@ Limitations:
 
 ### Analysis limits
 
-*Unreleased: not part of the published v4.5.2 package.*
+*Added in v4.6.0; not part of v4.5.2.*
 
 Every parser and extractor works within fixed size, count and time budgets so
 that a hostile or huge file cannot exhaust memory, CPU or disk. When one of
@@ -513,7 +513,7 @@ is also not reported for an input that was then skipped as non-text. An empty
 
 ## Turkish
 
-Bu kılavuz güncel `main` dalını anlatır. Yayımlanan v4.5.2 paketinin farkları için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak.
+Bu kılavuz v4.6.0 sürümünü ve güncel `main` dalını anlatır. v4.5.2'den bu yana değişenler için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak.
 
 [Hızlı başlangıçtaki sentetik dosyayı](../README.md#hızlı-başlangıç) kullan.
 Tarama varsayılan olarak TXT yazar. `--writeup`, ana rapor JSON veya HTML
@@ -567,7 +567,7 @@ wordlist fazları başlatılmaz. Böylece tek flag'li yaygın durum hızlı kal�
 `--full-scan` yalnızca flag kaynaklı bu durmayı kapatır. Challenge birden fazla
 flag sakladığında, ilk eşleşme bir yem olabileceğinde veya daha derin analiz
 için uygun her eklentinin çıktısını görmek istediğinizde işe yarar. Bu seçenek
-v4.5.2 sürümünden sonra eklendi ve yayımlanmış v4.5.2 paketlerinde bulunmaz.
+v4.6.0 ile eklendi ve v4.5.2 paketlerinde bulunmaz.
 
 ```bash
 dayi scan sample.txt --full-scan
@@ -890,7 +890,7 @@ Sınırlamalar:
 
 ### Analiz sınırları
 
-*Yayımlanmadı: yayımlanan v4.5.2 paketinin parçası değildir.*
+*v4.6.0 ile eklendi; v4.5.2 paketinde yoktur.*
 
 Her ayrıştırıcı ve çıkarıcı sabit boyut, sayı ve süre bütçeleriyle çalışır;
 böylece kötü niyetli veya çok büyük bir dosya belleği, işlemciyi ya da diski

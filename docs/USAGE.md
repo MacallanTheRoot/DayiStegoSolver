@@ -5,7 +5,7 @@
 ## English
 
 These examples use the [synthetic text file](../README.md#quick-start) and
-a build from `main`. For published v4.5.2, see the
+v4.6.0 or a build from `main`. For v4.5.2, see the
 [version comparison](../README.md#release-and-main).
 
 ### Select the terminal language
@@ -107,8 +107,8 @@ reported flag and still observes plugin eligibility and limits. See
 
 ## Turkish
 
-Örneklerde [sentetik metin dosyası](../README.md#hızlı-başlangıç) ve `main`
-dalından derlenmiş paket kullanılır. Yayımlanan v4.5.2 için
+Örneklerde [sentetik metin dosyası](../README.md#hızlı-başlangıç) ile v4.6.0
+veya `main` dalından derlenmiş paket kullanılır. v4.5.2 için
 [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak.
 
 ### Terminal dilini seç
