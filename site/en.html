@@ -345,11 +345,11 @@ Report written: demo-report.json</code></pre>
       <div class="reports-detail">
         <dl class="report-builds">
           <div><dt>v4.5.2</dt><dd>TXT, unversioned JSON files and optional Markdown writeups.</dd></div>
-          <div><dt>main</dt><dd>JSON v3 with scan status, evidence confidence and artifact provenance when observed. Offline HTML is also available.</dd></div>
+          <div><dt>v4.6.0</dt><dd>JSON v3 with scan status, evidence confidence and artifact provenance when observed. Offline HTML is also available.</dd></div>
         </dl>
         <p><a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#english">Report formats and evidence <span aria-hidden="true">↗</span></a></p>
         <aside class="notice" aria-labelledby="redact-title">
-          <h3 id="redact-title">Report redaction · main only</h3>
+          <h3 id="redact-title">Report redaction · v4.6.0</h3>
           <p><code>--redact</code> masks selected credential and URL values in TXT and JSON reports, including JSON on stdout. Flag fields, terminal output and logs are unmasked. HTML and Markdown writeups are refused with the option. Review the report before sharing.</p>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/REPORTING.md#redacted-reports---redact">Redaction scope and limitations <span aria-hidden="true">↗</span></a>
         </aside>
@@ -363,11 +363,11 @@ Report written: demo-report.json</code></pre>
         <p>Use CPython 3.10–3.13. The core has no mandatory third-party runtime dependencies.</p>
       </div>
       <div class="install" id="releases">
-        <ol class="install-steps" role="list" aria-label="Install the published v4.5.2 release">
+        <ol class="install-steps" role="list" aria-label="Install the published v4.6.0 release">
           <li>
             <h3>Download</h3>
-            <p>Download the v4.5.2 wheel, source archive and <code>SHA256SUMS</code> from the same GitHub release into one directory.</p>
-            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">v4.5.2 downloads</a></p>
+            <p>Download the v4.6.0 wheel, source archive and <code>SHA256SUMS</code> from the same GitHub release into one directory.</p>
+            <p><a class="action" href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.6.0">v4.6.0 downloads</a></p>
           </li>
           <li>
             <h3>Verify</h3>
@@ -378,7 +378,7 @@ Report written: demo-report.json</code></pre>
             <h3>Install</h3>
             <pre class="command" data-copy tabindex="0"><code>python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+python -m pip install ./dayi_stego_solver-4.6.0-py3-none-any.whl
 dayi --version
 dayi doctor</code></pre>
             <p>If your supported interpreter has a different name, use it instead of <code>python3.13</code>.</p>
@@ -391,8 +391,8 @@ dayi scan sample.txt --output first-report.txt</code></pre>
           </li>
         </ol>
         <aside class="main-only" aria-labelledby="main-only-title">
-          <h3 id="main-only-title">Current main only</h3>
-          <p>A source install also offers:</p>
+          <h3 id="main-only-title">New in v4.6.0</h3>
+          <p>Compared with v4.5.2, this release adds:</p>
           <ul role="list">
             <li><code>--full-scan</code> to keep scanning after the first flag</li>
             <li><code>--neutral</code>, <code>--lang en</code> and <code>DAYI_LANG</code></li>
@@ -413,7 +413,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
     <div class="closing">
       <section class="section" id="security" aria-labelledby="security-title">
         <h2 id="security-title">Working with unknown files</h2>
-        <p>Dayı and its tools process inputs with your permissions. On current main, POSIX workers stop before reading input if a required resource limit cannot be applied. Filesystem and network access still depend on the environment. Inspect unknown files in a disposable environment.</p>
+        <p>Dayı and its tools process inputs with your permissions. Since v4.6.0, POSIX workers stop before reading input if a required resource limit cannot be applied. Filesystem and network access still depend on the environment. Inspect unknown files in a disposable environment.</p>
         <div class="text-links">
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/docs/SECURITY_MODEL.md#isolated-workers-on-linux">Security model and limits <span aria-hidden="true">↗</span></a>
           <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/SECURITY.md#reporting-a-vulnerability">Report a vulnerability privately <span aria-hidden="true">↗</span></a>
@@ -425,7 +425,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
         <div class="faq">
           <details>
             <summary>Why did Dayı stop after the first flag?</summary>
-            <p>The default scan can stop after the first reported flag. Main’s <code>--full-scan</code> disables that stop. Plugin and analysis limits still apply.</p>
+            <p>The default scan can stop after the first reported flag. Since v4.6.0, <code>--full-scan</code> disables that stop. Plugin and analysis limits still apply.</p>
           </details>
           <details>
             <summary>Can I scan without every optional tool?</summary>
@@ -445,7 +445,7 @@ dayi scan sample.txt --output first-report.txt</code></pre>
       <a class="brand" href="#overview"><img src="./assets/dayi-mark.svg" alt="" width="28" height="28">Dayı Stego Solver</a>
       <div class="footer-links">
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/README.md#english">Guides</a>
-        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.5.2">Release notes</a>
+        <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/releases/tag/v4.6.0">Release notes</a>
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/issues">Report an issue</a>
         <a href="https://github.com/MacallanTheRoot/DayiStegoSolver/blob/main/LICENSE">MIT license</a>
       </div>

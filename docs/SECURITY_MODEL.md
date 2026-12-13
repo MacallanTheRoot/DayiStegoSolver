@@ -4,7 +4,7 @@
 
 ## English
 
-This guide describes the current `main` branch. See the [version comparison](../README.md#release-and-main) for the published v4.5.2 package. See the [security policy](../SECURITY.md) for vulnerability reporting.
+This guide describes v4.6.0 and the current `main` branch. See the [version comparison](../README.md#release-and-main) for what changed since v4.5.2. See the [security policy](../SECURITY.md) for vulnerability reporting.
 
 ### Security model
 
@@ -82,7 +82,8 @@ trusted code; Dayı does not sandbox them.
 
 ### Custom flag patterns (`--flag`)
 
-*Unreleased: not part of the published v4.5.2 package.*
+*Time-limited matching in a separate worker was added in v4.6.0. v4.5.2
+already accepted `--flag` patterns with the same validation.*
 
 A custom pattern is a Python `re` regular expression. Python cannot interrupt
 a running match, and a pattern that looks harmless, such as `F.*L.*A.*G.*\}`,
@@ -172,7 +173,7 @@ Limitations:
 
 ## Turkish
 
-Bu kılavuz güncel `main` dalını anlatır. Yayımlanan v4.5.2 paketinin farkları için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak. Güvenlik açığı bildirmek için [güvenlik politikasına](../SECURITY.md#güvenlik-politikası) bak.
+Bu kılavuz v4.6.0 sürümünü ve güncel `main` dalını anlatır. v4.5.2'den bu yana değişenler için [sürüm karşılaştırmasına](../README.md#sürüm-ve-main) bak. Güvenlik açığı bildirmek için [güvenlik politikasına](../SECURITY.md#güvenlik-politikası) bak.
 
 ### Güvenlik modeli
 
@@ -254,7 +255,8 @@ kod olarak çalışır; Dayı onları sandbox içinde çalıştırmaz.
 
 ### Özel flag desenleri (`--flag`)
 
-*Yayımlanmadı: yayımlanmış v4.5.2 paketinin parçası değildir.*
+*Ayrı bir işçide süre sınırlı eşleştirme v4.6.0 ile eklendi. v4.5.2 de
+`--flag` desenlerini aynı doğrulamayla kabul ediyordu.*
 
 Özel desen bir Python `re` düzenli ifadesidir. Python çalışmakta olan bir
 eşleştirmeyi kesemez; `F.*L.*A.*G.*\}` gibi zararsız görünen bir desen, uzun ve

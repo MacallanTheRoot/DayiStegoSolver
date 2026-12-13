@@ -64,6 +64,15 @@ class SiteInstallLinkTests(unittest.TestCase):
                 self.assertNotIn(LATEST, install)
                 self.assertTrue(names)
                 self.assertEqual(names, tags)
+                footer = text[text.index("<footer"):]
+                self.assertEqual(set(TAG_LINK.findall(footer)), tags)
+
+    def test_published_features_are_not_labelled_main_only(self) -> None:
+        for page in ("site/index.html", "site/en.html"):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            for label in ("main only", "Current main only", "yalnız main", "Yalnız güncel main"):
+                with self.subTest(page=page, label=label):
+                    self.assertFalse(label in text, f"{page} still says {label!r}")
 
 
 if __name__ == "__main__":
