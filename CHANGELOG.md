@@ -4,6 +4,8 @@ All notable changes to Dayı Stego Solver are documented here.
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-13
+
 ### Added
 
 - `--redact` masks secrets in TXT and JSON reports, including JSON written to
@@ -86,6 +88,53 @@ All notable changes to Dayı Stego Solver are documented here.
   provenance. Filenames, extracted text, and tool output appear as escaped
   text. The report uses the same safe output path handling as TXT and JSON.
   An HTML output path that points to the scan input is refused.
+
+- CLI presentation options. `--lang en` selects neutral English terminal
+  output and `--neutral` neutral Turkish; an explicit option takes precedence
+  over `DAYI_LANG=en`. The default stays Turkish with the Dayı persona.
+  `--quiet` prints only flags on stdout during a scan that writes a report
+  file, and `--format json --output -` writes one JSON report to stdout with
+  diagnostics on stderr. Opt-in `--flag-exit-code` makes a successful scan
+  exit 2 when it reported no flag (0 when it did); errors and cancellation
+  keep their codes. `dayi doctor` gives a hint for each missing external
+  executable, in the chosen language, and adds a stable JSON `hint` field.
+- Versioned JSON scan reports. Reports carry an integer `schema_version` and
+  `full_scan` (the mode recorded at scan start, `null` if unrecorded). New
+  scans emit schema version 3; the v1, v2 and v3 Draft 2020-12 schemas ship
+  unchanged in the wheel and source distribution under `dayi/schemas/`.
+  Consumers that read only unversioned or v1 reports need v3 support for new
+  scans. JSON is encoded strictly before it is written: non-finite OCR
+  confidence becomes `null`, unavailable QR geometry `[]`, and a completed
+  scan whose report cannot be serialized exits 1.
+- Extracted-artifact provenance in JSON reports (`artifact_provenance`):
+  SHA-256, byte size, workspace-relative path, producing plugin, derivation
+  method and immediate parent of each extracted file, with unknown parents and
+  incomplete observations stated explicitly. Observation is bounded to 4,096
+  files and 128 MiB per scan, 128 MiB per file, and uses no-follow,
+  workspace-relative reads; reaching a limit records incomplete provenance.
+- Reporting-only evidence confidence (`flag_confidence`): each flag's evidence
+  is classed `confirmed`, `likely` or `possible`, with its source and, for
+  OCR, the decoder chain. The terminal shows the strongest class. The flag
+  list, early-stop policy and CTFd/Discord submission behaviour are unchanged.
+- Target integrity metadata in JSON and TXT reports: a streamed SHA-256 and
+  byte size of the scanned file (`meta.target_integrity`), withheld when the
+  file changed between observation checkpoints, and optional versions of
+  recognised local tools (`meta.tool_versions`), probed with fixed arguments
+  in a clean, bounded environment. The digest describes the pre-scan
+  observation, not necessarily the bytes every analyzer read.
+- `ToolPlugin` gains an optional last field, `source_formatter`, so a plugin
+  describes the sources of the flags it found; the runner no longer
+  special-cases plugin names. Built-in attribution output is unchanged. A
+  third-party plugin that reports a built-in tool name no longer receives that
+  plugin's labels.
+- A `Dockerfile` for a digest-pinned Python 3.13 slim image with Debian
+  analysis tools and a non-root `dayi` entry point. No image is published.
+- `SHA256SUMS` for the wheel and source distribution:
+  `scripts/validate_distribution.py --write-checksums` and
+  `--verify-checksums`, used by the CI build job and the release checklist.
+- Bilingual guides under `docs/` (installation, usage, reporting, analysis,
+  security model, integrations and benchmarks), shipped in the source
+  distribution, and `CONTRIBUTING.md`.
 
 ### Security
 
@@ -266,6 +315,33 @@ All notable changes to Dayı Stego Solver are documented here.
   `start_scan()` is called. `DayiRunner` accepts it as `pattern`.
   `compile_pattern` and `compile_user_pattern` still return a plain
   `re.Pattern`.
+
+### Changed
+
+- File-type detection uses one bounded signature table (`dayi/filetype.py`)
+  instead of eight private tables. Each caller keeps its accepted formats,
+  labels and precedence; the OLE, PDF and PCAP input checks now read 16 bytes
+  instead of 8, 5 and 4.
+- Cancelling a scan (early stop, timeout or Ctrl+C) now stops binwalk
+  discovery, directory flag scans, image discovery, QR dimension checks and
+  in-thread OCR at checkpoints, and the workspace is removed only after those
+  threads have returned. Previously the threads kept running after the plugin
+  was cancelled.
+- Default Turkish terminal text comes from one message catalog. Wording, ANSI
+  and Rich output are unchanged.
+
+### Development
+
+- CI runs a full-extras job on Python 3.13 with the native tools installed
+  and fails on any unexpected skip, measures statement and branch coverage in
+  every job (no threshold), and runs bounded Hypothesis properties and a
+  bounded parser fuzz smoke test. The fuzz harness is not packaged.
+- A reproducible synthetic benchmark corpus (`benchmarks/`) of eleven
+  techniques, each with a positive fixture and a clean control, and a runner
+  that scans it with the CLI and validates every report against its archived
+  schema. See `docs/BENCHMARKS.md`; no detection-rate claim is made from it.
+- The bilingual project site under `site/` and a manually triggered GitHub
+  Pages workflow. The site is not part of the Python distributions.
 
 ## [4.5.2] - 2026-11-26
 
@@ -607,7 +683,8 @@ the production repository.
 These measures reduce exposure to hostile CTF inputs; they are not a guarantee
 that every file, parser, optional dependency, or external executable is safe.
 
-[Unreleased]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.2...HEAD
+[Unreleased]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.6.0...HEAD
+[4.6.0]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.2...v4.6.0
 [4.5.2]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.1...v4.5.2
 [4.5.1]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.0...v4.5.1
 [4.5.0]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.1.0...v4.5.0

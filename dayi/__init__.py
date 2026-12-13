@@ -8,7 +8,7 @@ All heavy imports (runner, tools, integrations) are deferred to avoid
 slowing down simple `import dayi` calls.
 """
 
-__version__ = "4.5.2"
+__version__ = "4.6.0"
 MIN_SUPPORTED_PYTHON = (3, 10)
 MAX_SUPPORTED_PYTHON = (3, 13)
 __author__ = "MacallanTheRoot"
