@@ -66,6 +66,7 @@ SDIST_REQUIRED = {
     "RELEASE_NOTES_v4.0.0.md",
     "RELEASE_NOTES_v4.5.0.md",
     "RELEASE_NOTES_v4.5.1.md",
+    "RELEASE_NOTES_v4.5.2.md",
     f"RELEASE_NOTES_v{EXPECTED_VERSION}.md",
     "PKG-INFO",
     "SECURITY.md",

@@ -57,16 +57,16 @@ class OCRQRDocumentationTests(unittest.TestCase):
         )
 
     def test_release_status_and_version_are_current(self) -> None:
-        self.assertIn("## [4.5.2] - 2026-11-26", self.changelog)
-        release = self.changelog.split("## [4.5.2]", 1)[1].split("## [4.5.1]", 1)[0]
+        self.assertIn("## [4.6.0] - 2026-12-13", self.changelog)
+        release = self.changelog.split("## [4.6.0]", 1)[1].split("## [4.5.2]", 1)[0]
         self.assertNotIn("release candidate", release.lower())
         self.assertNotIn("Tagging and publication remain", release)
         self.assertIn(
-            "[4.5.2]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.1...v4.5.2",
+            "[4.6.0]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.2...v4.6.0",
             self.changelog,
         )
         self.assertIn(
-            "[Unreleased]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.5.2...HEAD",
+            "[Unreleased]: https://github.com/MacallanTheRoot/DayiStegoSolver/compare/v4.6.0...HEAD",
             self.changelog,
         )
         self.assertEqual(Path("dayi/__init__.py").read_text(encoding="utf-8").count(__version__), 1)

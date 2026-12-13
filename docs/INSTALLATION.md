@@ -22,11 +22,13 @@ even when they use the same filenames and version.
 
 For the wheel, follow the [README install steps](../README.md#installation).
 To use the source archive instead, activate the same virtual environment and
-substitute this command. Pip builds a wheel from the source and can download
-its build dependencies.
+substitute these commands. They take the archive's name from the verified
+`SHA256SUMS`. Pip builds a wheel from the source and can download its build
+dependencies.
 
 ```bash
-python -m pip install ./dayi_stego_solver-4.5.2.tar.gz
+sdist=$(awk '$2 ~ /\.tar\.gz$/ { print $2 }' SHA256SUMS)
+python -m pip install "./$sdist"
 ```
 
 ### Install current main
@@ -135,11 +137,13 @@ Listeyi de güvendiğin sürüm sayfasından al. CI arşivleri aynı dosya adlar
 ve sürümü kullansa bile kendi sağlama listelerine sahiptir.
 
 Wheel için [README kurulumunu](../README.md#kurulum) izle. Kaynak arşivini
-tercih edersen aynı sanal ortamı etkinleştir ve kurulumda aşağıdaki komutu
-kullan. Pip kaynaktan wheel üretir ve derleme bağımlılıklarını indirebilir.
+tercih edersen aynı sanal ortamı etkinleştir ve kurulumda aşağıdaki
+komutları kullan. Komutlar arşivin adını doğrulanan `SHA256SUMS` listesinden
+alır. Pip kaynaktan wheel üretir ve derleme bağımlılıklarını indirebilir.
 
 ```bash
-python -m pip install ./dayi_stego_solver-4.5.2.tar.gz
+sdist=$(awk '$2 ~ /\.tar\.gz$/ { print $2 }' SHA256SUMS)
+python -m pip install "./$sdist"
 ```
 
 ### Güncel main dalını kur

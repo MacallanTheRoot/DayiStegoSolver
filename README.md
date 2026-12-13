@@ -25,19 +25,22 @@ library. Optional packages and native tools extend coverage.
 Use Python **3.10–3.13**. The commands use `python3.13`. Substitute your
 supported interpreter if it has a different name. From the
 [latest GitHub release](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest),
-download the wheel, source archive, and `SHA256SUMS` into the same directory.
-The current published release is **v4.5.2**. From that directory on Linux:
+download the wheel, source archive, and `SHA256SUMS` into a new, empty
+directory. From that directory on Linux:
 
 ```bash
 sha256sum --check --strict SHA256SUMS
 ```
 
-Continue only if **both** files report `OK`.
+Continue only if **both** files report `OK`. The next commands take the wheel's
+name from the verified `SHA256SUMS`, so they install the file you just checked
+whatever its version. `dayi --version` prints the version in that name.
 
 ```bash
+wheel=$(awk '$2 ~ /\.whl$/ { print $2 }' SHA256SUMS)
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+python -m pip install "./$wheel"
 dayi --version
 dayi doctor
 ```
@@ -62,8 +65,9 @@ local diagnostics or `dayi plugins list` for the plugin inventory.
 
 ### Release and main
 
-The GitHub release and a build from `main` can both print `dayi 4.5.2`.
-Use the release tag or the Git commit you installed to tell them apart. See the
+The v4.5.2 release prints `dayi 4.5.2`. A build from `main` can print a
+version that is not published yet. Use the release tag or the Git commit you
+installed to tell them apart. See the
 [4.5.2 release notes](RELEASE_NOTES_v4.5.2.md) and [changelog](CHANGELOG.md).
 
 | Workflow | Published v4.5.2 | Current `main` |
@@ -126,19 +130,23 @@ standart kütüphanesini kullanır. İsteğe bağlı paket ve araçlar kapsamı 
 Python **3.10–3.13** kullan. Komutlar `python3.13` kullanır. Desteklenen
 yorumlayıcın farklı bir adla kuruluysa komutlarda o adı kullan.
 [Son GitHub sürümünün](https://github.com/MacallanTheRoot/DayiStegoSolver/releases/latest)
-wheel dosyasını, kaynak arşivini ve `SHA256SUMS` dosyasını aynı klasöre indir.
-Yayımlanan güncel sürüm **v4.5.2**. Linux'ta o klasörden çalıştır:
+wheel dosyasını, kaynak arşivini ve `SHA256SUMS` dosyasını yeni ve boş bir
+klasöre indir. Linux'ta o klasörden çalıştır:
 
 ```bash
 sha256sum --check --strict SHA256SUMS
 ```
 
-Yalnızca **iki** dosya da `OK` olarak doğrulanırsa devam et.
+Yalnızca **iki** dosya da `OK` olarak doğrulanırsa devam et. Sonraki komutlar
+wheel dosyasının adını doğrulanan `SHA256SUMS` listesinden alır. Böylece sürümü
+ne olursa olsun az önce doğruladığın dosya kurulur. `dayi --version` bu
+dosya adındaki sürümü yazar.
 
 ```bash
+wheel=$(awk '$2 ~ /\.whl$/ { print $2 }' SHA256SUMS)
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./dayi_stego_solver-4.5.2-py3-none-any.whl
+python -m pip install "./$wheel"
 dayi --version
 dayi doctor
 ```
@@ -163,8 +171,9 @@ Yerel tanı için `dayi doctor`, eklenti listesi için `dayi plugins list` çal�
 
 ### Sürüm ve main
 
-GitHub sürümü de `main` dalından kurulan paket de `dayi 4.5.2` yazabilir.
-Ayırt etmek için kurduğun sürüm etiketine veya Git commit kimliğine bak.
+v4.5.2 sürümü `dayi 4.5.2` yazar. `main` dalından kurulan paket henüz
+yayımlanmamış bir sürüm numarası yazabilir. Ayırt etmek için kurduğun sürüm
+etiketine veya Git commit kimliğine bak.
 [4.5.2 sürüm notlarına](RELEASE_NOTES_v4.5.2.md) ve [değişiklik günlüğüne](CHANGELOG.md) göz at.
 
 | İş akışı | Yayımlanan v4.5.2 | Güncel `main` |
