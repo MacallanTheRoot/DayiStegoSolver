@@ -17,7 +17,7 @@ flag matches with their sources. It covers common image, archive, text,
 document, PDF, OLE, QR and PCAP formats. The core uses the Python standard
 library. Optional packages and native tools extend coverage.
 
-[Install](#installation) · [First scan](#quick-start) ·
+[Live site](https://macallantheroot.github.io/DayiStegoSolver/en.html) · [Install](#installation) · [First scan](#quick-start) ·
 [Release versus main](#release-and-main) · [Guides](#documentation)
 
 ### Installation
@@ -118,7 +118,7 @@ dosyaları çıkarır ve flag eşleşmelerini kaynaklarıyla raporlar. Görsel,
 arşiv, metin, belge, PDF, OLE, QR ve PCAP biçimlerini kapsar. Çekirdek Python
 standart kütüphanesini kullanır. İsteğe bağlı paket ve araçlar kapsamı genişletir.
 
-[Kurulum](#kurulum) · [İlk tarama](#hızlı-başlangıç) ·
+[Canlı site](https://macallantheroot.github.io/DayiStegoSolver/) · [Kurulum](#kurulum) · [İlk tarama](#hızlı-başlangıç) ·
 [Sürüm ve main](#sürüm-ve-main) · [Kılavuzlar](#kılavuzlar)
 
 ### Kurulum
