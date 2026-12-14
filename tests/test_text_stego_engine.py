@@ -354,6 +354,14 @@ class Base45Tests(unittest.TestCase):
         self.assertIsNone(engine._decode_base45(oversized))
         self.assertEqual(_flags(_analysis(oversized)), [])
 
+    def test_base45_child_does_not_displace_an_existing_decode(self) -> None:
+        # Hex, Base64 XOR, reverse, Atbash and 25 rotations fill the child
+        # limit; the matching rot25 result must keep its place.
+        pattern = re.compile(r"667B67667667")
+        self.assertIsNotNone(engine._decode_base45("667C67667667"))
+
+        self.assertEqual(_flags(_analysis("667C67667667", pattern)), ["667B67667667"])
+
     def test_base45_output_continues_into_base32(self) -> None:
         inner = base64.b32encode(CUSTOM_FLAG.encode("utf-8"))
         analysis = _analysis(_base45(inner))

@@ -1407,16 +1407,22 @@ def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
 def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, str]]:
     value = seed.value.strip()
     children: list[tuple[str, str, str]] = []
+    base45: list[tuple[str, str, str]] = []
     # Unstripped: a Base45 string may begin with a space that carries data.
     for decoder, data in _decode_radix_bytes(seed.value):
         decoded, nested_decoder = _bytes_text_with_decoder(data)
+        if decoder == "base45":
+            if decoded is not None:
+                chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
+                base45.append((chain, decoded, "bounded-radix"))
+            continue
         if decoded is not None:
             chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
             children.append((chain, decoded, "bounded-radix"))
             direct_score, direct_flags = _candidate_score(decoded, pattern)
         else:
             direct_score, direct_flags = -50, ()
-        if decoder != "base45" and not direct_flags and direct_score < 80:
+        if not direct_flags and direct_score < 80:
             children.extend(
                 (f"{decoder}>{variant}", text, "single-byte-xor")
                 for text, variant in _xor_texts(data, pattern)
@@ -1486,7 +1492,8 @@ def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, s
                     for character in value
                 )
                 children.append((f"rot{shift}", rotated, "latin"))
-    return children[:MAX_CHILDREN_PER_CANDIDATE]
+    # Base45 comes last, so it never takes a place an existing decoder held.
+    return (children + base45)[:MAX_CHILDREN_PER_CANDIDATE]
 
 
 def analyze_text_input(source: TextInput, flag_pattern: re.Pattern) -> TextStegoAnalysis:
