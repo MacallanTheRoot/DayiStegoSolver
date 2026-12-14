@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from dayi.ai_provider import STOP, Provider, ProviderError, select_provider
+from dayi.ai_writeup import load_pilot_trace, load_style_sample, write_ai_pilot_writeups
 from dayi.forensics import TargetIntegrity, file_identity
 from dayi.provenance import ProvenanceObservations
 from dayi.reporter import ScanReport, ToolResult, collect_flag_confidence, serialize_json_report
@@ -39,8 +40,8 @@ _CHOICES = {
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("target", type=Path)
-    parser.add_argument("--question", required=True, help="CTF question (up to 2,000 characters)")
+    parser.add_argument("target", nargs="?", type=Path, help="Target file for live AI pilot analysis")
+    parser.add_argument("--question", help="CTF question (up to 2,000 characters)")
     parser.add_argument("--hint", help="Optional clue (up to 1,000 characters)")
     parser.add_argument("--provider", choices=("auto", "openai", "test"), default="auto",
                         help="Auto uses OpenAI with an API key, otherwise the offline test provider. "
@@ -50,6 +51,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help="Total time for model decisions and local attempts in seconds (1–60)")
     parser.add_argument("--output", default="-",
                         help="Trace JSON path with adjacent step reports, or - for stdout")
+    parser.add_argument("--trace", type=Path,
+                        help="Existing AI pilot trace JSON to render as bilingual writeups")
+    parser.add_argument("--writeup-dir", type=Path,
+                        help="Directory to write writeup.tr.md and writeup.en.md")
+    parser.add_argument("--style-sample", type=Path,
+                        help="Optional Markdown/text sample to adapt heading order, person, and detail")
 
 
 def _snapshot(target: Path, directory: Path) -> tuple[Path, TargetIntegrity]:
@@ -259,9 +266,45 @@ def _publish(trace: dict, output: str, source: Path) -> None:
 
 def run_command(args: argparse.Namespace) -> int:
     try:
+        if args.style_sample is not None and args.writeup_dir is None:
+            raise ValueError("--style-sample requires --writeup-dir")
+        if args.trace is not None:
+            if (
+                args.target is not None
+                or args.question is not None
+                or args.hint is not None
+                or args.model is not None
+            ):
+                raise ValueError("--trace cannot be combined with target, --question, --hint, or --model")
+            if args.writeup_dir is None:
+                raise ValueError("--trace requires --writeup-dir")
+            trace = load_pilot_trace(args.trace)
+            sample_text = load_style_sample(args.style_sample) if args.style_sample is not None else None
+            tr_path, en_path = write_ai_pilot_writeups(
+                trace,
+                args.writeup_dir,
+                style_sample=sample_text,
+                protected_source=args.trace,
+            )
+            print(tr_path)
+            print(en_path)
+            return 0
+
+        if args.target is None:
+            raise ValueError("Provide a target file or --trace")
+        if args.question is None:
+            raise ValueError("--question is required when analyzing a target file")
+        sample_text = load_style_sample(args.style_sample) if args.style_sample is not None else None
         provider = select_provider(args.provider, args.model)
         trace = asyncio.run(run_pilot(args.target, args.question, args.hint, provider, args.timeout))
         _publish(trace, args.output, args.target)
+        if args.writeup_dir is not None:
+            write_ai_pilot_writeups(
+                trace,
+                args.writeup_dir,
+                style_sample=sample_text,
+                protected_source=args.target,
+            )
     except (OSError, ValueError) as exc:
         print(f"AI pilot: {exc}", file=sys.stderr)
         return 1

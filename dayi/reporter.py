@@ -813,6 +813,26 @@ def export_markdown_writeup(
         # TemporaryDirectory __exit__ cleans up both private directories here
 
 
+def export_ai_pilot_writeups(
+    trace: dict[str, Any],
+    output_dir: Path,
+    *,
+    style_sample: str | None = None,
+    style: Any | None = None,
+    protected_source: Path | None = None,
+) -> tuple[Path, Path]:
+    """Export bilingual (TR/EN) Markdown writeups from an AI pilot trace."""
+    from dayi.ai_writeup import write_ai_pilot_writeups
+
+    return write_ai_pilot_writeups(
+        trace,
+        output_dir,
+        style_sample=style_sample,
+        style=style,
+        protected_source=protected_source,
+    )
+
+
 # ---------------------------------------------------------------------------
 # TXT report writer
 # ---------------------------------------------------------------------------

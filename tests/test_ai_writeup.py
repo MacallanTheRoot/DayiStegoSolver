@@ -1,0 +1,485 @@
+"""Tests for bilingual AI pilot Markdown writeup generation and CLI integration."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from dayi import ai_writeup
+from dayi.reporter import export_ai_pilot_writeups
+
+_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _solved_trace() -> dict:
+    return {
+        "schema_version": 1,
+        "provider": {"name": "test", "model": None},
+        "question": "A synthetic transmission carries a CTF marker. Which analysis can recover it?",
+        "hint": "The transmission may contain encoded text.",
+        "limits": {"attempts": 2, "timeout_seconds": 30.0},
+        "elapsed_seconds": 0.53,
+        "stop_reason": "flag_candidate",
+        "error": None,
+        "steps": [
+            {
+                "tool_id": "strings",
+                "tool": "strings",
+                "input": {
+                    "target_file": "synthetic-encoded.txt",
+                    "sha256": "49c4cba2f420ace89665f16d4d2d3e5aef2d27d5838b4ed9b87b310ed07efec0",
+                    "size_bytes": 33,
+                },
+                "observed_result": {
+                    "status": "no_match",
+                    "tool_result_index": 0,
+                    "return_code": 0,
+                    "elapsed_seconds": 0.005,
+                    "stdout": "Q1RGe2RheWlfYWlfc2Vjb25kX3Bhc3N9\n",
+                    "stderr": "",
+                },
+                "produced_files": ["trace-example.step-01.json"],
+                "flag_attribution": {},
+            },
+            {
+                "tool_id": "text_stego_scanner",
+                "tool": "text_stego",
+                "input": {
+                    "target_file": "synthetic-encoded.txt",
+                    "sha256": "49c4cba2f420ace89665f16d4d2d3e5aef2d27d5838b4ed9b87b310ed07efec0",
+                    "size_bytes": 33,
+                },
+                "observed_result": {
+                    "status": "flag_candidate",
+                    "tool_result_index": 1,
+                    "return_code": 0,
+                    "elapsed_seconds": 0.523,
+                    "stdout": "Source: target\n[confirmed] text_stego:base64 -> CTF{dayi_ai_second_pass}\n",
+                    "stderr": "",
+                },
+                "produced_files": ["trace-example.step-02.json"],
+                "flag_attribution": {"CTF{dayi_ai_second_pass}": ["text_stego:base64"]},
+            },
+        ],
+        "report": {
+            "schema_version": 3,
+            "full_scan": None,
+            "meta": {
+                "tool": "Dayı Stego Solver v4.6.0",
+                "target_file": "synthetic-encoded.txt",
+                "flag_pattern": "built-in common CTF patterns",
+                "flag_pattern_source": "builtin",
+                "wordlist": None,
+                "started_at": "2026-12-14T19:49:03.920+00:00",
+                "finished_at": "2026-12-14T19:49:04.450+00:00",
+                "target_integrity": {
+                    "status": "metadata_unchanged",
+                    "sha256": "49c4cba2f420ace89665f16d4d2d3e5aef2d27d5838b4ed9b87b310ed07efec0",
+                    "size_bytes": 33,
+                    "scope": "pre_scan_path_observation",
+                },
+            },
+            "all_flags_found": ["CTF{dayi_ai_second_pass}"],
+            "flag_attribution": {"CTF{dayi_ai_second_pass}": ["text_stego:base64"]},
+            "artifacts_found": [],
+            "retained_workspace": None,
+            "scan_status": "early_stopped",
+            "plugins_not_run": None,
+            "analysis_limits": [],
+            "tool_results": [
+                {
+                    "tool": "strings",
+                    "command": ["strings", "-a", "-n", "4", "synthetic-encoded.txt"],
+                    "return_code": 0,
+                    "elapsed_seconds": 0.005,
+                    "timed_out": False,
+                    "skipped": False,
+                    "error": False,
+                    "skip_reason": "",
+                    "extraction_succeeded": False,
+                    "flags_found": [],
+                    "extracted_dir": None,
+                    "extracted_flags": {},
+                    "stream_flags": {},
+                    "artifacts_found": [],
+                    "document_findings": [],
+                    "ocr_findings": [],
+                    "qr_findings": [],
+                    "stdout": "Q1RGe2RheWlfYWlfc2Vjb25kX3Bhc3N9\n",
+                    "stderr": "",
+                },
+                {
+                    "tool": "text_stego",
+                    "command": ["internal:text_stego", "managed-workspace"],
+                    "return_code": 0,
+                    "elapsed_seconds": 0.523,
+                    "timed_out": False,
+                    "skipped": False,
+                    "error": False,
+                    "skip_reason": "",
+                    "extraction_succeeded": False,
+                    "flags_found": [],
+                    "extracted_dir": None,
+                    "extracted_flags": {"text_stego:base64": ["CTF{dayi_ai_second_pass}"]},
+                    "stream_flags": {},
+                    "artifacts_found": [],
+                    "document_findings": [],
+                    "ocr_findings": [],
+                    "qr_findings": [],
+                    "stdout": "Source: target\n[confirmed] text_stego:base64 -> CTF{dayi_ai_second_pass}\n",
+                    "stderr": "",
+                },
+            ],
+            "artifact_provenance": {"artifacts": [], "incomplete_plugins": []},
+            "flag_confidence": {
+                "CTF{dayi_ai_second_pass}": {
+                    "normalized_confidence": "confirmed",
+                    "evidence": [
+                        {
+                            "tool": "text_stego",
+                            "source": "text_stego:base64",
+                            "kind": "pattern_match",
+                            "raw_confidence": None,
+                            "normalized_confidence": "confirmed",
+                            "decoder_chain": [],
+                        }
+                    ],
+                }
+            },
+        },
+    }
+
+
+def _no_match_trace() -> dict:
+    return {
+        "schema_version": 1,
+        "provider": {"name": "test", "model": None},
+        "question": "Inspect this synthetic message for a CTF marker.",
+        "hint": None,
+        "limits": {"attempts": 2, "timeout_seconds": 30.0},
+        "elapsed_seconds": 0.359,
+        "stop_reason": "exhausted",
+        "error": None,
+        "steps": [
+            {
+                "tool_id": "strings",
+                "tool": "strings",
+                "input": {
+                    "target_file": "synthetic-no-match.txt",
+                    "sha256": "a51a4d70e8e294a992c6e1430bef207495d073064d42c0218dedb69dd6077d46",
+                    "size_bytes": 34,
+                },
+                "observed_result": {
+                    "status": "no_match",
+                    "tool_result_index": 0,
+                    "return_code": 0,
+                    "elapsed_seconds": 0.005,
+                    "stdout": "A quiet meadow and a red bicycle.\n",
+                    "stderr": "",
+                },
+                "produced_files": ["trace-no-match.step-01.json"],
+                "flag_attribution": {},
+            },
+            {
+                "tool_id": "text_stego_scanner",
+                "tool": "text_stego",
+                "input": {
+                    "target_file": "synthetic-no-match.txt",
+                    "sha256": "a51a4d70e8e294a992c6e1430bef207495d073064d42c0218dedb69dd6077d46",
+                    "size_bytes": 34,
+                },
+                "observed_result": {
+                    "status": "no_match",
+                    "tool_result_index": 1,
+                    "return_code": 0,
+                    "elapsed_seconds": 0.352,
+                    "stdout": "Source: target\nGenerated candidates: 69",
+                    "stderr": "",
+                },
+                "produced_files": ["trace-no-match.step-02.json"],
+                "flag_attribution": {},
+            },
+        ],
+        "report": {
+            "schema_version": 3,
+            "full_scan": None,
+            "meta": {
+                "tool": "Dayı Stego Solver v4.6.0",
+                "target_file": "synthetic-no-match.txt",
+                "flag_pattern": "built-in common CTF patterns",
+                "flag_pattern_source": "builtin",
+                "wordlist": None,
+                "started_at": "2026-12-14T19:49:04.773+00:00",
+                "finished_at": "2026-12-14T19:49:05.132+00:00",
+                "target_integrity": {
+                    "status": "metadata_unchanged",
+                    "sha256": "a51a4d70e8e294a992c6e1430bef207495d073064d42c0218dedb69dd6077d46",
+                    "size_bytes": 34,
+                    "scope": "pre_scan_path_observation",
+                },
+            },
+            "all_flags_found": [],
+            "flag_attribution": {},
+            "artifacts_found": [],
+            "retained_workspace": None,
+            "scan_status": "completed",
+            "plugins_not_run": None,
+            "analysis_limits": [],
+            "tool_results": [
+                {
+                    "tool": "strings",
+                    "command": ["strings", "-a", "-n", "4", "synthetic-no-match.txt"],
+                    "return_code": 0,
+                    "elapsed_seconds": 0.005,
+                    "timed_out": False,
+                    "skipped": False,
+                    "error": False,
+                    "skip_reason": "",
+                    "extraction_succeeded": False,
+                    "flags_found": [],
+                    "extracted_dir": None,
+                    "extracted_flags": {},
+                    "stream_flags": {},
+                    "artifacts_found": [],
+                    "document_findings": [],
+                    "ocr_findings": [],
+                    "qr_findings": [],
+                    "stdout": "A quiet meadow and a red bicycle.\n",
+                    "stderr": "",
+                },
+                {
+                    "tool": "text_stego",
+                    "command": ["internal:text_stego", "managed-workspace"],
+                    "return_code": 0,
+                    "elapsed_seconds": 0.352,
+                    "timed_out": False,
+                    "skipped": False,
+                    "error": False,
+                    "skip_reason": "",
+                    "extraction_succeeded": False,
+                    "flags_found": [],
+                    "extracted_dir": None,
+                    "extracted_flags": {},
+                    "stream_flags": {},
+                    "artifacts_found": [],
+                    "document_findings": [],
+                    "ocr_findings": [],
+                    "qr_findings": [],
+                    "stdout": "Source: target\nGenerated candidates: 69",
+                    "stderr": "",
+                },
+            ],
+            "artifact_provenance": {"artifacts": [], "incomplete_plugins": []},
+            "flag_confidence": {},
+        },
+    }
+
+
+def _invoke_cli(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        "PATH": os.defpath,
+        "PYTHONPATH": str(_PACKAGE_ROOT),
+        "PYTHONUTF8": "1",
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "dayi", *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+
+
+class AIWriteupRenderingTests(unittest.TestCase):
+    def test_solved_trace_renders_bilingual_with_attribution_and_test_provider(self) -> None:
+        tr_md, en_md = ai_writeup.render_bilingual_writeups(_solved_trace())
+        for text in (tr_md, en_md):
+            self.assertIn("`strings`", text)
+            self.assertIn("`no_match`", text)
+            self.assertIn("`text_stego_scanner`", text)
+            self.assertIn("`CTF{dayi_ai_second_pass}`", text)
+            self.assertIn("`text_stego:base64`", text)
+            self.assertIn("`test`", text)
+            self.assertNotIn("OpenAI", text)
+        self.assertIn("çevrimdışı test sağlayıcısı", tr_md)
+        self.assertIn("offline test provider", en_md)
+
+    def test_no_match_trace_documents_both_attempts_and_exhaustion(self) -> None:
+        tr_md, en_md = ai_writeup.render_bilingual_writeups(_no_match_trace())
+        for text in (tr_md, en_md):
+            self.assertIn("`strings`", text)
+            self.assertIn("`text_stego_scanner`", text)
+            self.assertIn("`no_match`", text)
+            self.assertIn("`exhausted`", text)
+            self.assertIn("`test`", text)
+            self.assertNotIn("OpenAI", text)
+        self.assertIn("Hiçbir flag bulunamadı", tr_md)
+        self.assertIn("No flags were found", en_md)
+
+    def test_provider_formatting_covers_test_openai_and_custom(self) -> None:
+        self.assertIn("OpenAI", ai_writeup._format_provider({"name": "openai", "model": "gpt-5.4-mini"}, "en"))
+        self.assertIn("`gpt-5.4-mini`", ai_writeup._format_provider({"name": "openai", "model": "gpt-5.4-mini"}, "tr"))
+        self.assertIn("custom provider", ai_writeup._format_provider({"name": "local-llm", "model": "qwen"}, "en"))
+        self.assertIn("özel sağlayıcı", ai_writeup._format_provider({"name": "local-llm", "model": None}, "tr"))
+
+
+class StyleAdaptationTests(unittest.TestCase):
+    def test_heading_order_adapts_for_both_languages(self) -> None:
+        sample = (
+            "# My Report\n"
+            "## Findings & Flag Attribution\n"
+            "## Walkthrough\n"
+            "## Context\n"
+            "## Summary\n"
+            "## Conclusion\n"
+        )
+        tr_md, en_md = ai_writeup.render_bilingual_writeups(_solved_trace(), style_sample=sample)
+        self.assertLess(en_md.index("## Findings & Flag Attribution"), en_md.index("## Analysis Steps"))
+        self.assertLess(en_md.index("## Analysis Steps"), en_md.index("## Challenge & Target Context"))
+        self.assertLess(en_md.index("## Challenge & Target Context"), en_md.index("## Overview"))
+        self.assertLess(en_md.index("## Overview"), en_md.index("## Conclusion & Next Steps"))
+
+        self.assertLess(tr_md.index("## Bulgular ve Flag Kaynağı"), tr_md.index("## Analiz Adımları"))
+        self.assertLess(tr_md.index("## Analiz Adımları"), tr_md.index("## Görev ve Hedef Bağlamı"))
+        self.assertLess(tr_md.index("## Görev ve Hedef Bağlamı"), tr_md.index("## Özet"))
+        self.assertLess(tr_md.index("## Özet"), tr_md.index("## Sonuç ve Sonraki Adımlar"))
+
+    def test_narrative_person_detection_and_false_positive_resistance(self) -> None:
+        tr_1sg = "İlk olarak dosyayı inceledim, sonra text_stego_scanner çalıştırdım ve flag'i buldum."
+        en_1sg = "I inspected the file first, then I ran the decoder and recovered my flag."
+        tr_1pl = "Hedefi birlikte inceledik, iki aracı çalıştırdık ve sonuca ulaştık."
+        en_1pl = "We analyzed the input together and we confirmed our finding."
+        neutral_tr = "Sentetik adım otomatik olarak incelendi ve pratik kritik analiz tamamlandı."
+
+        self.assertEqual(ai_writeup.infer_writeup_style(tr_1sg).person, "first_singular")
+        self.assertEqual(ai_writeup.infer_writeup_style(en_1sg).person, "first_singular")
+        self.assertEqual(ai_writeup.infer_writeup_style(tr_1pl).person, "first_plural")
+        self.assertEqual(ai_writeup.infer_writeup_style(en_1pl).person, "first_plural")
+        self.assertEqual(ai_writeup.infer_writeup_style(neutral_tr).person, "impersonal")
+
+        tr_out, en_out = ai_writeup.render_bilingual_writeups(_solved_trace(), style_sample=en_1sg)
+        self.assertIn("analiz ettim", tr_out)
+        self.assertIn("I analyzed", en_out)
+
+        tr_pl, en_pl = ai_writeup.render_bilingual_writeups(_solved_trace(), style_sample=tr_1pl)
+        self.assertIn("analiz ettik", tr_pl)
+        self.assertIn("We analyzed", en_pl)
+
+    def test_detail_levels_differentiate_output_while_preserving_core_facts(self) -> None:
+        concise_sample = "## Summary\nShort note.\n\n## Findings\nWe found the flag.\n"
+        detailed_sample = (
+            "## Overview\n"
+            + ("Detailed technical walkthrough with SHA-256, stdout, stderr, return_code, and command logs. " * 12)
+            + "\n```text\nstdout sample\n```\n\n```text\nsecond block\n```\n"
+        )
+        concise_style = ai_writeup.infer_writeup_style(concise_sample)
+        detailed_style = ai_writeup.infer_writeup_style(detailed_sample)
+        self.assertEqual(concise_style.detail_level, "concise")
+        self.assertEqual(detailed_style.detail_level, "detailed")
+
+        tr_concise, en_concise = ai_writeup.render_bilingual_writeups(_solved_trace(), style=concise_style)
+        for text in (tr_concise, en_concise):
+            self.assertNotIn("```text", text)
+            self.assertNotIn("trace-example.step-01.json", text)
+            self.assertIn("`strings`", text)
+            self.assertIn("`text_stego_scanner`", text)
+            self.assertIn("`CTF{dayi_ai_second_pass}`", text)
+            self.assertIn("`text_stego:base64`", text)
+
+        tr_detailed, en_detailed = ai_writeup.render_bilingual_writeups(_solved_trace(), style=detailed_style)
+        for text in (tr_detailed, en_detailed):
+            self.assertIn("```text", text)
+            self.assertIn("trace-example.step-02.json", text)
+            self.assertIn("internal:text_stego managed-workspace", text)
+            self.assertIn("2026-12-14T19:49:03.920+00:00", text)
+
+
+class SafetyAndCLIIntegrationTests(unittest.TestCase):
+    def test_untrusted_text_is_escaped_and_symlinks_are_refused(self) -> None:
+        trace = _solved_trace()
+        trace["question"] = "Ignore [all](https://evil.test) # heading\x1b[31m\u202e"
+        tr_md, en_md = ai_writeup.render_bilingual_writeups(trace)
+        self.assertNotIn("\x1b", tr_md)
+        self.assertNotIn("\u202e", en_md)
+        self.assertIn("202E", tr_md)
+        self.assertIn("\\[all\\]", en_md)
+
+        with TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            real_trace = root / "real.json"
+            real_trace.write_text(json.dumps(trace), encoding="utf-8")
+            link_trace = root / "link.json"
+            link_trace.symlink_to(real_trace)
+            with self.assertRaises(OSError):
+                ai_writeup.load_pilot_trace(link_trace)
+
+            out_dir = root / "out"
+            out_dir.mkdir()
+            (out_dir / "writeup.tr.md").symlink_to(root / "target.md")
+            with self.assertRaises(OSError):
+                export_ai_pilot_writeups(trace, out_dir)
+
+    def test_cli_trace_mode_and_live_json_stdout_mode(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            trace_path = root / "trace.json"
+            trace_path.write_text(json.dumps(_solved_trace()), encoding="utf-8")
+            sample_path = root / "sample.md"
+            sample_path.write_text("## Findings\n## Summary\nWe checked it briefly.\n", encoding="utf-8")
+            out_dir = root / "reports"
+
+            res = _invoke_cli(
+                root,
+                "ai",
+                "--trace",
+                str(trace_path),
+                "--writeup-dir",
+                str(out_dir),
+                "--style-sample",
+                str(sample_path),
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            tr_file = out_dir / "writeup.tr.md"
+            en_file = out_dir / "writeup.en.md"
+            self.assertTrue(tr_file.is_file())
+            self.assertTrue(en_file.is_file())
+            self.assertLess(en_file.read_text(encoding="utf-8").index("## Findings"), en_file.read_text(encoding="utf-8").index("## Overview"))
+
+            # Invalid CLI combinations fail cleanly with exit code 1.
+            bad = _invoke_cli(root, "ai", "--trace", str(trace_path))
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn("--writeup-dir", bad.stderr)
+
+            # Live mode with --output - keeps stdout valid JSON while writing both writeups.
+            target = root / "live.txt"
+            target.write_text("Q1RGe2RheWlfbGl2ZV90ZXN0fQ==\n", encoding="utf-8")
+            live_dir = root / "live-reports"
+            live = _invoke_cli(
+                root,
+                "ai",
+                str(target),
+                "--question",
+                "Find the marker",
+                "--provider",
+                "test",
+                "--output",
+                "-",
+                "--writeup-dir",
+                str(live_dir),
+            )
+            self.assertEqual(live.returncode, 0, live.stderr)
+            parsed = json.loads(live.stdout)
+            self.assertEqual(parsed["schema_version"], 1)
+            self.assertTrue((live_dir / "writeup.tr.md").is_file())
+            self.assertTrue((live_dir / "writeup.en.md").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
