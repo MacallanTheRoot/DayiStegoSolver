@@ -37,6 +37,10 @@ MAX_DIRECT_FLAG_LENGTH = 2048
 MAX_BINARY_ASCII_CANDIDATES = 32
 MAX_BASE45_CHARACTERS = 4096
 MAX_BASE45_BYTES = 2730
+# Base58 is one big integer, so decoding is quadratic in length: 2,048
+# digits take about 1.6 ms, and at most 1,500 bytes come out of them.
+MAX_BASE58_CHARACTERS = 2048
+MAX_BASE58_BYTES = 1500
 DEFAULT_HINT_LIMIT = 10
 VERBOSE_HINT_LIMIT = 25
 
@@ -1361,6 +1365,31 @@ def _decode_base45(value: str) -> bytes | None:
     return bytes(output) if len(output) <= MAX_BASE45_BYTES else None
 
 
+_BASE58_VALUES = {
+    character: index
+    for index, character in enumerate("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+}
+
+
+def _decode_base58(value: str) -> bytes | None:
+    """Decode a whole Bitcoin-alphabet Base58 string, or nothing.
+
+    Each leading "1" is a zero byte. Any character outside the alphabet
+    rejects the whole string.
+    """
+    if len(value) > MAX_BASE58_CHARACTERS:
+        return None
+    number = 0
+    for character in value:
+        digit = _BASE58_VALUES.get(character)
+        if digit is None:
+            return None
+        number = number * 58 + digit
+    zeros = len(value) - len(value.lstrip("1"))
+    output = b"\0" * zeros + number.to_bytes((number.bit_length() + 7) // 8, "big")
+    return output if len(output) <= MAX_BASE58_BYTES else None
+
+
 def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
     compact = "".join(value.split())
     results: list[tuple[str, bytes]] = []
@@ -1401,20 +1430,25 @@ def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
         decoded45 = _decode_base45(base45)
         if decoded45 is not None:
             results.append(("base45", decoded45))
+    base58 = value.strip()
+    if len(base58) >= 8:
+        decoded58 = _decode_base58(base58)
+        if decoded58 is not None:
+            results.append(("base58", decoded58))
     return results
 
 
 def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, str]]:
     value = seed.value.strip()
     children: list[tuple[str, str, str]] = []
-    base45: list[tuple[str, str, str]] = []
+    late: dict[str, list[tuple[str, str, str]]] = {"base45": [], "base58": []}
     # Unstripped: a Base45 string may begin with a space that carries data.
     for decoder, data in _decode_radix_bytes(seed.value):
         decoded, nested_decoder = _bytes_text_with_decoder(data)
-        if decoder == "base45":
+        if decoder in late:
             if decoded is not None:
                 chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
-                base45.append((chain, decoded, "bounded-radix"))
+                late[decoder].append((chain, decoded, "bounded-radix"))
             continue
         if decoded is not None:
             chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
@@ -1492,8 +1526,9 @@ def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, s
                     for character in value
                 )
                 children.append((f"rot{shift}", rotated, "latin"))
-    # Base45 comes last, so it never takes a place an existing decoder held.
-    return (children + base45)[:MAX_CHILDREN_PER_CANDIDATE]
+    # Base45, then Base58, come last, so neither takes a place an earlier
+    # decoder held.
+    return (children + late["base45"] + late["base58"])[:MAX_CHILDREN_PER_CANDIDATE]
 
 
 def analyze_text_input(source: TextInput, flag_pattern: re.Pattern) -> TextStegoAnalysis:

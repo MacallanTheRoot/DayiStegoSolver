@@ -54,6 +54,15 @@ def _base45(data: bytes) -> str:
     return "".join(output)
 
 
+def _base58(data: bytes) -> str:
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    number, output = int.from_bytes(data, "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        output = alphabet[digit] + output
+    return "1" * (len(data) - len(data.lstrip(b"\0"))) + output
+
+
 def _bacon_stream(value: str) -> str:
     encoded = base64.b32encode(value.encode("utf-8")).decode("ascii").rstrip("=")
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -371,6 +380,93 @@ class Base45Tests(unittest.TestCase):
             [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
             ["base45>base32"],
         )
+
+
+class Base58Tests(unittest.TestCase):
+    def test_bitcoin_alphabet_vectors_and_leading_zero_bytes(self) -> None:
+        self.assertEqual(engine._decode_base58("2NEpo7TZRRrLZSi2U"), b"Hello World!")
+        self.assertEqual(
+            engine._decode_base58("USm3fpXnKG5EUBx2ndxBDMPVciP5hGey2Jh4NDv6gmeo1LkMeiKrLJUUBk6Z"),
+            b"The quick brown fox jumps over the lazy dog.",
+        )
+        self.assertEqual(engine._decode_base58("11233QC4"), b"\x00\x00\x28\x7f\xb4\xcd")
+        self.assertEqual(engine._decode_base58("111"), b"\x00\x00\x00")
+        self.assertEqual(_base58(b"Hello World!"), "2NEpo7TZRRrLZSi2U")
+
+    def test_any_character_outside_the_alphabet_rejects_the_whole_string(self) -> None:
+        valid = _base58(b"Hello World!")
+        for invalid in ("0", "O", "I", "l", "+", "/", "=", " ", "ı"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(engine._decode_base58(valid + invalid))
+                self.assertIsNone(engine._decode_base58(valid[:5] + invalid + valid[5:]))
+
+    def test_single_step_base58_flag_is_one_attributed_match(self) -> None:
+        analysis = _analysis(_base58(CUSTOM_FLAG.encode("utf-8")) + "\n")
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["base58"],
+        )
+
+    def test_invalid_final_character_gives_no_match(self) -> None:
+        valid = _base58(CUSTOM_FLAG.encode("utf-8"))
+        for suffix in ("0", "l", "O", "I"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(_flags(_analysis(valid + suffix + "\n")), [])
+
+    def test_leading_zero_bytes_are_kept_and_decoded(self) -> None:
+        encoded = _base58(b"\x00\x00" + CUSTOM_FLAG.encode("utf-8"))
+        self.assertTrue(encoded.startswith("11") and not encoded.startswith("111"))
+        self.assertEqual(engine._decode_base58(encoded)[:2], b"\x00\x00")
+
+        self.assertEqual(_flags(_analysis(encoded)), [CUSTOM_FLAG])
+
+    def test_input_and_output_limits_reject_rather_than_truncate(self) -> None:
+        self.assertEqual(len(engine._decode_base58("z" * engine.MAX_BASE58_CHARACTERS)), engine.MAX_BASE58_BYTES)
+        self.assertIsNone(engine._decode_base58("z" * (engine.MAX_BASE58_CHARACTERS + 1)))
+        self.assertEqual(engine._decode_base58("1" * engine.MAX_BASE58_BYTES), b"\x00" * engine.MAX_BASE58_BYTES)
+        self.assertIsNone(engine._decode_base58("1" * (engine.MAX_BASE58_BYTES + 1)))
+
+        def payload(filler: int) -> str:
+            return _base58((CUSTOM_FLAG + " ").encode("utf-8") + b"x" * filler)
+
+        fits = max(size for size in range(1300, 1500) if len(payload(size)) <= engine.MAX_BASE58_CHARACTERS)
+        self.assertEqual(_flags(_analysis(payload(fits))), [CUSTOM_FLAG])
+        self.assertGreater(len(payload(fits + 2)), engine.MAX_BASE58_CHARACTERS)
+        self.assertEqual(_flags(_analysis(payload(fits + 2))), [])
+
+    def test_base58_output_continues_into_base32(self) -> None:
+        inner = base64.b32encode(CUSTOM_FLAG.encode("utf-8"))
+        analysis = _analysis(_base58(inner))
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["base58>base32"],
+        )
+
+    def test_base58_follows_existing_decoders_and_base45(self) -> None:
+        decoded = {
+            "base58": b"fifth text",
+            "base45": b"fourth text",
+            "hex": b"first text",
+            "base64": b"second text",
+        }
+        seed = engine._Seed("unused", (), "source", 1, (), "source", {"source"})
+        with patch.object(engine, "_decode_radix_bytes", return_value=list(decoded.items())):
+            children = engine._common_children(seed, CUSTOM_PATTERN)
+
+        self.assertEqual(
+            [decoder for decoder, _text, _variant in children],
+            ["hex", "base64", "reverse", "base45", "base58"],
+        )
+
+    def test_base58_child_does_not_displace_an_existing_decode(self) -> None:
+        pattern = re.compile(r"667B67667667")
+        self.assertIsNotNone(engine._decode_base58("667C67667667"))
+
+        self.assertEqual(_flags(_analysis("667C67667667", pattern)), ["667B67667667"])
 
 
 class GhostTextAndSafetyTests(unittest.TestCase):
