@@ -364,6 +364,18 @@ class AIWriteupRenderingTests(unittest.TestCase):
                 for forbidden_en in ("was confirmed", "I confirmed", "we confirmed", "Solved"):
                     self.assertNotIn(forbidden_en, en_md)
 
+    def test_turkish_candidate_conclusion_states_stop_reason_once(self) -> None:
+        for person in ("impersonal", "first_singular", "first_plural"):
+            with self.subTest(person=person):
+                rendered = ai_writeup.render_ai_pilot_writeup(
+                    _solved_trace(), lang="tr", style=ai_writeup.WriteupStyle(person=person)
+                )
+                conclusion = rendered.split("## Sonuç ve Sonraki Adımlar", 1)[1]
+                self.assertIn("Pilot, flag adayı bulununca durdu (`flag_candidate`).", conclusion)
+                self.assertIn("Kaynak `text_stego:base64`.", conclusion)
+                self.assertIn("Bağımsız cevap doğrulaması yapılmadı.", conclusion)
+                self.assertEqual(conclusion.count("durdu"), 1)
+
     def test_no_match_trace_documents_both_attempts_and_exhaustion(self) -> None:
         tr_md, en_md = ai_writeup.render_bilingual_writeups(_no_match_trace())
         for text in (tr_md, en_md):

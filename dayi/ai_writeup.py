@@ -458,8 +458,8 @@ def _step_tool_label(step: dict[str, Any]) -> str:
     return _markdown_code(tool_id)
 
 
-def _step_sources(step: dict[str, Any], flag: str) -> list[str]:
-    attribution = step.get("flag_attribution")
+def _flag_sources(result: dict[str, Any], flag: str) -> list[str]:
+    attribution = result.get("flag_attribution")
     if isinstance(attribution, dict) and isinstance(attribution.get(flag), list):
         return [str(item) for item in attribution[flag]]
     return []
@@ -579,7 +579,7 @@ def _narrate_step(
     step_flags = list((step.get("flag_attribution") or {}).keys())
     all_sources: list[str] = []
     for flag in step_flags:
-        all_sources.extend(_step_sources(step, flag))
+        all_sources.extend(_flag_sources(step, flag))
     source_text = ", ".join(_markdown_code(src) for src in dict.fromkeys(all_sources))
 
     if lang == "tr":
@@ -643,21 +643,22 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
         if flags:
             flag_text = ", ".join(_markdown_code(f) for f in flags)
             if style.person == "first_singular":
-                return (
-                    f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} adayını buldum "
-                    f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
-                    f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
-                )
-            if style.person == "first_plural":
-                return (
-                    f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} adayını bulduk "
-                    f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
-                    f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
-                )
+                finding = f"{len(steps)} adım sonunda {flag_text} flag adayını buldum."
+            elif style.person == "first_plural":
+                finding = f"{len(steps)} adım sonunda {flag_text} flag adayını bulduk."
+            else:
+                finding = f"{len(steps)} adım sonunda {flag_text} flag adayı tespit edildi."
+
+            if stop_reason == "flag_candidate":
+                stop = "Pilot, flag adayı bulununca durdu (`flag_candidate`)."
+            else:
+                stop = f"Pilotun durma nedeni {_describe_stop_reason(stop_reason, lang)}."
+
+            sources = dict.fromkeys(source for flag in flags for source in _flag_sources(report, flag))
+            source_list = ", ".join(_markdown_code(source) for source in sources)
+            source_text = f" Kaynak {source_list}." if sources else ""
             return (
-                f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} tespit edildi "
-                f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
-                f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
+                f"{finding} {stop}{source_text} Bağımsız cevap doğrulaması yapılmadı."
             )
         err_suffix = f" Hata: {_markdown_prose(error)}." if error else ""
         if style.person == "first_singular":
