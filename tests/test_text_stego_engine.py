@@ -2,6 +2,7 @@ import base64
 import codecs
 import gzip
 import hashlib
+import random
 import re
 import tempfile
 import unittest
@@ -549,6 +550,69 @@ class QuotedPrintableTests(unittest.TestCase):
             [decoder for decoder, _text, _variant in children],
             ["hex", "base64", "reverse", "base45", "base58", "quoted-printable"],
         )
+
+
+class InvalidUtf8RadixBytesTests(unittest.TestCase):
+    # Two bytes that cannot start UTF-8, then the flag; the token needs "-" or "_".
+    PREFIX = b"\xfb\xff"
+
+    def test_flag_after_invalid_utf8_bytes_is_one_attributed_match(self) -> None:
+        token = base64.urlsafe_b64encode(self.PREFIX + CUSTOM_FLAG.encode("utf-8")).decode("ascii")
+        self.assertIn("-", token)
+
+        analysis = _analysis(token.rstrip("=") + "\n")
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [(candidate.decoder, candidate.variant) for candidate in analysis.candidates if candidate.flags_found],
+            [("urlsafe-base64", "invalid-utf8-flag")],
+        )
+
+    def test_invalid_utf8_bytes_without_a_flag_add_no_candidate(self) -> None:
+        for data in (
+            self.PREFIX + b"SiberVatan{metin_stego",
+            self.PREFIX + b"no flag here at all",
+            b"\xff" * 24,
+        ):
+            with self.subTest(data=data):
+                self.assertIsNone(engine._flag_bearing_text(data, CUSTOM_PATTERN))
+                token = base64.urlsafe_b64encode(b"\xfb" + data).decode("ascii")
+                analysis = _analysis(token + "\n")
+                self.assertEqual(_flags(analysis), [])
+                self.assertFalse(any(c.variant == "invalid-utf8-flag" for c in analysis.candidates))
+
+    def test_random_bytes_add_no_candidate(self) -> None:
+        generator = random.Random(4605)
+        for _ in range(200):
+            data = generator.randbytes(generator.randrange(6, 96))
+            token = base64.urlsafe_b64encode(data).decode("ascii")
+            seed = engine._Seed(token, (), "source", 0, (), "source", {"source"})
+            children = engine._common_children(seed, CUSTOM_PATTERN)
+            self.assertFalse(any(variant == "invalid-utf8-flag" for _d, _t, variant in children), token)
+            self.assertIsNone(engine._flag_bearing_text(data, CUSTOM_PATTERN))
+
+    def test_valid_utf8_bytes_keep_the_existing_path(self) -> None:
+        self.assertIsNone(engine._flag_bearing_text(CUSTOM_FLAG.encode("utf-8"), CUSTOM_PATTERN))
+        token = base64.urlsafe_b64encode(b"\xc3\xbc>" + CUSTOM_FLAG.encode("utf-8")).decode("ascii")
+        analysis = _analysis(token + "\n")
+        self.assertEqual(
+            [(candidate.decoder, candidate.variant) for candidate in analysis.candidates if candidate.flags_found],
+            [("urlsafe-base64", "bounded-radix")],
+        )
+
+    def test_fallback_chain_names_only_the_bytes_it_read(self) -> None:
+        # Stored gzip keeps the flag bytes verbatim; its expansion is not UTF-8.
+        data = gzip.compress(self.PREFIX + CUSTOM_FLAG.encode("utf-8"), compresslevel=0)
+        self.assertEqual(engine._bytes_text_with_decoder(data), (None, "gzip"))
+        seed = engine._Seed("unused", (), "source", 1, (), "source", {"source"})
+        with patch.object(engine, "_decode_radix_bytes", return_value=[("base64", data)]):
+            children = engine._common_children(seed, CUSTOM_PATTERN)
+
+        self.assertEqual([(d, v) for d, _t, v in children[:1]], [("base64", "invalid-utf8-flag")])
+
+    def test_size_limit_still_applies(self) -> None:
+        oversized = self.PREFIX + CUSTOM_FLAG.encode("utf-8").ljust(engine.MAX_DECODED_BYTES_PER_CANDIDATE, b" ")
+        self.assertIsNone(engine._flag_bearing_text(oversized, CUSTOM_PATTERN))
 
 
 class GhostTextAndSafetyTests(unittest.TestCase):
