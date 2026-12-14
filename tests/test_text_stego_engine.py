@@ -43,6 +43,17 @@ def _flags(analysis) -> list[str]:
     ]
 
 
+def _base45(data: bytes) -> str:
+    alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+    output = []
+    for start in range(0, len(data) - 1, 2):
+        number = data[start] * 256 + data[start + 1]
+        output += [alphabet[number % 45], alphabet[number // 45 % 45], alphabet[number // 2025]]
+    if len(data) % 2:
+        output += [alphabet[data[-1] % 45], alphabet[data[-1] // 45]]
+    return "".join(output)
+
+
 def _bacon_stream(value: str) -> str:
     encoded = base64.b32encode(value.encode("utf-8")).decode("ascii").rstrip("=")
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -291,6 +302,75 @@ class StructuralAndCommonDecoderTests(unittest.TestCase):
         analysis = _analysis(encoded, pattern)
         self.assertIn(flag, _flags(analysis))
         self.assertTrue(any(candidate.decoder == "urlsafe-base64" for candidate in analysis.candidates if candidate.flags_found))
+
+
+class Base45Tests(unittest.TestCase):
+    def test_rfc_9285_examples_decode_and_invalid_strings_are_rejected(self) -> None:
+        self.assertEqual(engine._decode_base45("BB8"), b"AB")
+        self.assertEqual(engine._decode_base45("%69 VD92EX0"), b"Hello!!")
+        self.assertEqual(engine._decode_base45("UJCLQE7W581"), b"base-45")
+        self.assertEqual(engine._decode_base45("QED8WEX0"), b"ietf!")
+        self.assertEqual(_base45(b"Hello!!"), "%69 VD92EX0")
+        for invalid in ("GGW", "BB8GGW", "::", "BB8A", "bb8", "BB8\t", "BB8#"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(engine._decode_base45(invalid))
+
+    def test_single_step_base45_flag_is_one_attributed_match(self) -> None:
+        analysis = _analysis(_base45(CUSTOM_FLAG.encode("utf-8")) + "\n")
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["base45"],
+        )
+
+    def test_overflowing_final_group_rejects_the_whole_candidate(self) -> None:
+        valid = _base45(CUSTOM_FLAG.encode("utf-8"))
+        for suffix in ("GGW", ":", "::"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(_flags(_analysis(valid + suffix + "\n")), [])
+
+    def test_leading_space_is_base45_data(self) -> None:
+        encoded = _base45(("bg: " + CUSTOM_FLAG).encode("utf-8"))
+        self.assertTrue(encoded.startswith(" "))
+
+        analysis = _analysis(encoded + "\n")
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertIsNone(engine._decode_base45(encoded.strip()))
+
+    def test_input_over_the_limit_is_rejected_not_truncated(self) -> None:
+        def payload(size: int) -> str:
+            data = (CUSTOM_FLAG + " ").encode("utf-8")
+            return _base45(data + b"x" * (size - len(data)))
+
+        boundary = payload(engine.MAX_BASE45_BYTES)
+        self.assertEqual(len(boundary), 4095)
+        self.assertEqual(len(engine._decode_base45(boundary)), 2730)
+        self.assertEqual(_flags(_analysis(boundary)), [CUSTOM_FLAG])
+
+        oversized = payload(engine.MAX_BASE45_BYTES + 2)
+        self.assertGreater(len(oversized), engine.MAX_BASE45_CHARACTERS)
+        self.assertIsNone(engine._decode_base45(oversized))
+        self.assertEqual(_flags(_analysis(oversized)), [])
+
+    def test_base45_child_does_not_displace_an_existing_decode(self) -> None:
+        # Hex, Base64 XOR, reverse, Atbash and 25 rotations fill the child
+        # limit; the matching rot25 result must keep its place.
+        pattern = re.compile(r"667B67667667")
+        self.assertIsNotNone(engine._decode_base45("667C67667667"))
+
+        self.assertEqual(_flags(_analysis("667C67667667", pattern)), ["667B67667667"])
+
+    def test_base45_output_continues_into_base32(self) -> None:
+        inner = base64.b32encode(CUSTOM_FLAG.encode("utf-8"))
+        analysis = _analysis(_base45(inner))
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["base45>base32"],
+        )
 
 
 class GhostTextAndSafetyTests(unittest.TestCase):

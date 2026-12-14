@@ -35,6 +35,8 @@ MAX_DIRECT_FLAGS = 64
 MAX_DIRECT_FLAG_CHARACTERS = 64 * 1024
 MAX_DIRECT_FLAG_LENGTH = 2048
 MAX_BINARY_ASCII_CANDIDATES = 32
+MAX_BASE45_CHARACTERS = 4096
+MAX_BASE45_BYTES = 2730
 DEFAULT_HINT_LIMIT = 10
 VERBOSE_HINT_LIMIT = 25
 
@@ -1330,6 +1332,35 @@ def _xor_texts(data: bytes, pattern: re.Pattern) -> list[tuple[str, str]]:
     return [(text, f"xor-0x{key:02x}") for _score, key, text in scored[:2]]
 
 
+_BASE45_VALUES = {
+    character: index
+    for index, character in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:")
+}
+
+
+def _decode_base45(value: str) -> bytes | None:
+    """Decode a whole RFC 9285 string, or nothing.
+
+    The space is a Base45 digit, so the caller removes only a line break. Any
+    character outside the alphabet, a lone final character or a group above
+    its range rejects the whole string: a valid prefix is never returned.
+    """
+    if len(value) > MAX_BASE45_CHARACTERS or len(value) % 3 == 1:
+        return None
+    try:
+        digits = [_BASE45_VALUES[character] for character in value]
+    except KeyError:
+        return None
+    output = bytearray()
+    for start in range(0, len(digits), 3):
+        group = digits[start:start + 3]
+        number = sum(digit * 45 ** power for power, digit in enumerate(group))
+        if number > (0xFFFF if len(group) == 3 else 0xFF):
+            return None
+        output += number.to_bytes(len(group) - 1, "big")
+    return bytes(output) if len(output) <= MAX_BASE45_BYTES else None
+
+
 def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
     compact = "".join(value.split())
     results: list[tuple[str, bytes]] = []
@@ -1365,14 +1396,26 @@ def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
             results.append(("ascii85", base64.a85decode(value.strip(), adobe=True)))
         except (ValueError, binascii.Error):
             pass
+    base45 = value.rstrip("\r\n")
+    if len(base45) >= 8:
+        decoded45 = _decode_base45(base45)
+        if decoded45 is not None:
+            results.append(("base45", decoded45))
     return results
 
 
 def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, str]]:
     value = seed.value.strip()
     children: list[tuple[str, str, str]] = []
-    for decoder, data in _decode_radix_bytes(value):
+    base45: list[tuple[str, str, str]] = []
+    # Unstripped: a Base45 string may begin with a space that carries data.
+    for decoder, data in _decode_radix_bytes(seed.value):
         decoded, nested_decoder = _bytes_text_with_decoder(data)
+        if decoder == "base45":
+            if decoded is not None:
+                chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
+                base45.append((chain, decoded, "bounded-radix"))
+            continue
         if decoded is not None:
             chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
             children.append((chain, decoded, "bounded-radix"))
@@ -1449,7 +1492,8 @@ def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, s
                     for character in value
                 )
                 children.append((f"rot{shift}", rotated, "latin"))
-    return children[:MAX_CHILDREN_PER_CANDIDATE]
+    # Base45 comes last, so it never takes a place an existing decoder held.
+    return (children + base45)[:MAX_CHILDREN_PER_CANDIDATE]
 
 
 def analyze_text_input(source: TextInput, flag_pattern: re.Pattern) -> TextStegoAnalysis:
