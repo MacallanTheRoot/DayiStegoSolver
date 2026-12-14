@@ -1390,6 +1390,29 @@ def _decode_base58(value: str) -> bytes | None:
     return output if len(output) <= MAX_BASE58_BYTES else None
 
 
+# RFC 2045: "=" starts either an uppercase hex escape or a soft line break,
+# which may carry transport padding before the line end.
+_QP_SEQUENCE = re.compile(r"=(?:([0-9A-F]{2})|[ \t]*(?:\r?\n|\Z))")
+_QP_MALFORMED = re.compile(r"=(?![0-9A-F]{2}|[ \t]*(?:\r?\n|\Z))")
+# Rule 3: literal spaces and tabs at a line end are padding, not data.
+_QP_LINE_END_PADDING = re.compile(r"[ \t]+(?=\r?\n|\Z)")
+
+
+def _decode_quoted_printable(value: str) -> bytes | None:
+    """Decode a whole Quoted-Printable string, or nothing.
+
+    Any "=" that starts neither an escape nor a soft line break, and any
+    character outside ASCII, rejects the whole string, so ordinary text with
+    equals signs is left alone. Output is never longer than input.
+    """
+    if "=" not in value or not value.isascii() or _QP_MALFORMED.search(value):
+        return None
+    return _QP_SEQUENCE.sub(
+        lambda match: chr(int(match[1], 16)) if match[1] else "",
+        _QP_LINE_END_PADDING.sub("", value),
+    ).encode("latin-1")
+
+
 def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
     compact = "".join(value.split())
     results: list[tuple[str, bytes]] = []
@@ -1435,13 +1458,16 @@ def _decode_radix_bytes(value: str) -> list[tuple[str, bytes]]:
         decoded58 = _decode_base58(base58)
         if decoded58 is not None:
             results.append(("base58", decoded58))
+    decoded_qp = _decode_quoted_printable(value.rstrip("\r\n"))
+    if decoded_qp is not None:
+        results.append(("quoted-printable", decoded_qp))
     return results
 
 
 def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, str]]:
     value = seed.value.strip()
     children: list[tuple[str, str, str]] = []
-    late: dict[str, list[tuple[str, str, str]]] = {"base45": [], "base58": []}
+    late: dict[str, list[tuple[str, str, str]]] = {"base45": [], "base58": [], "quoted-printable": []}
     # Unstripped: a Base45 string may begin with a space that carries data.
     for decoder, data in _decode_radix_bytes(seed.value):
         decoded, nested_decoder = _bytes_text_with_decoder(data)
@@ -1526,9 +1552,9 @@ def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, s
                     for character in value
                 )
                 children.append((f"rot{shift}", rotated, "latin"))
-    # Base45, then Base58, come last, so neither takes a place an earlier
-    # decoder held.
-    return (children + late["base45"] + late["base58"])[:MAX_CHILDREN_PER_CANDIDATE]
+    # Base45, Base58 and Quoted-Printable come last, in that order, so none
+    # takes a place an earlier decoder held.
+    return (children + late["base45"] + late["base58"] + late["quoted-printable"])[:MAX_CHILDREN_PER_CANDIDATE]
 
 
 def analyze_text_input(source: TextInput, flag_pattern: re.Pattern) -> TextStegoAnalysis:
