@@ -311,6 +311,59 @@ class AIWriteupRenderingTests(unittest.TestCase):
         self.assertIn("çevrimdışı test sağlayıcısı", tr_md)
         self.assertIn("offline test provider", en_md)
 
+    def test_flag_candidate_certainty_is_consistent_and_detector_confidence_attributed(self) -> None:
+        trace = _solved_trace()
+        tr_md, en_md = ai_writeup.render_bilingual_writeups(trace)
+
+        self.assertIn("Flag adayı bulundu", tr_md)
+        self.assertIn("bağımsız cevap doğrulaması yapılmadı", tr_md)
+        self.assertIn("Dedektör Güveni:", tr_md)
+        self.assertIn("`text_stego` (`pattern_match`, kaynak: `text_stego:base64`) güven düzeyi: `confirmed`", tr_md)
+        for forbidden_tr in ("flag'i doğrulandı", "flag'ini doğruladım", "flag'ini doğruladık", "Çözüldü"):
+            self.assertNotIn(forbidden_tr, tr_md)
+
+        self.assertIn("Flag candidate found", en_md)
+        self.assertIn("independent answer verification", en_md)
+        self.assertIn("Detector Confidence:", en_md)
+        self.assertIn("`text_stego` (`pattern_match`, source: `text_stego:base64`) confidence: `confirmed`", en_md)
+        for forbidden_en in ("was confirmed", "I confirmed", "we confirmed", "Solved"):
+            self.assertNotIn(forbidden_en, en_md)
+
+        # Non-empty decoder_chain is preserved alongside detector confidence attribution.
+        chained = _solved_trace()
+        chained["report"]["flag_confidence"]["CTF{dayi_ai_second_pass}"]["evidence"][0]["decoder_chain"] = [
+            "base64",
+            "rot13",
+        ]
+        tr_chained, en_chained = ai_writeup.render_bilingual_writeups(chained)
+        self.assertIn("`base64 > rot13`", tr_chained)
+        self.assertIn("`base64 > rot13`", en_chained)
+
+    def test_style_samples_do_not_escalate_certainty_level(self) -> None:
+        samples = (
+            "## Findings\n## Summary\nÇözüldü! Dosyayı inceledim ve flag'i doğruladım.\n",
+            "## Findings\n## Summary\nChallenge solved! We analyzed it and confirmed the flag.\n",
+            (
+                "## Conclusion\n## Walkthrough\n"
+                + ("Detailed SHA-256 stdout stderr command analysis. Challenge solved and confirmed. " * 10)
+                + "\n```text\nconfirmed output\n```\n\n```text\nsecond block\n```\n"
+            ),
+        )
+        for sample in samples:
+            with self.subTest(sample=sample[:40]):
+                tr_md, en_md = ai_writeup.render_bilingual_writeups(_solved_trace(), style_sample=sample)
+                self.assertIn("Flag adayı bulundu", tr_md)
+                self.assertIn("`text_stego:base64`", tr_md)
+                self.assertIn("`text_stego` (`pattern_match`, kaynak: `text_stego:base64`)", tr_md)
+                for forbidden_tr in ("flag'i doğrulandı", "flag'ini doğruladım", "flag'ini doğruladık", "Çözüldü"):
+                    self.assertNotIn(forbidden_tr, tr_md)
+
+                self.assertIn("Flag candidate found", en_md)
+                self.assertIn("`text_stego:base64`", en_md)
+                self.assertIn("`text_stego` (`pattern_match`, source: `text_stego:base64`)", en_md)
+                for forbidden_en in ("was confirmed", "I confirmed", "we confirmed", "Solved"):
+                    self.assertNotIn(forbidden_en, en_md)
+
     def test_no_match_trace_documents_both_attempts_and_exhaustion(self) -> None:
         tr_md, en_md = ai_writeup.render_bilingual_writeups(_no_match_trace())
         for text in (tr_md, en_md):
@@ -370,7 +423,7 @@ class StyleAdaptationTests(unittest.TestCase):
 
         tr_pl, en_pl = ai_writeup.render_bilingual_writeups(_solved_trace(), style_sample=tr_1pl)
         self.assertIn("analiz ettik", tr_pl)
-        self.assertIn("We analyzed", en_pl)
+        self.assertIn("we analyzed", en_pl)
 
     def test_detail_levels_differentiate_output_while_preserving_core_facts(self) -> None:
         concise_sample = "## Summary\nShort note.\n\n## Findings\nWe found the flag.\n"

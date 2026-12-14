@@ -503,8 +503,9 @@ def _narrate_overview(
         if style.person == "first_singular":
             if solved:
                 return (
-                    f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
-                    f"{step_count} adımda analiz ettim ve {flag_text} flag'ini elde ettim."
+                    f"Flag adayı bulundu: {_markdown_code(target_name)} hedefini {provider_text} "
+                    f"kullanarak {step_count} adımda analiz ettim ve {flag_text} adayını buldum "
+                    f"(bağımsız cevap doğrulaması yapılmadı)."
                 )
             return (
                 f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
@@ -513,8 +514,9 @@ def _narrate_overview(
         if style.person == "first_plural":
             if solved:
                 return (
-                    f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
-                    f"{step_count} adımda analiz ettik ve {flag_text} flag'ini elde ettik."
+                    f"Flag adayı bulundu: {_markdown_code(target_name)} hedefini {provider_text} "
+                    f"kullanarak {step_count} adımda analiz ettik ve {flag_text} adayını bulduk "
+                    f"(bağımsız cevap doğrulaması yapılmadı)."
                 )
             return (
                 f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
@@ -522,8 +524,9 @@ def _narrate_overview(
             )
         if solved:
             return (
-                f"{_markdown_code(target_name)} hedefi {provider_text} ile "
-                f"{step_count} adımda analiz edildi ve {flag_text} flag'i kurtarıldı."
+                f"Flag adayı bulundu: {_markdown_code(target_name)} hedefi {provider_text} ile "
+                f"{step_count} adımda analiz edildi ve {flag_text} tespit edildi "
+                f"(bağımsız cevap doğrulaması yapılmadı)."
             )
         return (
             f"{_markdown_code(target_name)} hedefi {provider_text} ile "
@@ -533,8 +536,9 @@ def _narrate_overview(
     if style.person == "first_singular":
         if solved:
             return (
-                f"I analyzed {_markdown_code(target_name)} with the {provider_text} "
-                f"across {step_count} step(s) and recovered {flag_text}."
+                f"Flag candidate found: I analyzed {_markdown_code(target_name)} with the {provider_text} "
+                f"across {step_count} step(s) and found {flag_text} "
+                f"(no independent answer verification)."
             )
         return (
             f"I analyzed {_markdown_code(target_name)} with the {provider_text} "
@@ -543,8 +547,9 @@ def _narrate_overview(
     if style.person == "first_plural":
         if solved:
             return (
-                f"We analyzed {_markdown_code(target_name)} with the {provider_text} "
-                f"across {step_count} step(s) and recovered {flag_text}."
+                f"Flag candidate found: we analyzed {_markdown_code(target_name)} with the {provider_text} "
+                f"across {step_count} step(s) and found {flag_text} "
+                f"(no independent answer verification)."
             )
         return (
             f"We analyzed {_markdown_code(target_name)} with the {provider_text} "
@@ -552,8 +557,9 @@ def _narrate_overview(
         )
     if solved:
         return (
-            f"{_markdown_code(target_name)} was analyzed with the {provider_text} "
-            f"across {step_count} step(s), recovering {flag_text}."
+            f"Flag candidate found: {_markdown_code(target_name)} was analyzed with the {provider_text} "
+            f"across {step_count} step(s), identifying {flag_text} "
+            f"(no independent answer verification)."
         )
     return (
         f"{_markdown_code(target_name)} was analyzed with the {provider_text} "
@@ -581,7 +587,7 @@ def _narrate_step(
             if status == "flag_candidate" and step_flags:
                 flag_text = ", ".join(_markdown_code(f) for f in step_flags)
                 src = f" ({source_text} kaynağıyla)" if source_text else ""
-                return f"{index}. adımda {tool_label} aracını çalıştırdım; {flag_text} bulgusunu{src} elde ettim."
+                return f"{index}. adımda {tool_label} aracını çalıştırdım; {flag_text} flag adayını{src} buldum."
             if status == "no_match":
                 return f"{index}. adımda {tool_label} aracını çalıştırdım; ancak eşleşme elde edemedim ({_markdown_code(status)})."
             return f"{index}. adımda {tool_label} aracını çalıştırdım; durum {_markdown_code(status)} oldu."
@@ -589,14 +595,14 @@ def _narrate_step(
             if status == "flag_candidate" and step_flags:
                 flag_text = ", ".join(_markdown_code(f) for f in step_flags)
                 src = f" ({source_text} kaynağıyla)" if source_text else ""
-                return f"{index}. adımda {tool_label} aracını çalıştırdık; {flag_text} bulgusunu{src} elde ettik."
+                return f"{index}. adımda {tool_label} aracını çalıştırdık; {flag_text} flag adayını{src} bulduk."
             if status == "no_match":
                 return f"{index}. adımda {tool_label} aracını çalıştırdık; ancak eşleşme elde edemedik ({_markdown_code(status)})."
             return f"{index}. adımda {tool_label} aracını çalıştırdık; durum {_markdown_code(status)} oldu."
         if status == "flag_candidate" and step_flags:
             flag_text = ", ".join(_markdown_code(f) for f in step_flags)
             src = f" ({source_text} kaynağıyla)" if source_text else ""
-            return f"{index}. adımda {tool_label} çalıştırıldı; {flag_text} bulgusu{src} tespit edildi."
+            return f"{index}. adımda {tool_label} çalıştırıldı; {flag_text} flag adayı{src} tespit edildi."
         if status == "no_match":
             return f"{index}. adımda {tool_label} çalıştırıldı; sonuçsuz kaldı ({_markdown_code(status)})."
         return f"{index}. adımda {tool_label} çalıştırıldı; durum {_markdown_code(status)}."
@@ -605,7 +611,7 @@ def _narrate_step(
         if status == "flag_candidate" and step_flags:
             flag_text = ", ".join(_markdown_code(f) for f in step_flags)
             src = f" via {source_text}" if source_text else ""
-            return f"In step {index}, I ran {tool_label} and recovered {flag_text}{src}."
+            return f"In step {index}, I ran {tool_label} and found flag candidate {flag_text}{src}."
         if status == "no_match":
             return f"In step {index}, I ran {tool_label}, which returned no match ({_markdown_code(status)})."
         return f"In step {index}, I ran {tool_label} and observed status {_markdown_code(status)}."
@@ -613,14 +619,14 @@ def _narrate_step(
         if status == "flag_candidate" and step_flags:
             flag_text = ", ".join(_markdown_code(f) for f in step_flags)
             src = f" via {source_text}" if source_text else ""
-            return f"In step {index}, we ran {tool_label} and recovered {flag_text}{src}."
+            return f"In step {index}, we ran {tool_label} and found flag candidate {flag_text}{src}."
         if status == "no_match":
             return f"In step {index}, we ran {tool_label}, which returned no match ({_markdown_code(status)})."
         return f"In step {index}, we ran {tool_label} and observed status {_markdown_code(status)}."
     if status == "flag_candidate" and step_flags:
         flag_text = ", ".join(_markdown_code(f) for f in step_flags)
         src = f" via {source_text}" if source_text else ""
-        return f"In step {index}, {tool_label} was executed and recovered {flag_text}{src}."
+        return f"In step {index}, {tool_label} was executed and identified flag candidate {flag_text}{src}."
     if status == "no_match":
         return f"In step {index}, {tool_label} was executed and yielded no match ({_markdown_code(status)})."
     return f"In step {index}, {tool_label} was executed with status {_markdown_code(status)}."
@@ -638,17 +644,20 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
             flag_text = ", ".join(_markdown_code(f) for f in flags)
             if style.person == "first_singular":
                 return (
-                    f"{len(steps)} adım sonunda {flag_text} flag'ini doğruladım ve "
-                    f"pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu."
+                    f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} adayını buldum "
+                    f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
+                    f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
                 )
             if style.person == "first_plural":
                 return (
-                    f"{len(steps)} adım sonunda {flag_text} flag'ini doğruladık ve "
-                    f"pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu."
+                    f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} adayını bulduk "
+                    f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
+                    f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
                 )
             return (
-                f"{len(steps)} adım sonunda {flag_text} flag'i doğrulandı ve "
-                f"pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu."
+                f"Flag adayı bulundu: {len(steps)} adım sonunda {flag_text} tespit edildi "
+                f"ve pilot {_describe_stop_reason(stop_reason, lang)} nedeniyle durdu. "
+                f"Bu sonuç yerel analiz eşleşmesine dayanır; bağımsız cevap doğrulaması yapılmadı."
             )
         err_suffix = f" Hata: {_markdown_prose(error)}." if error else ""
         if style.person == "first_singular":
@@ -673,17 +682,20 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
         flag_text = ", ".join(_markdown_code(f) for f in flags)
         if style.person == "first_singular":
             return (
-                f"After {len(steps)} step(s), I confirmed {flag_text} and "
-                f"the pilot ended with {_describe_stop_reason(stop_reason, lang)}."
+                f"Flag candidate found: after {len(steps)} step(s), I found {flag_text} "
+                f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
+                f"This reflects a local analysis match without independent answer verification."
             )
         if style.person == "first_plural":
             return (
-                f"After {len(steps)} step(s), we confirmed {flag_text} and "
-                f"the pilot ended with {_describe_stop_reason(stop_reason, lang)}."
+                f"Flag candidate found: after {len(steps)} step(s), we found {flag_text} "
+                f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
+                f"This reflects a local analysis match without independent answer verification."
             )
         return (
-            f"After {len(steps)} step(s), {flag_text} was confirmed and "
-            f"the pilot ended with {_describe_stop_reason(stop_reason, lang)}."
+            f"Flag candidate found: after {len(steps)} step(s), {flag_text} was identified "
+            f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
+            f"This reflects a local analysis match without independent answer verification."
         )
 
     err_suffix = f" Error: {_markdown_prose(error)}." if error else ""
@@ -718,7 +730,7 @@ def _render_overview_section(
     lines = [_narrate_overview(trace, style, lang, target_name, provider_text), ""]
 
     if lang == "tr":
-        outcome = "Çözüldü (flag adayı bulundu)" if solved else "Sonuçsuz (flag bulunamadı)"
+        outcome = "Flag adayı bulundu" if solved else "Sonuçsuz (flag bulunamadı)"
         lines.extend([
             f"- **Durum:** {outcome}",
             f"- **Sağlayıcı:** {provider_text}",
@@ -736,7 +748,7 @@ def _render_overview_section(
                 f"- **Başlangıç / Bitiş:** {_markdown_code(meta.get('started_at', ''))} → {_markdown_code(meta.get('finished_at', ''))}",
             ])
     else:
-        outcome = "Solved (flag candidate recovered)" if solved else "No match (no flag found)"
+        outcome = "Flag candidate found" if solved else "No match (no flag found)"
         lines.extend([
             f"- **Outcome:** {outcome}",
             f"- **Provider:** {provider_text}",
@@ -858,9 +870,9 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
             for flag, sources in step_flags.items():
                 src_list = ", ".join(_markdown_code(s) for s in sources) if isinstance(sources, list) else ""
                 if lang == "tr":
-                    lines.append(f"- **Bulunan Flag:** {_markdown_code(flag)} ← kaynak: {src_list}")
+                    lines.append(f"- **Flag Adayı:** {_markdown_code(flag)} ← kaynak: {src_list}")
                 else:
-                    lines.append(f"- **Flag Recovered:** {_markdown_code(flag)} ← source: {src_list}")
+                    lines.append(f"- **Flag Candidate:** {_markdown_code(flag)} ← source: {src_list}")
 
         if style.detail_level == "standard":
             preview = _first_nonempty_line(stdout)
@@ -893,6 +905,41 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
     return lines
 
 
+def _format_detector_confidence(conf_entry: dict[str, Any], lang: Language) -> str:
+    """Describe detector-reported confidence with explicit producing-analysis attribution."""
+    norm_conf = conf_entry.get("normalized_confidence")
+    evidence_list = [item for item in (conf_entry.get("evidence") or []) if isinstance(item, dict)]
+    if not norm_conf and not evidence_list:
+        return ""
+
+    if evidence_list:
+        parts: list[str] = []
+        for item in evidence_list:
+            tool = item.get("tool") or "?"
+            kind = item.get("kind") or "?"
+            source = item.get("source") or "?"
+            item_conf = item.get("normalized_confidence") or norm_conf or "?"
+            chain = item.get("decoder_chain") or []
+            if lang == "tr":
+                chain_part = f", zincir: {_markdown_code(' > '.join(str(c) for c in chain))}" if chain else ""
+                parts.append(
+                    f"{_markdown_code(tool)} ({_markdown_code(kind)}, kaynak: {_markdown_code(source)}{chain_part}) "
+                    f"güven düzeyi: {_markdown_code(item_conf)}"
+                )
+            else:
+                chain_part = f", chain: {_markdown_code(' > '.join(str(c) for c in chain))}" if chain else ""
+                parts.append(
+                    f"{_markdown_code(tool)} ({_markdown_code(kind)}, source: {_markdown_code(source)}{chain_part}) "
+                    f"confidence: {_markdown_code(item_conf)}"
+                )
+        label = "**Dedektör Güveni:**" if lang == "tr" else "**Detector Confidence:**"
+        return f" — {label} {'; '.join(parts)}"
+
+    if lang == "tr":
+        return f" — **Dedektör Güveni:** yerel analiz raporu düzeyi: {_markdown_code(norm_conf)}"
+    return f" — **Detector Confidence:** local analysis report level: {_markdown_code(norm_conf)}"
+
+
 def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: Language) -> list[str]:
     report = trace["report"]
     flags = report.get("all_flags_found") or []
@@ -908,21 +955,26 @@ def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: L
             f"No flags were found. All {len(trace['steps'])} executed attempt(s) returned no match."
         ]
 
-    lines: list[str] = []
+    if lang == "tr":
+        lines: list[str] = [
+            "Flag adayı bulundu; yerel analiz eşleşmesi bağımsız cevap doğrulaması anlamına gelmez.",
+            "",
+        ]
+    else:
+        lines = [
+            "Flag candidate found; a local analysis match does not constitute independent answer verification.",
+            "",
+        ]
+
     for flag in flags:
         sources = attribution.get(flag) or []
         src_text = ", ".join(_markdown_code(src) for src in sources) if sources else "?"
         conf_entry = confidence_map.get(flag) if isinstance(confidence_map.get(flag), dict) else {}
-        norm_conf = conf_entry.get("normalized_confidence")
-        conf_suffix = (
-            f" (güven: {_markdown_code(norm_conf)})"
-            if lang == "tr" and norm_conf
-            else (f" (confidence: {_markdown_code(norm_conf)})" if norm_conf else "")
-        )
+        conf_suffix = _format_detector_confidence(conf_entry, lang)
         if lang == "tr":
-            lines.append(f"- **Flag:** {_markdown_code(flag)} ← **Kaynak:** {src_text}{conf_suffix}")
+            lines.append(f"- **Flag Adayı:** {_markdown_code(flag)} ← **Kaynak:** {src_text}{conf_suffix}")
         else:
-            lines.append(f"- **Flag:** {_markdown_code(flag)} ← **Source:** {src_text}{conf_suffix}")
+            lines.append(f"- **Flag Candidate:** {_markdown_code(flag)} ← **Source:** {src_text}{conf_suffix}")
 
         if style.detail_level == "detailed":
             evidence_list = conf_entry.get("evidence") or []
@@ -936,7 +988,7 @@ def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: L
                         f"  - Kanıt: araç={_markdown_code(item.get('tool'))}, "
                         f"kaynak={_markdown_code(item.get('source'))}, "
                         f"tür={_markdown_code(item.get('kind'))}, "
-                        f"sınıf={_markdown_code(item.get('normalized_confidence'))}, "
+                        f"dedektör güveni={_markdown_code(item.get('normalized_confidence'))}, "
                         f"zincir={_markdown_code(chain_text)}"
                     )
                 else:
@@ -944,7 +996,7 @@ def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: L
                         f"  - Evidence: tool={_markdown_code(item.get('tool'))}, "
                         f"source={_markdown_code(item.get('source'))}, "
                         f"kind={_markdown_code(item.get('kind'))}, "
-                        f"class={_markdown_code(item.get('normalized_confidence'))}, "
+                        f"detector_confidence={_markdown_code(item.get('normalized_confidence'))}, "
                         f"chain={_markdown_code(chain_text)}"
                     )
     return lines
