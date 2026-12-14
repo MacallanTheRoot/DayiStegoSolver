@@ -325,6 +325,33 @@ class TextStegoRunnerAndReporterTests(unittest.TestCase):
         self.assertEqual(report["all_flags_found"], [FLAG])
         self.assertEqual(report["flag_attribution"], {FLAG: ["text_stego:base58"]})
 
+    def test_cli_json_report_attributes_one_quoted_printable_flag(self) -> None:
+        # Synthetic Quoted-Printable encoding of FLAG with a soft line break.
+        encoded = "".join(f"={byte:02X}" for byte in FLAG.encode("ascii"))
+        encoded = encoded[:30] + "=\n" + encoded[30:]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            target = root / "challenge.txt"
+            target.write_text(encoded + "\n", encoding="ascii")
+            output = root / "report.json"
+            argv = [
+                "dayi", "scan", str(target), "--full-scan", "--flag", PATTERN.pattern,
+                "--format", "json", "--output", str(output),
+            ]
+            with (
+                patch.object(cli, "DayiRunner", partial(DayiRunner, registry=PluginRegistry(PLUGIN_SPECS))),
+                patch.object(cli, "build_integration", lambda **_kwargs: None),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                cli.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(report["all_flags_found"], [FLAG])
+        self.assertEqual(report["flag_attribution"], {FLAG: ["text_stego:quoted-printable"]})
+
     def test_duplicate_flag_candidates_are_deduplicated_deterministically(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             target = Path(tmpdir) / "bacon.txt"

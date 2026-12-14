@@ -63,6 +63,13 @@ def _base58(data: bytes) -> str:
     return "1" * (len(data) - len(data.lstrip(b"\0"))) + output
 
 
+def _quoted_printable(data: bytes, *, break_after: int = 0) -> str:
+    escaped = [f"={byte:02X}" for byte in data]
+    if break_after:
+        escaped.insert(break_after, "=\n")
+    return "".join(escaped)
+
+
 def _bacon_stream(value: str) -> str:
     encoded = base64.b32encode(value.encode("utf-8")).decode("ascii").rstrip("=")
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -467,6 +474,75 @@ class Base58Tests(unittest.TestCase):
         self.assertIsNotNone(engine._decode_base58("667C67667667"))
 
         self.assertEqual(_flags(_analysis("667C67667667", pattern)), ["667B67667667"])
+
+
+class QuotedPrintableTests(unittest.TestCase):
+    def test_escapes_and_soft_line_breaks_decode(self) -> None:
+        self.assertEqual(engine._decode_quoted_printable("=48=65llo"), b"Hello")
+        self.assertEqual(engine._decode_quoted_printable("a=3Db"), b"a=b")
+        self.assertEqual(engine._decode_quoted_printable("PIR=\nSEC"), b"PIRSEC")
+        self.assertEqual(engine._decode_quoted_printable("PIR=\r\nSEC"), b"PIRSEC")
+        self.assertEqual(engine._decode_quoted_printable("PIR= \t\nSEC"), b"PIRSEC")
+        self.assertEqual(engine._decode_quoted_printable("=C3=BC=\n"), "ü".encode("utf-8"))
+        self.assertEqual(engine._decode_quoted_printable("line=\n"), b"line")
+
+    def test_malformed_sequences_reject_the_whole_candidate(self) -> None:
+        for invalid in ("=48=4", "=48=G1", "=48=4g", "=48=4a", "=48= x", "=48=4=\n1", "=48==41", "=48ı"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(engine._decode_quoted_printable(invalid))
+
+    def test_equals_signs_in_ordinary_text_are_not_decoded(self) -> None:
+        for text in ("a = b", "x==y", "1+1=2", "E=MC2", "key=value", "no equals at all"):
+            with self.subTest(text=text):
+                self.assertIsNone(engine._decode_quoted_printable(text))
+
+        analysis = _analysis("Set a = b and x==y, then 1+1=2.\n")
+        self.assertFalse(any("quoted-printable" in candidate.decoder for candidate in analysis.candidates))
+
+    def test_single_step_quoted_printable_flag_is_one_attributed_match(self) -> None:
+        encoded = _quoted_printable(CUSTOM_FLAG.encode("utf-8"), break_after=10)
+        self.assertIn("=\n", encoded)
+
+        analysis = _analysis(encoded + "\n")
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["quoted-printable"],
+        )
+
+    def test_malformed_escape_after_a_valid_flag_gives_no_match(self) -> None:
+        encoded = _quoted_printable(CUSTOM_FLAG.encode("utf-8"), break_after=10)
+        for suffix in ("=4", "=G1", "=4a", "= x"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(_flags(_analysis(encoded + suffix + "\n")), [])
+
+    def test_quoted_printable_output_continues_into_base64(self) -> None:
+        inner = base64.b64encode(CUSTOM_FLAG.encode("utf-8"))
+        analysis = _analysis(_quoted_printable(inner, break_after=8))
+
+        self.assertEqual(_flags(analysis), [CUSTOM_FLAG])
+        self.assertEqual(
+            [candidate.decoder for candidate in analysis.candidates if candidate.flags_found],
+            ["quoted-printable>base64"],
+        )
+
+    def test_quoted_printable_follows_existing_decoders_base45_and_base58(self) -> None:
+        decoded = {
+            "quoted-printable": b"sixth text",
+            "base58": b"fifth text",
+            "base45": b"fourth text",
+            "hex": b"first text",
+            "base64": b"second text",
+        }
+        seed = engine._Seed("unused", (), "source", 1, (), "source", {"source"})
+        with patch.object(engine, "_decode_radix_bytes", return_value=list(decoded.items())):
+            children = engine._common_children(seed, CUSTOM_PATTERN)
+
+        self.assertEqual(
+            [decoder for decoder, _text, _variant in children],
+            ["hex", "base64", "reverse", "base45", "base58", "quoted-printable"],
+        )
 
 
 class GhostTextAndSafetyTests(unittest.TestCase):
