@@ -325,12 +325,29 @@ def _child_stopped(directory: Path) -> bool:
     for _ in range(100):
         try:
             state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
+            # The entry is gone, or the process exited while it was being read.
             return True
         if state == "Z":
             return True
         time.sleep(0.01)
     return False
+
+
+def test_child_that_exits_while_its_stat_is_read_counts_as_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A process that exits after /proc/<pid>/stat is opened makes the read fail
+    # with ESRCH rather than ENOENT.
+    (tmp_path / "child.pid").write_text("4242")
+    read_text = Path.read_text
+
+    def vanishing(path: Path, *args, **kwargs):
+        if str(path) == "/proc/4242/stat":
+            raise ProcessLookupError(3, "No such process")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", vanishing)
+    assert _child_stopped(tmp_path)
+    _cleanup_test_child(tmp_path)
 
 
 def _cleanup_test_child(directory: Path) -> None:
