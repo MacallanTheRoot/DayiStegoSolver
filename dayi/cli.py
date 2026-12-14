@@ -374,6 +374,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     plugins_list_parser.set_defaults(command="plugins", plugins_action="list")
     _add_display_options(plugins_list_parser)
+    from dayi.ai_pilot import add_arguments as add_ai_arguments
+
+    ai_parser = subparsers.add_parser("ai", help=message("cli.help.ai"))
+    add_ai_arguments(ai_parser)
+    _add_display_options(ai_parser)
     return parser
 
 
@@ -392,7 +397,7 @@ def normalize_cli_argv(argv: list[str]) -> list[str]:
             index += 2
         else:
             break
-    if index < len(tokens) and tokens[index] in {"-h", "--help", "--version", "scan", "doctor", "plugins"}:
+    if index < len(tokens) and tokens[index] in {"-h", "--help", "--version", "scan", "doctor", "plugins", "ai"}:
         return tokens
     return ["scan", *tokens]
 
@@ -758,6 +763,11 @@ def main() -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> int:
+    if args.command == "ai":
+        from dayi.ai_pilot import run_command
+
+        return run_command(args)
+
     if args.command == "doctor":
         ctfshit_path, ctfshit_source = _select_ctfshit_path(args.ctfshit_path)
         report = run_diagnostics(

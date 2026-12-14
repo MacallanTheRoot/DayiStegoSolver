@@ -77,6 +77,7 @@ _TR: dict[str, str] = {
     "cli.help.ocr_exhaustive": "Güvenlik sınırlarını koruyarak ek OCR dönüş/işleme geçişlerini çalıştır",
     "cli.help.ocr_language": "Tesseract dil paketi ifadesi (örn: eng, tur, eng+tur). Varsayılan: eng",
     "cli.help.output": "Çıktı dosyasının adı (uzantısız). Varsayılan: dayi_rapor",
+    "cli.help.ai": "Yerel dosya analizini AI seçimiyle yürüt",
     "cli.help.plugins": "Dinamik eklenti registry'sini güvenli biçimde incele",
     "cli.help.plugins_description": (
         "Paket içindeki güvenilir eklenti tanımlarını keşfet; runner veya harici araç çalıştırmadan kayıt"
