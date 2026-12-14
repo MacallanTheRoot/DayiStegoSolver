@@ -268,6 +268,33 @@ class TextStegoRunnerAndReporterTests(unittest.TestCase):
             markdown,
         )
 
+    def test_scan_reports_base45_flag_and_rejects_an_overflowing_tail(self) -> None:
+        # Synthetic RFC 9285 encoding of FLAG; "GGW" decodes past 65535.
+        encoded = "NOAYJCKKEIECCECERFB$C1WEP9E+$EZEDZ2"
+        for name, text, flags in (
+            ("valid", encoded + "\n", [FLAG]),
+            ("overflow", encoded + "GGW\n", []),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                target = root / "challenge.txt"
+                target.write_text(text, encoding="ascii")
+                runner = DayiRunner(
+                    target,
+                    PATTERN,
+                    registry=PluginRegistry(PLUGIN_SPECS),
+                    pattern_display=PATTERN.pattern,
+                )
+                report = asyncio.run(runner.run_all())
+                write_json_report(report, root / "report.json")
+                payload = json.loads((root / "report.json").read_text(encoding="utf-8"))
+
+                self.assertEqual(report.all_flags, flags)
+                self.assertEqual(
+                    payload["flag_attribution"],
+                    {FLAG: ["text_stego:base45"]} if flags else {},
+                )
+
     def test_duplicate_flag_candidates_are_deduplicated_deterministically(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             target = Path(tmpdir) / "bacon.txt"
