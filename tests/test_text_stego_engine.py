@@ -486,6 +486,12 @@ class QuotedPrintableTests(unittest.TestCase):
         self.assertEqual(engine._decode_quoted_printable("=C3=BC=\n"), "ü".encode("utf-8"))
         self.assertEqual(engine._decode_quoted_printable("line=\n"), b"line")
 
+    def test_literal_line_end_padding_is_removed_and_escaped_whitespace_kept(self) -> None:
+        self.assertEqual(engine._decode_quoted_printable("=48ello \t\r\nworld=21"), b"Hello\r\nworld!")
+        self.assertEqual(engine._decode_quoted_printable("=41  \nB=21 "), b"A\nB!")
+        self.assertEqual(engine._decode_quoted_printable("a=20\nb=09"), b"a \nb\t")
+        self.assertEqual(engine._decode_quoted_printable("a=20 \t\nb"), b"a \nb")
+
     def test_malformed_sequences_reject_the_whole_candidate(self) -> None:
         for invalid in ("=48=4", "=48=G1", "=48=4g", "=48=4a", "=48= x", "=48=4=\n1", "=48==41", "=48ı"):
             with self.subTest(invalid=invalid):

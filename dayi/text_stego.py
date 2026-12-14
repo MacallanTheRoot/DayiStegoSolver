@@ -1394,6 +1394,8 @@ def _decode_base58(value: str) -> bytes | None:
 # which may carry transport padding before the line end.
 _QP_SEQUENCE = re.compile(r"=(?:([0-9A-F]{2})|[ \t]*(?:\r?\n|\Z))")
 _QP_MALFORMED = re.compile(r"=(?![0-9A-F]{2}|[ \t]*(?:\r?\n|\Z))")
+# Rule 3: literal spaces and tabs at a line end are padding, not data.
+_QP_LINE_END_PADDING = re.compile(r"[ \t]+(?=\r?\n|\Z)")
 
 
 def _decode_quoted_printable(value: str) -> bytes | None:
@@ -1406,7 +1408,8 @@ def _decode_quoted_printable(value: str) -> bytes | None:
     if "=" not in value or not value.isascii() or _QP_MALFORMED.search(value):
         return None
     return _QP_SEQUENCE.sub(
-        lambda match: chr(int(match[1], 16)) if match[1] else "", value
+        lambda match: chr(int(match[1], 16)) if match[1] else "",
+        _QP_LINE_END_PADDING.sub("", value),
     ).encode("latin-1")
 
 
