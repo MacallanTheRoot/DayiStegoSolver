@@ -1,14 +1,18 @@
 import asyncio
 import base64
+import io
 import json
 import re
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from dayi import doctor
+from dayi import cli, doctor
 from dayi.doctor import diagnose_python_capability
 from dayi.reporter import ScanReport, export_markdown_writeup, write_json_report
 from dayi.runner import DayiRunner
@@ -294,6 +298,32 @@ class TextStegoRunnerAndReporterTests(unittest.TestCase):
                     payload["flag_attribution"],
                     {FLAG: ["text_stego:base45"]} if flags else {},
                 )
+
+    def test_cli_json_report_attributes_one_base58_flag(self) -> None:
+        # Synthetic Bitcoin-alphabet Base58 encoding of FLAG.
+        encoded = "2ivYXbMVVnZeVPcF8Fg8dkF1AhgVwen8"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            target = root / "challenge.txt"
+            target.write_text(encoded + "\n", encoding="ascii")
+            output = root / "report.json"
+            argv = [
+                "dayi", "scan", str(target), "--full-scan", "--flag", PATTERN.pattern,
+                "--format", "json", "--output", str(output),
+            ]
+            with (
+                patch.object(cli, "DayiRunner", partial(DayiRunner, registry=PluginRegistry(PLUGIN_SPECS))),
+                patch.object(cli, "build_integration", lambda **_kwargs: None),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                cli.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(report["all_flags_found"], [FLAG])
+        self.assertEqual(report["flag_attribution"], {FLAG: ["text_stego:base58"]})
 
     def test_duplicate_flag_candidates_are_deduplicated_deterministically(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
