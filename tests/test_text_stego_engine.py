@@ -632,6 +632,15 @@ class InvalidUtf8RadixBytesTests(unittest.TestCase):
             [(flag, "urlsafe-base64")],
         )
 
+    def test_many_invalid_bytes_cost_one_flag_scan(self) -> None:
+        for data in (b"\xfb" + b"a\xff" * 2000, b"\xfb" + b"a\xff" * 2000 + CUSTOM_FLAG.encode("utf-8")):
+            with self.subTest(flag=data.endswith(b"}")), patch.object(
+                engine, "_find_flags", wraps=engine._find_flags
+            ) as find_flags:
+                text = engine._flag_bearing_text(data, CUSTOM_PATTERN)
+                self.assertEqual(find_flags.call_count, 1)
+                self.assertEqual(text is not None, data.endswith(b"}"))
+
     def test_fallback_chain_names_only_the_bytes_it_read(self) -> None:
         # Stored gzip keeps the flag bytes verbatim; its expansion is not UTF-8.
         data = gzip.compress(self.PREFIX + CUSTOM_FLAG.encode("utf-8"), compresslevel=0)

@@ -1333,10 +1333,12 @@ def _flag_bearing_text(data: bytes, pattern: re.Pattern) -> str | None:
         # surrogateescape marks each invalid byte apart from a real U+FFFD.
         escaped = data.decode("utf-8", errors="surrogateescape")
         runs = [run for run in re.split("[\udc80-\udcff]+", escaped) if run]
-        held = {flag for run in runs for flag in _find_flags(run, pattern)}
         text = "\n".join(runs)
-        found = set(_find_flags(text, pattern))
-        return text if found and found <= held else None
+        # One pattern scan; each flag must then occur whole inside one run.
+        found = _find_flags(text, pattern)
+        if found and all(any(flag in run for run in runs) for flag in found):
+            return text
+        return None
     return None
 
 
