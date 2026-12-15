@@ -1318,6 +1318,30 @@ def _bytes_text(data: bytes) -> str | None:
     return text
 
 
+def _flag_bearing_text(data: bytes, pattern: re.Pattern) -> str | None:
+    """Keep bytes that are not valid UTF-8 only when they carry a flag.
+
+    Only the valid UTF-8 runs are kept, one per line, so no flag can be
+    made of text the bytes do not hold; a flag that spans an invalid byte
+    is dropped rather than reported with a substitute character.
+    """
+    if len(data) > MAX_DECODED_BYTES_PER_CANDIDATE:
+        return None
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        # surrogateescape marks each invalid byte apart from a real U+FFFD.
+        escaped = data.decode("utf-8", errors="surrogateescape")
+        runs = [run for run in re.split("[\udc80-\udcff]+", escaped) if run]
+        text = "\n".join(runs)
+        # One pattern scan; each flag must then occur whole inside one run.
+        found = _find_flags(text, pattern)
+        if found and all(any(flag in run for run in runs) for flag in found):
+            return text
+        return None
+    return None
+
+
 def _xor_texts(data: bytes, pattern: re.Pattern) -> list[tuple[str, str]]:
     if not 4 <= len(data) <= 128:
         return []
@@ -1471,14 +1495,19 @@ def _common_children(seed: _Seed, pattern: re.Pattern) -> list[tuple[str, str, s
     # Unstripped: a Base45 string may begin with a space that carries data.
     for decoder, data in _decode_radix_bytes(seed.value):
         decoded, nested_decoder = _bytes_text_with_decoder(data)
+        variant = "bounded-radix"
+        if decoded is None:
+            # The flag is read from these bytes, not from anything they expand to.
+            decoded, nested_decoder = _flag_bearing_text(data, pattern), None
+            variant = "invalid-utf8-flag"
         if decoder in late:
             if decoded is not None:
                 chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
-                late[decoder].append((chain, decoded, "bounded-radix"))
+                late[decoder].append((chain, decoded, variant))
             continue
         if decoded is not None:
             chain = decoder if nested_decoder is None else f"{decoder}>{nested_decoder}"
-            children.append((chain, decoded, "bounded-radix"))
+            children.append((chain, decoded, variant))
             direct_score, direct_flags = _candidate_score(decoded, pattern)
         else:
             direct_score, direct_flags = -50, ()

@@ -352,6 +352,63 @@ class TextStegoRunnerAndReporterTests(unittest.TestCase):
         self.assertEqual(report["all_flags_found"], [FLAG])
         self.assertEqual(report["flag_attribution"], {FLAG: ["text_stego:quoted-printable"]})
 
+    def test_cli_json_report_attributes_a_flag_after_invalid_utf8_bytes(self) -> None:
+        # Synthetic Base64url token: two bytes that are not UTF-8, then FLAG.
+        token = base64.urlsafe_b64encode(b"\xfb\xff" + FLAG.encode("ascii")).decode("ascii").rstrip("=")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            target = root / "challenge.txt"
+            target.write_text(token + "\n", encoding="ascii")
+            output = root / "report.json"
+            argv = [
+                "dayi", "scan", str(target), "--full-scan", "--flag", PATTERN.pattern,
+                "--format", "json", "--output", str(output),
+            ]
+            with (
+                patch.object(cli, "DayiRunner", partial(DayiRunner, registry=PluginRegistry(PLUGIN_SPECS))),
+                patch.object(cli, "build_integration", lambda **_kwargs: None),
+                patch.object(sys, "argv", argv),
+                redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                cli.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(report["all_flags_found"], [FLAG])
+        self.assertEqual(report["flag_attribution"], {FLAG: ["text_stego:urlsafe-base64"]})
+
+    def test_cli_json_report_keeps_only_flags_the_original_bytes_hold(self) -> None:
+        # Synthetic Base64url tokens, scanned with the built-in flag pattern.
+        cases = {
+            "before": (b"\xfb\xffCTF{alpha_beta}", ["CTF{alpha_beta}"]),
+            "inside": (b"\xfb\xffCTF{alpha\xffbeta}", []),
+            "encoded-replacement": (b"\xfb\xff" + "CTF{alpha\ufffdbeta}".encode("utf-8"), ["CTF{alpha\ufffdbeta}"]),
+        }
+        for name, (data, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                target = root / "challenge.txt"
+                target.write_text(base64.urlsafe_b64encode(data).decode("ascii") + "\n", encoding="ascii")
+                output = root / "report.json"
+                argv = ["dayi", "scan", str(target), "--full-scan", "--format", "json", "--output", str(output)]
+                with (
+                    patch.object(cli, "DayiRunner", partial(DayiRunner, registry=PluginRegistry(PLUGIN_SPECS))),
+                    patch.object(cli, "build_integration", lambda **_kwargs: None),
+                    patch.object(sys, "argv", argv),
+                    redirect_stdout(io.StringIO()),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    cli.main()
+                report = json.loads(output.read_text(encoding="utf-8"))
+
+                self.assertEqual(raised.exception.code, 0)
+                self.assertEqual(report["all_flags_found"], expected)
+                self.assertEqual(
+                    report["flag_attribution"],
+                    {flag: ["text_stego:urlsafe-base64"] for flag in expected},
+                )
+
     def test_duplicate_flag_candidates_are_deduplicated_deterministically(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             target = Path(tmpdir) / "bacon.txt"
