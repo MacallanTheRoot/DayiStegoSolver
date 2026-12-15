@@ -638,6 +638,8 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
     flags = report.get("all_flags_found") or []
     stop_reason = trace.get("stop_reason")
     error = trace.get("error")
+    sources = dict.fromkeys(source for flag in flags for source in _flag_sources(report, flag))
+    source_list = ", ".join(_markdown_code(source) for source in sources)
 
     if lang == "tr":
         if flags:
@@ -654,8 +656,6 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
             else:
                 stop = f"Pilotun durma nedeni {_describe_stop_reason(stop_reason, lang)}."
 
-            sources = dict.fromkeys(source for flag in flags for source in _flag_sources(report, flag))
-            source_list = ", ".join(_markdown_code(source) for source in sources)
             source_text = f" Kaynak {source_list}." if sources else ""
             return (
                 f"{finding} {stop}{source_text} Bağımsız cevap doğrulaması yapılmadı."
@@ -681,22 +681,22 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
 
     if flags:
         flag_text = ", ".join(_markdown_code(f) for f in flags)
+        label = "flag candidate" if len(flags) == 1 else "flag candidates"
         if style.person == "first_singular":
-            return (
-                f"Flag candidate found: after {len(steps)} step(s), I found {flag_text} "
-                f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
-                f"This reflects a local analysis match without independent answer verification."
-            )
-        if style.person == "first_plural":
-            return (
-                f"Flag candidate found: after {len(steps)} step(s), we found {flag_text} "
-                f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
-                f"This reflects a local analysis match without independent answer verification."
-            )
+            finding = f"I found {label} {flag_text}."
+        elif style.person == "first_plural":
+            finding = f"We found {label} {flag_text}."
+        else:
+            finding = f"The analysis found {label} {flag_text}."
+
+        if stop_reason == "flag_candidate":
+            stop = "The pilot stopped (`flag_candidate`)."
+        else:
+            stop = f"The pilot stopped with {_describe_stop_reason(stop_reason, lang)}."
+
+        source_text = f" Source {source_list}." if sources else ""
         return (
-            f"Flag candidate found: after {len(steps)} step(s), {flag_text} was identified "
-            f"and the pilot ended with {_describe_stop_reason(stop_reason, lang)}. "
-            f"This reflects a local analysis match without independent answer verification."
+            f"{finding} {stop}{source_text} No independent answer verification took place."
         )
 
     err_suffix = f" Error: {_markdown_prose(error)}." if error else ""

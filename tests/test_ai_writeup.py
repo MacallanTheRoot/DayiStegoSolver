@@ -376,6 +376,18 @@ class AIWriteupRenderingTests(unittest.TestCase):
                 self.assertIn("Bağımsız cevap doğrulaması yapılmadı.", conclusion)
                 self.assertEqual(conclusion.count("durdu"), 1)
 
+    def test_english_candidate_conclusion_keeps_source_and_certainty(self) -> None:
+        for person in ("impersonal", "first_singular", "first_plural"):
+            with self.subTest(person=person):
+                rendered = ai_writeup.render_ai_pilot_writeup(
+                    _solved_trace(), lang="en", style=ai_writeup.WriteupStyle(person=person)
+                )
+                conclusion = rendered.split("## Conclusion & Next Steps", 1)[1]
+                self.assertIn("flag candidate", conclusion)
+                self.assertIn("The pilot stopped (`flag_candidate`).", conclusion)
+                self.assertIn("Source `text_stego:base64`.", conclusion)
+                self.assertIn("No independent answer verification took place.", conclusion)
+
     def test_no_match_trace_documents_both_attempts_and_exhaustion(self) -> None:
         tr_md, en_md = ai_writeup.render_bilingual_writeups(_no_match_trace())
         for text in (tr_md, en_md):
@@ -491,6 +503,22 @@ class SafetyAndCLIIntegrationTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 export_ai_pilot_writeups(trace, out_dir)
 
+    def test_cli_trace_rejects_explicit_live_options(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            trace_path = root / "trace.json"
+            trace_path.write_text(json.dumps(_solved_trace()), encoding="utf-8")
+            out_dir = root / "reports"
+            for option, default in (("--provider", "auto"), ("--output", "-"), ("--timeout", "30")):
+                with self.subTest(option=option):
+                    cmd = ("ai", "--trace", str(trace_path), "--writeup-dir", str(out_dir))
+                    result = _invoke_cli(root, *cmd, f"{option}={default}")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(f"--trace cannot be combined with {option}", result.stderr)
+                    self.assertIn("live analysis", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertFalse(out_dir.exists())
+
     def test_cli_trace_mode_and_live_json_stdout_mode(self) -> None:
         with TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -536,12 +564,16 @@ class SafetyAndCLIIntegrationTests(unittest.TestCase):
                 "test",
                 "--output",
                 "-",
+                "--timeout",
+                "25",
                 "--writeup-dir",
                 str(live_dir),
             )
             self.assertEqual(live.returncode, 0, live.stderr)
             parsed = json.loads(live.stdout)
             self.assertEqual(parsed["schema_version"], 1)
+            self.assertEqual(parsed["provider"]["name"], "test")
+            self.assertEqual(parsed["limits"]["timeout_seconds"], 25)
             self.assertTrue((live_dir / "writeup.tr.md").is_file())
             self.assertTrue((live_dir / "writeup.en.md").is_file())
 

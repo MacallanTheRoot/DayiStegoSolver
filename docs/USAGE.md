@@ -101,6 +101,35 @@ reported flag and still observes plugin eligibility and limits. See
 [report status](REPORTING.md#scan-status) and
 [custom pattern limitations](SECURITY_MODEL.md#custom-flag-patterns---flag).
 
+### Run the AI pilot and render a saved trace
+
+Use a build that includes the AI pilot and a synthetic input. The two providers can be selected explicitly.
+
+```bash
+dayi ai sample.txt --question "Find the marker." --provider test --output trace-test.json
+dayi ai sample.txt --question "Find the marker." --provider auto --output trace-auto.json
+```
+
+`test` runs offline and chooses the local tools in a fixed order. `auto` selects
+OpenAI when `OPENAI_API_KEY` is set to a nonblank value and uses `test` when it
+is absent or blank. The OpenAI provider requires the `integration` extra.
+
+Each OpenAI request includes the model, decision instructions and a schema
+for selecting a tool. Its `input` contains the available tool IDs and their
+descriptions, the question, the optional hint, the file size in bytes, and
+any prior observations. Each observation includes the tool ID, status,
+result index, return code, elapsed time, and bounded stdout and stderr
+previews. Previews may contain text read from the file. The key is sent in
+the authorization header. The request sets `store` to `false`.
+
+```bash
+dayi ai --trace trace-test.json --writeup-dir writeups
+```
+
+This reads the saved JSON locally and writes `writeup.tr.md` and
+`writeup.en.md` without a provider call. `--provider`, `--output`, and
+`--timeout` apply to live analysis and are rejected with `--trace`.
+
 [Back to top](#english)
 
 ---
@@ -208,5 +237,35 @@ kullanıyorsa sınırlı bir özel desen ver. `--full-scan` ilk bildirilen
 flag'den sonra taramayı sürdürür ve eklenti koşullarıyla sınırları korur.
 [Tarama durumuna](REPORTING.md#tarama-durumu) ve
 [özel desen sınırlarına](SECURITY_MODEL.md#özel-flag-desenleri---flag) bak.
+
+### AI pilotunu çalıştır ve kayıtlı izden writeup üret
+
+AI pilotunu içeren bir derleme ve sentetik girdi kullan. Sağlayıcıyı iki komutta da açıkça seçebilirsin.
+
+```bash
+dayi ai sample.txt --question "İşareti bul." --provider test --output trace-test.json
+dayi ai sample.txt --question "İşareti bul." --provider auto --output trace-auto.json
+```
+
+`test` çevrimdışı çalışır ve yerel araçları sabit sırayla seçer.
+`OPENAI_API_KEY` boş olmayan bir değer içeriyorsa `auto` OpenAI’ı seçer.
+Değişken tanımlı değilse, boşsa veya yalnızca boşluk içeriyorsa `test` sağlayıcısını
+kullanır. OpenAI sağlayıcısı için `integration` ek bağımlılığı gerekir.
+
+Her OpenAI isteği model adını, karar talimatlarını ve araç seçimi şemasını
+içerir. `input` alanında kullanılabilir araç kimlikleri ve açıklamaları,
+soru, varsa ipucu, bayt cinsinden dosya boyutu ve önceki gözlemler bulunur.
+Her gözlemde araç kimliği, durum, sonuç indeksi, çıkış kodu, geçen süre ve
+sınırlı stdout ile stderr önizlemeleri yer alır. Önizlemeler dosyadan okunan
+metni içerebilir. Anahtar yetkilendirme başlığında gönderilir. İstekte
+`store` değeri `false` olarak ayarlanır.
+
+```bash
+dayi ai --trace trace-test.json --writeup-dir writeups
+```
+
+Bu komut kayıtlı JSON’u yerelde okur ve sağlayıcı çağrısı yapmadan
+`writeup.tr.md` ile `writeup.en.md` üretir. Canlı analiz seçenekleri
+`--provider`, `--output` ve `--timeout`, `--trace` ile birlikte reddedilir.
 
 [Başa dön](#turkish)

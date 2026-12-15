@@ -43,14 +43,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("target", nargs="?", type=Path, help="Target file for live AI pilot analysis")
     parser.add_argument("--question", help="CTF question (up to 2,000 characters)")
     parser.add_argument("--hint", help="Optional clue (up to 1,000 characters)")
-    parser.add_argument("--provider", choices=("auto", "openai", "test"), default="auto",
+    parser.add_argument("--provider", choices=("auto", "openai", "test"), default=argparse.SUPPRESS,
                         help="Auto uses OpenAI with an API key, otherwise the offline test provider. "
-                             "OpenAI receives the question, hint and bounded tool previews.")
+                             "OpenAI receives the question, hint, file size and bounded tool observations.")
     parser.add_argument("--model", help="OpenAI model override")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
-                        help="Total time for model decisions and local attempts in seconds (1–60)")
-    parser.add_argument("--output", default="-",
-                        help="Trace JSON path with adjacent step reports, or - for stdout")
+    parser.add_argument("--timeout", type=float, default=argparse.SUPPRESS,
+                        help="Total time for live model decisions and local attempts in seconds (1–60, default 30)")
+    parser.add_argument("--output", default=argparse.SUPPRESS,
+                        help="Live trace JSON path with adjacent step reports, or - for stdout (default)")
     parser.add_argument("--trace", type=Path,
                         help="Existing AI pilot trace JSON to render as bilingual writeups")
     parser.add_argument("--writeup-dir", type=Path,
@@ -269,6 +269,14 @@ def run_command(args: argparse.Namespace) -> int:
         if args.style_sample is not None and args.writeup_dir is None:
             raise ValueError("--style-sample requires --writeup-dir")
         if args.trace is not None:
+            live_options = [
+                f"--{name}" for name in ("provider", "output", "timeout") if hasattr(args, name)
+            ]
+            if live_options:
+                raise ValueError(
+                    f"--trace cannot be combined with {', '.join(live_options)}. "
+                    "These options apply to live analysis."
+                )
             if (
                 args.target is not None
                 or args.question is not None
@@ -295,9 +303,10 @@ def run_command(args: argparse.Namespace) -> int:
         if args.question is None:
             raise ValueError("--question is required when analyzing a target file")
         sample_text = load_style_sample(args.style_sample) if args.style_sample is not None else None
-        provider = select_provider(args.provider, args.model)
-        trace = asyncio.run(run_pilot(args.target, args.question, args.hint, provider, args.timeout))
-        _publish(trace, args.output, args.target)
+        provider = select_provider(getattr(args, "provider", "auto"), args.model)
+        timeout = getattr(args, "timeout", DEFAULT_TIMEOUT)
+        trace = asyncio.run(run_pilot(args.target, args.question, args.hint, provider, timeout))
+        _publish(trace, getattr(args, "output", "-"), args.target)
         if args.writeup_dir is not None:
             write_ai_pilot_writeups(
                 trace,
