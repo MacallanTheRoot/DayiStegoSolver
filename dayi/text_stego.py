@@ -1319,14 +1319,24 @@ def _bytes_text(data: bytes) -> str | None:
 
 
 def _flag_bearing_text(data: bytes, pattern: re.Pattern) -> str | None:
-    """Keep bytes that are not valid UTF-8 only when they carry a flag."""
+    """Keep bytes that are not valid UTF-8 only when they carry a flag.
+
+    Only the valid UTF-8 runs are kept, one per line, so no flag can be
+    made of text the bytes do not hold; a flag that spans an invalid byte
+    is dropped rather than reported with a substitute character.
+    """
     if len(data) > MAX_DECODED_BYTES_PER_CANDIDATE:
         return None
     try:
         data.decode("utf-8")
     except UnicodeDecodeError:
-        text = data.decode("utf-8", errors="replace")
-        return text if _find_flags(text, pattern) else None
+        # surrogateescape marks each invalid byte apart from a real U+FFFD.
+        escaped = data.decode("utf-8", errors="surrogateescape")
+        runs = [run for run in re.split("[\udc80-\udcff]+", escaped) if run]
+        held = {flag for run in runs for flag in _find_flags(run, pattern)}
+        text = "\n".join(runs)
+        found = set(_find_flags(text, pattern))
+        return text if found and found <= held else None
     return None
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dayi.text_stego as engine
+from dayi.scanner import get_builtin_flag_pattern
 from dayi.text_stego import (
     MAX_AGGREGATE_DECODED_BYTES,
     MAX_DECODE_DEPTH,
@@ -598,6 +599,37 @@ class InvalidUtf8RadixBytesTests(unittest.TestCase):
         self.assertEqual(
             [(candidate.decoder, candidate.variant) for candidate in analysis.candidates if candidate.flags_found],
             [("urlsafe-base64", "bounded-radix")],
+        )
+
+    def _builtin_flags(self, data: bytes) -> list[tuple[str, str]]:
+        token = base64.urlsafe_b64encode(data).decode("ascii")
+        self.assertTrue("-" in token or "_" in token, token)
+        analysis = _analysis(token + "\n", get_builtin_flag_pattern())
+        return [
+            (flag, candidate.decoder)
+            for candidate in analysis.candidates
+            for flag in candidate.flags_found
+        ]
+
+    def test_invalid_bytes_before_an_intact_flag_keep_the_flag(self) -> None:
+        self.assertEqual(
+            self._builtin_flags(self.PREFIX + b"CTF{alpha_beta}"),
+            [("CTF{alpha_beta}", "urlsafe-base64")],
+        )
+
+    def test_invalid_byte_inside_a_flag_is_not_reported(self) -> None:
+        self.assertEqual(self._builtin_flags(self.PREFIX + b"CTF{alpha\xffbeta}"), [])
+        # A sound flag next to a broken one is still found, alone.
+        self.assertEqual(
+            self._builtin_flags(b"\xfbCTF{decoy\xffx} CTF{real_flag}"),
+            [("CTF{real_flag}", "urlsafe-base64")],
+        )
+
+    def test_replacement_character_encoded_as_utf8_stays_a_match(self) -> None:
+        flag = "CTF{alpha\ufffdbeta}"
+        self.assertEqual(
+            self._builtin_flags(self.PREFIX + flag.encode("utf-8")),
+            [(flag, "urlsafe-base64")],
         )
 
     def test_fallback_chain_names_only_the_bytes_it_read(self) -> None:
