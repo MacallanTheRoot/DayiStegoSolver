@@ -36,24 +36,20 @@ jobs:
             index.html
             en.html
             styles.css
-            script.js
-            motion.js
-            specimen.js
-            specimen-3d.js
+            prepaint.js
+            app.js
+            scene-v2.js
             assets/dayi-mark.svg
+            assets/dayi-envelope-logo.webp
+            assets/dayi-logo-light.webp
+            assets/dayi-logo-compact-light.webp
             assets/demo-en.json
             assets/demo-tr.json
             assets/plugins.json
-            assets/letter-closed.webp
-            assets/letter-open.webp
-            assets/kulube.glb
-            assets/kulube-backdrop.webp
-            assets/kulube.webp
-            assets/kulube-mobile.webp
-            assets/envelope.glb
-            assets/envelope-fibres.webp
-            assets/paper-grain.webp
-            assets/contact-shadow.webp
+            assets/booth_v2.glb
+            assets/rain_backdrop_v2.webp
+            assets/poster-desktop.webp
+            assets/poster-mobile.webp
             assets/vendor/gsap-3.15.1.min.js
             assets/vendor/three-0.187.0.subset.min.js
             assets/vendor/three-LICENSE.txt
@@ -71,8 +67,8 @@ jobs:
             install -D -m 0644 -- "$source" "$staged/$file"
           done
           count=$(find "$staged" -type f -printf '.' | wc -c)
-          if [[ "$count" -ne 28 ]]; then
-            printf 'Expected 28 site files, found %s\n' "$count" >&2
+          if [[ "$count" -ne 24 ]]; then
+            printf 'Expected 24 site files, found %s\n' "$count" >&2
             exit 1
           fi
 
