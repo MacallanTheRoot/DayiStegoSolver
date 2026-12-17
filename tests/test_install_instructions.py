@@ -55,17 +55,22 @@ class SiteInstallLinkTests(unittest.TestCase):
     def test_archive_names_match_the_linked_release(self) -> None:
         for page in ("site/index.html", "site/en.html"):
             text = (ROOT / page).read_text(encoding="utf-8")
-            install = text[text.index('id="releases"'):]
-            install = install[: install.index("</ol>")]
             with self.subTest(page=page):
+                install = text[text.index('id="install"'):]
+                install = install[: install.index("</section>")]
+                release_panel = install[install.index('data-install-panel="release"'):]
+                release_code = re.search(r"<code>(.*?)</code>", release_panel.split("</div>", 1)[0], re.S)
+                self.assertIsNotNone(release_code, "release panel must contain an install command")
                 tags = set(TAG_LINK.findall(install))
-                names = set(ARCHIVE_NAME.findall(install))
+                names = set(ARCHIVE_NAME.findall(release_code[1]))
                 self.assertEqual(len(tags), 1)
                 self.assertNotIn(LATEST, install)
                 self.assertTrue(names)
                 self.assertEqual(names, tags)
-                footer = text[text.index("<footer"):]
-                self.assertEqual(set(TAG_LINK.findall(footer)), tags)
+                tab = re.search(r'data-install-tab="release"[^>]*>\s*v(\d+\.\d+\.\d+)\b', install)
+                self.assertIsNotNone(tab, "release tab must display the published version")
+                self.assertEqual({tab[1]}, tags)
+                self.assertEqual(set(TAG_LINK.findall(text)), tags)
 
     def test_published_features_are_not_labelled_main_only(self) -> None:
         for page in ("site/index.html", "site/en.html"):
