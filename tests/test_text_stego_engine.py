@@ -391,6 +391,36 @@ class Base45Tests(unittest.TestCase):
         )
 
 
+class Base32hexTests(unittest.TestCase):
+    def test_base45_reversed_base32hex_reports_the_full_chain(self) -> None:
+        flag = "SiberVatan{ters_ışık}"
+        token = base64.b32hexencode(flag.encode("utf-8"))
+        self.assertTrue(token.endswith(b"="))
+        for inner in (token, token.rstrip(b"=").lower()):
+            with self.subTest(inner=inner):
+                analysis = _analysis(_base45(inner[::-1]) + "\n")
+                self.assertEqual(
+                    [(c.decoder, c.flags_found) for c in analysis.candidates if c.flags_found],
+                    [("base45>reverse>base32hex", (flag,))],
+                )
+                self.assertEqual(analysis.limits_reached, ())
+
+    def test_rejects_malformed_tokens_and_nonzero_pad_bits(self) -> None:
+        # RFC 4648 section 10: "fo" encodes to CPNG====.
+        for token in ("CPNG====", "cpng"):
+            self.assertIn(("base32hex", b"fo"), engine._decode_radix_bytes(token))
+        for token in ("CPNH====", "CPNH", "CP=NG===", "CPNG===", "CPNG=====", "CPNW", "CPNＧ"):
+            with self.subTest(token=token):
+                self.assertNotIn("base32hex", dict(engine._decode_radix_bytes(token)))
+
+    def test_rejects_oversize_and_keeps_clean_controls_flag_free(self) -> None:
+        boundary = "0" * engine.MAX_BASE32HEX_CHARACTERS
+        self.assertIn("base32hex", dict(engine._decode_radix_bytes(boundary)))
+        self.assertNotIn("base32hex", dict(engine._decode_radix_bytes(boundary + "00000000")))
+        token = base64.b32hexencode(b"ordinary text without a marker")
+        self.assertEqual(_flags(_analysis(_base45(token[::-1]))), [])
+
+
 class Base58Tests(unittest.TestCase):
     def test_bitcoin_alphabet_vectors_and_leading_zero_bytes(self) -> None:
         self.assertEqual(engine._decode_base58("2NEpo7TZRRrLZSi2U"), b"Hello World!")
@@ -535,8 +565,9 @@ class QuotedPrintableTests(unittest.TestCase):
             ["quoted-printable>base64"],
         )
 
-    def test_quoted_printable_follows_existing_decoders_base45_and_base58(self) -> None:
+    def test_late_radix_decoders_keep_their_priority_at_the_child_limit(self) -> None:
         decoded = {
+            "base32hex": b"seventh text",
             "quoted-printable": b"sixth text",
             "base58": b"fifth text",
             "base45": b"fourth text",
@@ -546,11 +577,14 @@ class QuotedPrintableTests(unittest.TestCase):
         seed = engine._Seed("unused", (), "source", 1, (), "source", {"source"})
         with patch.object(engine, "_decode_radix_bytes", return_value=list(decoded.items())):
             children = engine._common_children(seed, CUSTOM_PATTERN)
+            with patch.object(engine, "MAX_CHILDREN_PER_CANDIDATE", 6):
+                limited = engine._common_children(seed, CUSTOM_PATTERN)
 
         self.assertEqual(
             [decoder for decoder, _text, _variant in children],
-            ["hex", "base64", "reverse", "base45", "base58", "quoted-printable"],
+            ["hex", "base64", "reverse", "base45", "base58", "quoted-printable", "base32hex"],
         )
+        self.assertEqual(limited, children[:-1])
 
 
 class InvalidUtf8RadixBytesTests(unittest.TestCase):
