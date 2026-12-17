@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
+import os
 from pathlib import Path
 import re
 from typing import Any, Literal
@@ -41,12 +43,76 @@ class WriteupStyle:
     adapted_from_sample: bool = False
 
 
+def _validate_list(value: Any, field: str, item_type: type) -> None:
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list")
+    for index, item in enumerate(value):
+        if not isinstance(item, item_type):
+            raise ValueError(f"{field}[{index}] must be of type {item_type.__name__}")
+
+
+def _validate_object(value: Any, field: str) -> None:
+    if not isinstance(value, dict):
+        raise ValueError(f"{field} must be an object")
+
+
+def _validate_attribution(value: Any, field: str) -> None:
+    _validate_object(value, field)
+    for flag, sources in value.items():
+        if not isinstance(flag, str):
+            raise ValueError(f"{field} must have string keys")
+        _validate_list(sources, f"{field}[{flag!r}]", str)
+
+
+def _validate_number(
+    data: dict[str, Any], key: str, prefix: str = "", *, integer: bool = False, nullable: bool = False,
+) -> None:
+    if key not in data:
+        return
+    value = data[key]
+    if type(value) is int or (nullable and value is None):
+        return
+    if not integer and type(value) is float and math.isfinite(value):
+        return
+    expected = "an integer" if integer else "a finite number"
+    if nullable:
+        expected += " or null"
+    raise ValueError(f"{prefix}{key} must be {expected}")
+
+
+def _validate_report(report: dict[str, Any]) -> None:
+    _validate_number(report, "schema_version", "report.", integer=True)
+    _validate_list(report.get("all_flags_found", []), "report.all_flags_found", str)
+    _validate_attribution(report.get("flag_attribution", {}), "report.flag_attribution")
+    confidence = report.get("flag_confidence", {})
+    _validate_object(confidence, "report.flag_confidence")
+    for flag, entry in confidence.items():
+        if not isinstance(flag, str):
+            raise ValueError("report.flag_confidence must have string keys")
+        field = f"report.flag_confidence[{flag!r}]"
+        _validate_object(entry, field)
+        evidence = entry.get("evidence", [])
+        _validate_list(evidence, f"{field}.evidence", dict)
+        for index, item in enumerate(evidence):
+            _validate_list(item.get("decoder_chain", []), f"{field}.evidence[{index}].decoder_chain", str)
+
+    meta = report.get("meta", {})
+    _validate_object(meta, "report.meta")
+    integrity = meta.get("target_integrity", {})
+    _validate_object(integrity, "report.meta.target_integrity")
+    _validate_number(integrity, "size_bytes", "report.meta.target_integrity.", integer=True, nullable=True)
+    results = report.get("tool_results", [])
+    _validate_list(results, "report.tool_results", dict)
+    for index, result in enumerate(results):
+        _validate_list(result.get("command", []), f"report.tool_results[{index}].command", str)
+
+
 def validate_pilot_trace(trace: Any) -> dict[str, Any]:
-    """Validate the structural invariants of an AI pilot trace payload."""
+    """Validate the trace fields consumed by the Markdown renderers."""
     if not isinstance(trace, dict):
         raise ValueError("AI pilot trace must be a JSON object")
     schema_version = trace.get("schema_version")
-    if isinstance(schema_version, bool) or schema_version != 1:
+    if type(schema_version) is not int or schema_version != 1:
         raise ValueError(f"Unsupported AI pilot trace schema_version: {schema_version!r}")
     if not isinstance(trace.get("provider"), dict):
         raise ValueError("AI pilot trace is missing a valid 'provider' object")
@@ -54,6 +120,22 @@ def validate_pilot_trace(trace: Any) -> dict[str, Any]:
         raise ValueError("AI pilot trace is missing a valid 'steps' list")
     if not isinstance(trace.get("report"), dict):
         raise ValueError("AI pilot trace is missing a valid 'report' object")
+    _validate_number(trace, "elapsed_seconds")
+    limits = trace.get("limits", {})
+    _validate_object(limits, "limits")
+    _validate_number(limits, "attempts", "limits.", integer=True)
+    _validate_number(limits, "timeout_seconds", "limits.")
+    for index, step in enumerate(trace["steps"]):
+        field = f"steps[{index}]"
+        _validate_object(step, field)
+        _validate_attribution(step.get("flag_attribution", {}), f"{field}.flag_attribution")
+        _validate_list(step.get("produced_files", []), f"{field}.produced_files", str)
+        observed = step.get("observed_result", {})
+        _validate_object(observed, f"{field}.observed_result")
+        _validate_number(observed, "elapsed_seconds", f"{field}.observed_result.")
+        _validate_number(observed, "return_code", f"{field}.observed_result.", integer=True, nullable=True)
+        _validate_number(observed, "tool_result_index", f"{field}.observed_result.", integer=True)
+    _validate_report(trace["report"])
     return trace
 
 
@@ -87,10 +169,10 @@ def _markdown_code(value: object) -> str:
     """Render an untrusted identifier or literal inside a safe inline code span."""
     sanitized = escape_unsafe_text(str(value))
     collapsed = re.sub(r"[\r\n]+", " ", sanitized)
+    if not collapsed:
+        return ""
     longest = max((len(match.group(0)) for match in re.finditer(r"`+", collapsed)), default=0)
     fence = "`" * (longest + 1)
-    if not collapsed:
-        return "``"
     if collapsed.startswith((" ", "`")) or collapsed.endswith((" ", "`")):
         return f"{fence} {collapsed} {fence}"
     return f"{fence}{collapsed}{fence}"
@@ -381,7 +463,7 @@ def _format_provider(provider: dict[str, Any], lang: Language) -> str:
 _STOP_REASON_LABELS: dict[Language, dict[str, str]] = {
     "tr": {
         "flag_candidate": "flag adayı bulundu ve pilot erken durdu",
-        "exhausted": "izin verilen tüm analiz araçları denendi, eşleşme bulunamadı",
+        "exhausted": "izin verilen araç listesinin sonuna ulaşıldı",
         "model_stopped": "sağlayıcı analizi erken sonlandırdı",
         "timeout": "zaman bütçesi doldu",
         "provider_error": "sağlayıcı hatası nedeniyle durdu",
@@ -389,7 +471,7 @@ _STOP_REASON_LABELS: dict[Language, dict[str, str]] = {
     },
     "en": {
         "flag_candidate": "flag candidate found; pilot stopped early",
-        "exhausted": "all allowed analysis tools were exhausted without a match",
+        "exhausted": "the pilot reached the end of the allowed tool list",
         "model_stopped": "provider stopped analysis early",
         "timeout": "time budget exhausted",
         "provider_error": "stopped due to provider error",
@@ -459,10 +541,7 @@ def _step_tool_label(step: dict[str, Any]) -> str:
 
 
 def _flag_sources(result: dict[str, Any], flag: str) -> list[str]:
-    attribution = result.get("flag_attribution")
-    if isinstance(attribution, dict) and isinstance(attribution.get(flag), list):
-        return [str(item) for item in attribution[flag]]
-    return []
+    return result.get("flag_attribution", {}).get(flag, [])
 
 
 def _first_nonempty_line(text: str, limit: int = 160) -> str:
@@ -474,15 +553,21 @@ def _first_nonempty_line(text: str, limit: int = 160) -> str:
 
 
 def _tool_result_for_step(step: dict[str, Any], report: dict[str, Any]) -> dict[str, Any] | None:
-    observed = step.get("observed_result")
-    if not isinstance(observed, dict):
-        return None
-    index = observed.get("tool_result_index")
-    tool_results = report.get("tool_results")
-    if isinstance(index, int) and not isinstance(index, bool) and isinstance(tool_results, list):
-        if 0 <= index < len(tool_results) and isinstance(tool_results[index], dict):
-            return tool_results[index]
+    index = step.get("observed_result", {}).get("tool_result_index")
+    tool_results = report.get("tool_results", [])
+    if index is not None and 0 <= index < len(tool_results):
+        return tool_results[index]
     return None
+
+
+def _no_candidate_summary(steps: list[dict[str, Any]], lang: Language) -> str:
+    if not steps:
+        return "Hiçbir analiz adımı çalıştırılmadı." if lang == "tr" else "No analysis steps were executed."
+    if all(step.get("observed_result", {}).get("status") == "no_match" for step in steps):
+        if lang == "tr":
+            return f"Çalıştırılan {len(steps)} denemenin tamamı eşleşme üretmedi."
+        return f"All {len(steps)} executed attempt(s) returned no match."
+    return "Flag adayı kaydedilmedi." if lang == "tr" else "No flag candidate was recorded."
 
 
 def _narrate_overview(
@@ -499,6 +584,9 @@ def _narrate_overview(
     flag_text = ", ".join(_markdown_code(flag) for flag in flags)
     step_count = len(steps)
 
+    if not solved and not steps:
+        return _no_candidate_summary(steps, lang)
+
     if lang == "tr":
         if style.person == "first_singular":
             if solved:
@@ -509,7 +597,7 @@ def _narrate_overview(
                 )
             return (
                 f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
-                f"{step_count} adımda analiz ettim; ancak bu denemelerde flag bulamadım."
+                f"{step_count} adımda analiz ettim ve bir flag adayı kaydetmedim."
             )
         if style.person == "first_plural":
             if solved:
@@ -520,7 +608,7 @@ def _narrate_overview(
                 )
             return (
                 f"{_markdown_code(target_name)} hedefini {provider_text} kullanarak "
-                f"{step_count} adımda analiz ettik; ancak bu denemelerde flag bulamadık."
+                f"{step_count} adımda analiz ettik ve bir flag adayı kaydetmedik."
             )
         if solved:
             return (
@@ -530,7 +618,7 @@ def _narrate_overview(
             )
         return (
             f"{_markdown_code(target_name)} hedefi {provider_text} ile "
-            f"{step_count} adımda analiz edildi; yapılan denemelerde flag bulunamadı."
+            f"{step_count} adımda analiz edildi. Flag adayı kaydedilmedi."
         )
 
     if style.person == "first_singular":
@@ -542,7 +630,7 @@ def _narrate_overview(
             )
         return (
             f"I analyzed {_markdown_code(target_name)} with the {provider_text} "
-            f"across {step_count} step(s), but found no matching flag."
+            f"across {step_count} step(s) and recorded no flag candidate."
         )
     if style.person == "first_plural":
         if solved:
@@ -553,7 +641,7 @@ def _narrate_overview(
             )
         return (
             f"We analyzed {_markdown_code(target_name)} with the {provider_text} "
-            f"across {step_count} step(s), but found no matching flag."
+            f"across {step_count} step(s) and recorded no flag candidate."
         )
     if solved:
         return (
@@ -563,7 +651,7 @@ def _narrate_overview(
         )
     return (
         f"{_markdown_code(target_name)} was analyzed with the {provider_text} "
-        f"across {step_count} step(s), and no matching flag was found."
+        f"across {step_count} step(s). No flag candidate was recorded."
     )
 
 
@@ -573,10 +661,10 @@ def _narrate_step(
     style: WriteupStyle,
     lang: Language,
 ) -> str:
-    observed = step.get("observed_result") if isinstance(step.get("observed_result"), dict) else {}
+    observed = step.get("observed_result", {})
     status = observed.get("status", "unknown")
     tool_label = _step_tool_label(step)
-    step_flags = list((step.get("flag_attribution") or {}).keys())
+    step_flags = step.get("flag_attribution", {})
     all_sources: list[str] = []
     for flag in step_flags:
         all_sources.extend(_flag_sources(step, flag))
@@ -640,6 +728,7 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
     error = trace.get("error")
     sources = dict.fromkeys(source for flag in flags for source in _flag_sources(report, flag))
     source_list = ", ".join(_markdown_code(source) for source in sources)
+    stop_label = _describe_stop_reason(stop_reason, lang)
 
     if lang == "tr":
         if flags:
@@ -654,28 +743,26 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
             if stop_reason == "flag_candidate":
                 stop = "Pilot, flag adayı bulununca durdu (`flag_candidate`)."
             else:
-                stop = f"Pilotun durma nedeni {_describe_stop_reason(stop_reason, lang)}."
+                stop = f"Pilotun durma nedeni {stop_label}."
 
             source_text = f" Kaynak {source_list}." if sources else ""
             return (
                 f"{finding} {stop}{source_text} Bağımsız cevap doğrulaması yapılmadı."
             )
         err_suffix = f" Hata: {_markdown_prose(error)}." if error else ""
+        summary = f"{_no_candidate_summary(steps, lang)} Pilotun durma nedeni {stop_label}."
         if style.person == "first_singular":
             return (
-                f"{len(steps)} denemenin tamamında flag bulamadım "
-                f"(durma nedeni: {_describe_stop_reason(stop_reason, lang)}). "
+                f"{summary} "
                 f"Kapsamı genişletmek için tam tarama veya manuel inceleme öneririm.{err_suffix}"
             )
         if style.person == "first_plural":
             return (
-                f"{len(steps)} denemenin tamamında flag bulamadık "
-                f"(durma nedeni: {_describe_stop_reason(stop_reason, lang)}). "
+                f"{summary} "
                 f"Kapsamı genişletmek için tam tarama veya manuel inceleme öneriyoruz.{err_suffix}"
             )
         return (
-            f"{len(steps)} deneme sonucunda flag bulunamadı "
-            f"(durma nedeni: {_describe_stop_reason(stop_reason, lang)}). "
+            f"{summary} "
             f"Daha geniş kapsam için tam tarama (`dayi scan`) veya manuel inceleme önerilir.{err_suffix}"
         )
 
@@ -692,7 +779,7 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
         if stop_reason == "flag_candidate":
             stop = "The pilot stopped (`flag_candidate`)."
         else:
-            stop = f"The pilot stopped with {_describe_stop_reason(stop_reason, lang)}."
+            stop = f"The pilot stopped with {stop_label}."
 
         source_text = f" Source {source_list}." if sources else ""
         return (
@@ -700,21 +787,19 @@ def _narrate_conclusion(trace: dict[str, Any], style: WriteupStyle, lang: Langua
         )
 
     err_suffix = f" Error: {_markdown_prose(error)}." if error else ""
+    summary = f"{_no_candidate_summary(steps, lang)} The pilot stopped with {stop_label}."
     if style.person == "first_singular":
         return (
-            f"Across {len(steps)} attempt(s), I found no flag "
-            f"(stop reason: {_describe_stop_reason(stop_reason, lang)}). "
+            f"{summary} "
             f"I recommend running a full scan or manual inspection next.{err_suffix}"
         )
     if style.person == "first_plural":
         return (
-            f"Across {len(steps)} attempt(s), we found no flag "
-            f"(stop reason: {_describe_stop_reason(stop_reason, lang)}). "
+            f"{summary} "
             f"We recommend running a full scan or manual inspection next.{err_suffix}"
         )
     return (
-        f"Across {len(steps)} attempt(s), no flag was found "
-        f"(stop reason: {_describe_stop_reason(stop_reason, lang)}). "
+        f"{summary} "
         f"A full scan (`dayi scan`) or manual inspection is recommended next.{err_suffix}"
     )
 
@@ -725,13 +810,13 @@ def _render_overview_section(
     report = trace["report"]
     flags = report.get("all_flags_found") or []
     solved = bool(flags)
-    limits = trace.get("limits") if isinstance(trace.get("limits"), dict) else {}
+    limits = trace.get("limits", {})
     elapsed = trace.get("elapsed_seconds")
     scan_status = report.get("scan_status")
     lines = [_narrate_overview(trace, style, lang, target_name, provider_text), ""]
 
     if lang == "tr":
-        outcome = "Flag adayı bulundu" if solved else "Sonuçsuz (flag bulunamadı)"
+        outcome = "Flag adayı bulundu" if solved else "Flag adayı kaydedilmedi"
         lines.extend([
             f"- **Durum:** {outcome}",
             f"- **Sağlayıcı:** {provider_text}",
@@ -742,14 +827,14 @@ def _render_overview_section(
         if style.detail_level != "concise":
             lines.append(f"- **Tarama Durumu:** {_markdown_code(scan_status)}")
         if style.detail_level == "detailed":
-            meta = report.get("meta") if isinstance(report.get("meta"), dict) else {}
+            meta = report.get("meta", {})
             lines.extend([
                 f"- **Araç Sürümü:** {_markdown_prose(meta.get('tool', 'Dayı Stego Solver'))}",
                 f"- **Rapor Şeması:** `schema_version={report.get('schema_version')}`",
                 f"- **Başlangıç / Bitiş:** {_markdown_code(meta.get('started_at', ''))} → {_markdown_code(meta.get('finished_at', ''))}",
             ])
     else:
-        outcome = "Flag candidate found" if solved else "No match (no flag found)"
+        outcome = "Flag candidate found" if solved else "No flag candidate recorded"
         lines.extend([
             f"- **Outcome:** {outcome}",
             f"- **Provider:** {provider_text}",
@@ -760,7 +845,7 @@ def _render_overview_section(
         if style.detail_level != "concise":
             lines.append(f"- **Scan Status:** {_markdown_code(scan_status)}")
         if style.detail_level == "detailed":
-            meta = report.get("meta") if isinstance(report.get("meta"), dict) else {}
+            meta = report.get("meta", {})
             lines.extend([
                 f"- **Tool Version:** {_markdown_prose(meta.get('tool', 'Dayı Stego Solver'))}",
                 f"- **Report Schema:** `schema_version={report.get('schema_version')}`",
@@ -773,8 +858,8 @@ def _render_context_section(
     trace: dict[str, Any], style: WriteupStyle, lang: Language, target_name: str,
 ) -> list[str]:
     report = trace["report"]
-    meta = report.get("meta") if isinstance(report.get("meta"), dict) else {}
-    integrity = meta.get("target_integrity") if isinstance(meta.get("target_integrity"), dict) else {}
+    meta = report.get("meta", {})
+    integrity = meta.get("target_integrity", {})
     question = trace.get("question") or ""
     hint = trace.get("hint")
     sha256 = integrity.get("sha256")
@@ -834,9 +919,7 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
 
     lines: list[str] = []
     for index, step in enumerate(steps, 1):
-        if not isinstance(step, dict):
-            continue
-        observed = step.get("observed_result") if isinstance(step.get("observed_result"), dict) else {}
+        observed = step.get("observed_result", {})
         status = observed.get("status")
         elapsed = observed.get("elapsed_seconds")
         rc = observed.get("return_code")
@@ -866,14 +949,12 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
                 f"- **Elapsed / Return Code:** `{elapsed}s` / `RC={rc}`",
             ])
 
-        step_flags = step.get("flag_attribution") or {}
-        if isinstance(step_flags, dict) and step_flags:
-            for flag, sources in step_flags.items():
-                src_list = ", ".join(_markdown_code(s) for s in sources) if isinstance(sources, list) else ""
-                if lang == "tr":
-                    lines.append(f"- **Flag Adayı:** {_markdown_code(flag)} ← kaynak: {src_list}")
-                else:
-                    lines.append(f"- **Flag Candidate:** {_markdown_code(flag)} ← source: {src_list}")
+        for flag, sources in step.get("flag_attribution", {}).items():
+            src_list = ", ".join(_markdown_code(s) for s in sources)
+            if lang == "tr":
+                lines.append(f"- **Flag Adayı:** {_markdown_code(flag)} ← kaynak: {src_list}")
+            else:
+                lines.append(f"- **Flag Candidate:** {_markdown_code(flag)} ← source: {src_list}")
 
         if style.detail_level == "standard":
             preview = _first_nonempty_line(stdout)
@@ -882,11 +963,11 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
                 lines.append(f"- **{label}:** {_markdown_code(preview)}")
         else:
             tool_result = _tool_result_for_step(step, report)
-            if tool_result is not None and isinstance(tool_result.get("command"), list):
-                cmd_str = " ".join(str(part) for part in tool_result["command"])
+            if tool_result is not None and "command" in tool_result:
+                cmd_str = " ".join(tool_result["command"])
                 cmd_label = "Komut" if lang == "tr" else "Command"
                 lines.append(f"- **{cmd_label}:** {_markdown_code(cmd_str)}")
-            produced = step.get("produced_files") or []
+            produced = step.get("produced_files", [])
             if produced:
                 files_str = ", ".join(_markdown_code(name) for name in produced)
                 files_label = "Üretilen Adım Dosyaları" if lang == "tr" else "Produced Step Files"
@@ -909,7 +990,7 @@ def _render_analysis_section(trace: dict[str, Any], style: WriteupStyle, lang: L
 def _format_detector_confidence(conf_entry: dict[str, Any], lang: Language) -> str:
     """Describe detector-reported confidence with explicit producing-analysis attribution."""
     norm_conf = conf_entry.get("normalized_confidence")
-    evidence_list = [item for item in (conf_entry.get("evidence") or []) if isinstance(item, dict)]
+    evidence_list = conf_entry.get("evidence", [])
     if not norm_conf and not evidence_list:
         return ""
 
@@ -920,15 +1001,15 @@ def _format_detector_confidence(conf_entry: dict[str, Any], lang: Language) -> s
             kind = item.get("kind") or "?"
             source = item.get("source") or "?"
             item_conf = item.get("normalized_confidence") or norm_conf or "?"
-            chain = item.get("decoder_chain") or []
+            chain = item.get("decoder_chain", [])
             if lang == "tr":
-                chain_part = f", zincir: {_markdown_code(' > '.join(str(c) for c in chain))}" if chain else ""
+                chain_part = f", zincir: {_markdown_code(' > '.join(chain))}" if chain else ""
                 parts.append(
                     f"{_markdown_code(tool)} ({_markdown_code(kind)}, kaynak: {_markdown_code(source)}{chain_part}) "
                     f"güven düzeyi: {_markdown_code(item_conf)}"
                 )
             else:
-                chain_part = f", chain: {_markdown_code(' > '.join(str(c) for c in chain))}" if chain else ""
+                chain_part = f", chain: {_markdown_code(' > '.join(chain))}" if chain else ""
                 parts.append(
                     f"{_markdown_code(tool)} ({_markdown_code(kind)}, source: {_markdown_code(source)}{chain_part}) "
                     f"confidence: {_markdown_code(item_conf)}"
@@ -944,17 +1025,11 @@ def _format_detector_confidence(conf_entry: dict[str, Any], lang: Language) -> s
 def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: Language) -> list[str]:
     report = trace["report"]
     flags = report.get("all_flags_found") or []
-    attribution = report.get("flag_attribution") if isinstance(report.get("flag_attribution"), dict) else {}
-    confidence_map = report.get("flag_confidence") if isinstance(report.get("flag_confidence"), dict) else {}
+    attribution = report.get("flag_attribution", {})
+    confidence_map = report.get("flag_confidence", {})
 
     if not flags:
-        if lang == "tr":
-            return [
-                f"Hiçbir flag bulunamadı. Çalıştırılan {len(trace['steps'])} denemenin tamamı eşleşme üretmedi."
-            ]
-        return [
-            f"No flags were found. All {len(trace['steps'])} executed attempt(s) returned no match."
-        ]
+        return [_no_candidate_summary(trace["steps"], lang)]
 
     if lang == "tr":
         lines: list[str] = [
@@ -970,7 +1045,7 @@ def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: L
     for flag in flags:
         sources = attribution.get(flag) or []
         src_text = ", ".join(_markdown_code(src) for src in sources) if sources else "?"
-        conf_entry = confidence_map.get(flag) if isinstance(confidence_map.get(flag), dict) else {}
+        conf_entry = confidence_map.get(flag, {})
         conf_suffix = _format_detector_confidence(conf_entry, lang)
         if lang == "tr":
             lines.append(f"- **Flag Adayı:** {_markdown_code(flag)} ← **Kaynak:** {src_text}{conf_suffix}")
@@ -978,12 +1053,9 @@ def _render_findings_section(trace: dict[str, Any], style: WriteupStyle, lang: L
             lines.append(f"- **Flag Candidate:** {_markdown_code(flag)} ← **Source:** {src_text}{conf_suffix}")
 
         if style.detail_level == "detailed":
-            evidence_list = conf_entry.get("evidence") or []
-            for item in evidence_list:
-                if not isinstance(item, dict):
-                    continue
-                chain = item.get("decoder_chain") or []
-                chain_text = " > ".join(str(c) for c in chain) if chain else ("doğrudan" if lang == "tr" else "direct")
+            for item in conf_entry.get("evidence", []):
+                chain = item.get("decoder_chain", [])
+                chain_text = " > ".join(chain) if chain else ("doğrudan" if lang == "tr" else "direct")
                 if lang == "tr":
                     lines.append(
                         f"  - Kanıt: araç={_markdown_code(item.get('tool'))}, "
@@ -1017,7 +1089,7 @@ def render_ai_pilot_writeup(
     validated = validate_pilot_trace(trace)
     active_style = style or WriteupStyle()
     report = validated["report"]
-    meta = report.get("meta") if isinstance(report.get("meta"), dict) else {}
+    meta = report.get("meta", {})
     target_name = Path(str(meta.get("target_file") or "unknown")).name
     provider_text = _format_provider(validated["provider"], lang)
 
@@ -1072,6 +1144,24 @@ def render_bilingual_writeups(
     return tr_markdown, en_markdown
 
 
+def _writeup_paths(output_dir: Path) -> tuple[Path, Path]:
+    return output_dir / "writeup.tr.md", output_dir / "writeup.en.md"
+
+
+def check_trace_writeup_paths(trace_path: Path, output_dir: Path) -> None:
+    """Reject output aliases before the pilot publishes any files."""
+    resolved_trace = os.path.realpath(trace_path)
+    for writeup_path in _writeup_paths(output_dir):
+        same_path = resolved_trace == os.path.realpath(writeup_path)
+        if not same_path:
+            try:
+                same_path = trace_path.samefile(writeup_path)
+            except FileNotFoundError:
+                pass
+        if same_path:
+            raise ValueError(f"--output and --writeup-dir name the same file: {writeup_path}")
+
+
 def write_ai_pilot_writeups(
     trace: dict[str, Any],
     output_dir: Path,
@@ -1084,8 +1174,7 @@ def write_ai_pilot_writeups(
     tr_markdown, en_markdown = render_bilingual_writeups(
         trace, style_sample=style_sample, style=style,
     )
-    tr_path = output_dir / "writeup.tr.md"
-    en_path = output_dir / "writeup.en.md"
+    tr_path, en_path = _writeup_paths(output_dir)
     write_output_text(tr_path, tr_markdown, create_parents=True, protected_source=protected_source)
     write_output_text(en_path, en_markdown, create_parents=True, protected_source=protected_source)
     return tr_path, en_path

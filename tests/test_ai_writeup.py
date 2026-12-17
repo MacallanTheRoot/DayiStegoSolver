@@ -397,8 +397,31 @@ class AIWriteupRenderingTests(unittest.TestCase):
             self.assertIn("`exhausted`", text)
             self.assertIn("`test`", text)
             self.assertNotIn("OpenAI", text)
-        self.assertIn("Hiçbir flag bulunamadı", tr_md)
-        self.assertIn("No flags were found", en_md)
+        self.assertEqual(tr_md.count("2 denemenin tamamı eşleşme üretmedi"), 2)
+        self.assertEqual(en_md.count("All 2 executed attempt(s) returned no match"), 2)
+
+    def test_incomplete_attempts_and_empty_runs_have_neutral_summaries(self) -> None:
+        cases = (
+            ("error",), ("skipped",), ("timed_out",), ("no_match", "error"), (),
+        )
+        for statuses in cases:
+            with self.subTest(statuses=statuses):
+                trace = _no_match_trace()
+                trace["steps"] = trace["steps"][:len(statuses)]
+                for step, status in zip(trace["steps"], statuses):
+                    step["observed_result"]["status"] = status
+                if not statuses:
+                    trace["stop_reason"] = "model_stopped"
+                tr_md, en_md = ai_writeup.render_bilingual_writeups(trace)
+                tr_sections = tr_md.split("## Bulgular ve Flag Kaynağı", 1)[1]
+                en_sections = en_md.split("## Findings & Flag Attribution", 1)[1]
+                tr_summary = "Flag adayı kaydedilmedi." if statuses else "Hiçbir analiz adımı çalıştırılmadı."
+                en_summary = "No flag candidate was recorded." if statuses else "No analysis steps were executed."
+                self.assertEqual(tr_sections.count(tr_summary), 2)
+                self.assertEqual(en_sections.count(en_summary), 2)
+                self.assertNotIn("eşleşme bulunamadı", tr_md)
+                self.assertNotIn("without a match", en_md)
+                self.assertNotIn("returned no match", en_sections)
 
     def test_provider_formatting_covers_test_openai_and_custom(self) -> None:
         self.assertIn("OpenAI", ai_writeup._format_provider({"name": "openai", "model": "gpt-5.4-mini"}, "en"))
@@ -518,6 +541,143 @@ class SafetyAndCLIIntegrationTests(unittest.TestCase):
                     self.assertIn("live analysis", result.stderr)
                     self.assertEqual(result.stdout, "")
                     self.assertFalse(out_dir.exists())
+
+    def test_replay_rejects_invalid_fields_with_field_name(self) -> None:
+        flag = "CTF{dayi_ai_second_pass}"
+        cases = (
+            (("steps", 0, "flag_attribution"), ["x"], "steps[0].flag_attribution"),
+            (("steps", 1, "flag_attribution", flag), "strings", "steps[1].flag_attribution"),
+            (("report", "all_flags_found"), {}, "report.all_flags_found"),
+            (("report", "all_flags_found", 0), {}, "report.all_flags_found[0]"),
+            (("report", "flag_attribution", flag), [True], "report.flag_attribution"),
+            (("report", "flag_confidence", flag), [], "report.flag_confidence"),
+            (("report", "flag_confidence", flag, "evidence"), {}, ".evidence"),
+            (("report", "flag_confidence", flag, "evidence", 0), "detector", ".evidence[0]"),
+            (("report", "flag_confidence", flag, "evidence", 0, "decoder_chain"), "base64", ".decoder_chain"),
+            (("elapsed_seconds",), "\n\n## Foreign heading\n\n", "elapsed_seconds"),
+        )
+        with TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            trace_path = root / "trace.json"
+            out_dir = root / "reports"
+            for path, value, field in cases:
+                with self.subTest(path=path):
+                    trace = _solved_trace()
+                    nested = trace
+                    for key in path[:-1]:
+                        nested = nested[key]
+                    nested[path[-1]] = value
+                    trace_path.write_text(json.dumps(trace), encoding="utf-8")
+                    result = _invoke_cli(root, "ai", "--trace", str(trace_path), "--writeup-dir", str(out_dir))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("AI pilot: ", result.stderr)
+                    self.assertIn(field, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse(out_dir.exists())
+
+    def test_legacy_trace_accepts_missing_fields_and_empty_collections(self) -> None:
+        flag = "CTF{legacy}"
+        trace = {
+            "schema_version": 1, "provider": {},
+            "steps": [{}, {"observed_result": {}, "flag_attribution": {}, "produced_files": []}],
+            "report": {
+                "all_flags_found": [flag], "flag_attribution": {flag: []},
+                "flag_confidence": {flag: {"evidence": []}}, "tool_results": [],
+            },
+        }
+        style = ai_writeup.WriteupStyle(detail_level="detailed")
+        for markdown in ai_writeup.render_bilingual_writeups(trace, style=style):
+            self.assertIn(f"`{flag}`", markdown)
+
+    def test_render_rejects_string_metadata_and_invalid_numeric_types(self) -> None:
+        cases = (
+            (("elapsed_seconds",), "elapsed_seconds"),
+            (("limits", "attempts"), "limits.attempts"),
+            (("limits", "timeout_seconds"), "limits.timeout_seconds"),
+            (("report", "schema_version"), "report.schema_version"),
+            (("report", "meta", "target_integrity", "size_bytes"), "report.meta.target_integrity.size_bytes"),
+            (("steps", 0, "observed_result", "elapsed_seconds"), "steps[0].observed_result.elapsed_seconds"),
+            (("steps", 0, "observed_result", "return_code"), "steps[0].observed_result.return_code"),
+        )
+        style = ai_writeup.WriteupStyle(detail_level="detailed")
+        for path, field in cases:
+            for invalid in ("\n\n## Foreign heading\n\n", True, float("nan"), float("inf")):
+                with self.subTest(path=path, invalid=invalid):
+                    trace = _solved_trace()
+                    nested = trace
+                    for key in path[:-1]:
+                        nested = nested[key]
+                    nested[path[-1]] = invalid
+                    with self.assertRaises(ValueError) as error:
+                        ai_writeup.render_bilingual_writeups(trace, style=style)
+                    self.assertIn(field, str(error.exception))
+
+    def test_bilingual_numeric_display_and_text_escaping(self) -> None:
+        trace = _solved_trace()
+        trace["question"] = "\n\n## Foreign heading\n\n"
+        trace["steps"][0]["observed_result"]["return_code"] = -9
+        trace["steps"][1]["observed_result"]["return_code"] = None
+        style = ai_writeup.WriteupStyle(detail_level="detailed")
+        displays = ("2 / 2", "0.53s", "30.0s", "`schema_version=3`", "`33`", "`0.005s`", "`RC=-9`", "`RC=None`")
+        for markdown in ai_writeup.render_bilingual_writeups(trace, style=style):
+            for display in displays:
+                self.assertIn(display, markdown)
+            self.assertNotIn("\n## Foreign heading", markdown)
+            self.assertIn(r"\#\# Foreign heading", markdown)
+
+    def test_live_trace_collision_preserves_original_before_publishing(self) -> None:
+        for name, output_kind in (
+            ("writeup.en.md", "direct"), ("writeup.tr.md", "relative"),
+            ("writeup.en.md", "hardlink"), ("writeup.tr.md", "symlink"),
+        ):
+            with self.subTest(name=name, output_kind=output_kind), TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                target = root / "input.txt"
+                target.write_text("CTF{pilot_test}\n", encoding="utf-8")
+                out_dir = root / "reports"
+                out_dir.mkdir()
+                original = out_dir / name
+                original.write_bytes(b"previous content\n")
+                output = original
+                if output_kind == "relative":
+                    output = Path("reports") / ".." / "reports" / name
+                elif output_kind == "hardlink":
+                    output = out_dir / "trace.json"
+                    os.link(original, output)
+                elif output_kind == "symlink":
+                    alias = root / "alias"
+                    alias.symlink_to(out_dir, target_is_directory=True)
+                    output = alias / name
+                existing = set(out_dir.iterdir())
+                result = _invoke_cli(
+                    root, "ai", str(target), "--question", "Find the marker", "--provider", "test",
+                    "--output", str(output), "--writeup-dir", str(out_dir),
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("--output and --writeup-dir name the same file", result.stderr)
+                self.assertEqual(original.read_bytes(), b"previous content\n")
+                self.assertEqual(set(out_dir.iterdir()), existing)
+
+    def test_live_file_trace_and_writeups_can_be_regenerated(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            target = root / "input.txt"
+            target.write_text("CTF{pilot_round_trip}\n", encoding="utf-8")
+            trace_path = root / "trace.json"
+            live = _invoke_cli(
+                root, "ai", str(target), "--question", "Find the marker", "--provider", "test",
+                "--output", str(trace_path), "--writeup-dir", str(root),
+            )
+            self.assertEqual(live.returncode, 0, live.stderr)
+            trace = json.loads(trace_path.read_text(encoding="utf-8"))
+            self.assertEqual(trace["report"]["all_flags_found"], ["CTF{pilot_round_trip}"])
+            replay_dir = root / "replay"
+            replay = _invoke_cli(root, "ai", "--trace", str(trace_path), "--writeup-dir", str(replay_dir))
+            self.assertEqual(replay.returncode, 0, replay.stderr)
+            for name in ("writeup.tr.md", "writeup.en.md"):
+                live_markdown = (root / name).read_bytes()
+                self.assertIn(b"CTF{pilot_round_trip}", live_markdown)
+                self.assertEqual((replay_dir / name).read_bytes(), live_markdown)
 
     def test_cli_trace_mode_and_live_json_stdout_mode(self) -> None:
         with TemporaryDirectory() as tmpdir:

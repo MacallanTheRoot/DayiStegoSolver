@@ -16,7 +16,9 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from dayi.ai_provider import STOP, Provider, ProviderError, select_provider
-from dayi.ai_writeup import load_pilot_trace, load_style_sample, write_ai_pilot_writeups
+from dayi.ai_writeup import (
+    check_trace_writeup_paths, load_pilot_trace, load_style_sample, write_ai_pilot_writeups,
+)
 from dayi.forensics import TargetIntegrity, file_identity
 from dayi.provenance import ProvenanceObservations
 from dayi.reporter import ScanReport, ToolResult, collect_flag_confidence, serialize_json_report
@@ -302,11 +304,14 @@ def run_command(args: argparse.Namespace) -> int:
             raise ValueError("Provide a target file or --trace")
         if args.question is None:
             raise ValueError("--question is required when analyzing a target file")
+        output = getattr(args, "output", "-")
+        if output != "-" and args.writeup_dir is not None:
+            check_trace_writeup_paths(Path(output), args.writeup_dir)
         sample_text = load_style_sample(args.style_sample) if args.style_sample is not None else None
         provider = select_provider(getattr(args, "provider", "auto"), args.model)
         timeout = getattr(args, "timeout", DEFAULT_TIMEOUT)
         trace = asyncio.run(run_pilot(args.target, args.question, args.hint, provider, timeout))
-        _publish(trace, getattr(args, "output", "-"), args.target)
+        _publish(trace, output, args.target)
         if args.writeup_dir is not None:
             write_ai_pilot_writeups(
                 trace,
