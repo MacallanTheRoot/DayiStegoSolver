@@ -72,6 +72,7 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
                               "Tesseract language pack expression (e.g. eng, tur, eng+tur). Default: eng."),
     "cli.help.output": ("Rapor dosyasının adı (uzantısız). Varsayılan: dayi_rapor.",
                         "Report path without an extension. Default: dayi_rapor."),
+    "cli.help.ai": ("Yerel dosya analizini AI seçimiyle yürüt.", "Run local file analysis with AI tool selection."),
     "cli.help.plugins": ("Eklenti kayıtlarını güvenli biçimde incele.", "Inspect the plugin registry safely."),
     "cli.help.plugins_description": (
         "Paket içindeki güvenilir eklenti tanımlarını incele.",
