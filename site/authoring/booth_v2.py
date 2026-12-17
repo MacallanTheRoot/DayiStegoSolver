@@ -10,6 +10,7 @@ Runtime coordinate convention (three.js):
   Blender (bx, by, bz) = (x, -z, y).
 Counter top is at y = 0.0.
 """
+import argparse
 import math
 import random
 import sys
@@ -19,15 +20,14 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-RUN_DIR = Path("/home/macallan/Downloads/projects/dayi-development/artifacts/website-cinematic-v2/run-20261216-v2")
-
-
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out = Path(argv[0]) if argv else RUN_DIR / "blender"
-    samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 48
-    skip_backdrop = "--skip-backdrop" in argv
-    return out, samples, skip_backdrop
+    parser = argparse.ArgumentParser(description="Build the Dayı V2 booth assets.")
+    parser.add_argument("out", nargs="?", type=Path, default=Path("booth-v2-build"))
+    parser.add_argument("--samples", type=int, default=48)
+    parser.add_argument("--skip-backdrop", action="store_true")
+    args = parser.parse_args(argv)
+    return args.out.resolve(), args.samples, args.skip_backdrop
 
 
 def clear():
@@ -108,6 +108,9 @@ def tube(name, points, radii, resolution=10, bevel=8):
 
 
 def lathe(name, profile, centre, steps=48):
+    # Traverse the outside from bottom to top, including for the lamp hood.
+    if signed_area_twice(profile) < 0:
+        profile = profile[::-1]
     bm = bmesh.new()
     rings = []
     for i in range(steps):
@@ -118,7 +121,7 @@ def lathe(name, profile, centre, steps=48):
     for i in range(steps):
         r0, r1 = rings[i], rings[(i + 1) % steps]
         for j in range(len(profile) - 1):
-            bm.faces.new((r0[j], r1[j], r1[j + 1], r0[j + 1]))
+            bm.faces.new((r0[j], r0[j + 1], r1[j + 1], r1[j]))
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
     m = bpy.data.meshes.new(name)
     bm.to_mesh(m)
@@ -127,7 +130,13 @@ def lathe(name, profile, centre, steps=48):
     return smooth(obj)
 
 
+def signed_area_twice(points):
+    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]))
+
+
 def poly_extrude(name, pts_2d, origin, depth, curve_z=0.0):
+    if signed_area_twice(pts_2d) < 0:
+        pts_2d = pts_2d[::-1]
     bm = bmesh.new()
     front = [bm.verts.new(t(origin[0] + x, origin[1] + y, origin[2] - curve_z * (x * x))) for x, y in pts_2d]
     back = [bm.verts.new(t(origin[0] + x, origin[1] + y, origin[2] - depth - curve_z * (x * x))) for x, y in pts_2d]
@@ -136,7 +145,7 @@ def poly_extrude(name, pts_2d, origin, depth, curve_z=0.0):
     n = len(pts_2d)
     for i in range(n):
         j = (i + 1) % n
-        bm.faces.new((front[i], front[j], back[j], back[i]))
+        bm.faces.new((front[j], front[i], back[i], back[j]))
     m = bpy.data.meshes.new(name)
     bm.to_mesh(m)
     bm.free()
@@ -158,7 +167,13 @@ def build_booth():
         px = side * half
         box(f"win-frame-{name}", (px - 1.8, -34.0, -22.5), (px + 1.8, 38.5, -18.8), bevel=0.15)
         box(f"win-back-post-{name}", (px - 1.2, -34.0, -44.0), (px + 1.2, 38.5, -41.0))
-        box(f"win-side-wall-{name}", (px - 0.45, -2.5, -43.5), (px + 0.45, 38.5, -22.5))
+        for edge, y0, y1, z0, z1 in (
+            ("base", -2.5, 0.5, -43.5, -22.5),
+            ("top", 37.5, 38.5, -43.5, -22.5),
+            ("back", 0.5, 37.5, -43.5, -41.0),
+            ("front", 0.5, 37.5, -23.0, -22.5),
+        ):
+            box(f"win-side-wall-{name}-{edge}", (px - 0.45, y0, z0), (px + 0.45, y1, z1))
         # Side window mullions & glass panes
         for k, wy in enumerate((10.5, 22.0)):
             box(f"win-mullion-{name}-h-{k}", (px - 0.6, wy - 0.35, -41.5), (px + 0.6, wy + 0.35, -22.5))
@@ -508,8 +523,8 @@ def build_envelope_and_dossier():
         bm_e.verts.new(t(-halfW, 0.0, -halfH)), bm_e.verts.new(t(halfW, 0.0, -halfH)),
         bm_e.verts.new(t(halfW, 0.0, halfH)), bm_e.verts.new(t(-halfW, 0.0, halfH)),
     ]
-    bm_e.faces.new(verts_top)
-    bm_e.faces.new(list(reversed(verts_bot)))
+    bm_e.faces.new(list(reversed(verts_top)))
+    bm_e.faces.new(verts_bot)
     for i in range(4):
         j = (i + 1) % 4
         bm_e.faces.new((verts_top[i], verts_top[j], verts_bot[j], verts_bot[i]))
@@ -571,13 +586,16 @@ def planar_uv(obj):
     x0, x1 = min(xs), max(xs)
     y0, y1 = min(ys), max(ys)
     z0, z1 = min(zs), max(zs)
-    # Top-down planar UV for flat horizontal items (envelope, flap, sheet, counter)
+    # Project flat props and the horizontal counter surfaces across width and depth.
     flat_top = (z1 - z0) < 0.6 and (y1 - y0) > 2.0
-    for loop in mesh.loops:
-        c = co[loop.vertex_index]
-        u = (c.x - x0) / max(1e-6, x1 - x0)
-        v = (c.y - y0) / max(1e-6, y1 - y0) if flat_top else (c.z - z0) / max(1e-6, z1 - z0)
-        uv.data[loop.index].uv = (u, v)
+    counter = obj.name in {"counter-top", "counter-lip"}
+    for face in mesh.polygons:
+        top_down = flat_top or (counter and abs(face.normal.z) > 0.5)
+        for i in face.loop_indices:
+            c = co[mesh.loops[i].vertex_index]
+            u = (c.x - x0) / max(1e-6, x1 - x0)
+            v = (c.y - y0) / max(1e-6, y1 - y0) if top_down else (c.z - z0) / max(1e-6, z1 - z0)
+            uv.data[i].uv = (u, v)
 
 
 def export_glb(out):

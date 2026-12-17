@@ -7,6 +7,24 @@ Pages. Start every recipe below from the repository root:
 REPO=$(git rev-parse --show-toplevel)
 ```
 
+## V2 inspection booth
+
+Blender 4.5 LTS builds the booth model and renders a 2400 × 1080 rain
+backdrop. Generate both assets from the repository root:
+
+```sh
+OUT=$(mktemp -d)
+blender -b --factory-startup -noaudio --python-exit-code 1 \
+  --python "$REPO/site/authoring/booth_v2.py" -- "$OUT" &&
+ffmpeg -i "$OUT/rain_backdrop_v2.png" -c:v libwebp -quality 80 -pix_fmt yuv420p "$OUT/rain_backdrop_v2.webp"
+```
+
+After checking the results, copy `booth_v2.glb` and `rain_backdrop_v2.webp`
+to `site/assets/`. The scene loads both files from there and the Pages
+workflow includes them in its allowlist. The PNG is an intermediate.
+Use `--skip-backdrop` after the Blender output directory for a model-only
+update.
+
 ## three.js subset
 
 `three-subset.js` lists the three.js exports that `../specimen-3d.js`

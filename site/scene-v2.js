@@ -912,7 +912,10 @@ export async function createBoothSceneV2(host, { assetBase, compact = false, sof
     renderer.render(scene, camera);
   }
 
+  let ambientFrame = null;
+
   function tick(now) {
+    ambientFrame = null;
     if (!ambience.on || disposed) return;
     const dt = ambience.last ? Math.min(0.05, (now - ambience.last) / 1000) : 0;
     ambience.last = now;
@@ -921,17 +924,26 @@ export async function createBoothSceneV2(host, { assetBase, compact = false, sof
     stepFlash(now);
     stepTea(now);
     render();
-    requestAnimationFrame(tick);
+    ambientFrame = requestAnimationFrame(tick);
+  }
+
+  function cancelAmbientFrame() {
+    if (ambientFrame !== null) {
+      cancelAnimationFrame(ambientFrame);
+      ambientFrame = null;
+    }
   }
 
   function setAmbient(on) {
+    if (disposed) return;
     if (Boolean(on) === ambience.on) return;
     ambience.on = Boolean(on);
     ambience.last = 0;
     if (ambience.on) {
       if (!ambience.next) ambience.next = performance.now() + 2800 + Math.random() * 3200;
-      requestAnimationFrame(tick);
+      ambientFrame = requestAnimationFrame(tick);
     } else {
+      cancelAmbientFrame();
       ambience.start = -1;
       resetTea();
       applyFlash(0, -1);
@@ -984,6 +996,7 @@ export async function createBoothSceneV2(host, { assetBase, compact = false, sof
     setTeaReaction: (dtMs) => { applyTeaReaction(dtMs); render(); },
     dispose() {
       disposed = true;
+      cancelAmbientFrame();
       resetTea();
       ro.disconnect();
       for (const r of disposable) r.dispose();

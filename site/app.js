@@ -4,6 +4,12 @@
 const base = new URL("./", document.currentScript.src);
 const gsapUrl = new URL("./assets/vendor/gsap-3.15.1.min.js", base);
 const CASE_SECTIONS = new Set(["evidence", "report", "index", "install", "case-file"]);
+const LEGACY_SECTIONS = new Map([["reports", "report"], ["security", "security"]]);
+
+function caseTarget() {
+  const hash = window.location.hash.slice(1);
+  return LEGACY_SECTIONS.get(hash) || (CASE_SECTIONS.has(hash) ? hash : null);
+}
 
 function hasWebGL() {
   try {
@@ -54,15 +60,22 @@ function loadGsap() {
   let scenePromise = null;
   let gsapLib = null;
   let tl = null;
-  let busy = false;
+  let handoff = null;
   let handoffTimer = null;
+  let replayTimer = null;
   const software = isSoftwareWebGL();
 
-  function showCaseFile(targetHash) {
+  function cancelHandoff() {
+    handoff = null;
     tl?.kill();
+    tl = null;
     clearTimeout(handoffTimer);
-    busy = false;
-    (scene || booth?.__dayiV2Scene)?.resetState();
+    clearTimeout(replayTimer);
+  }
+
+  function showCaseFile(targetHash) {
+    cancelHandoff();
+    scene?.resetState();
     if (booth) {
       booth.removeAttribute("data-handoff");
       booth.hidden = true;
@@ -71,7 +84,7 @@ function loadGsap() {
     if (caseFile) caseFile.hidden = false;
     if (targetHash && document.getElementById(targetHash)) {
       document.getElementById(targetHash).scrollIntoView({ behavior: "auto", block: "start" });
-      const h = document.getElementById(targetHash).querySelector("h1, h2");
+      const h = document.getElementById(targetHash).querySelector("h1, h2, h3");
       if (h) {
         h.setAttribute("tabindex", "-1");
         h.focus({ preventScroll: true });
@@ -87,10 +100,8 @@ function loadGsap() {
   }
 
   function showBooth() {
-    tl?.kill();
-    clearTimeout(handoffTimer);
+    cancelHandoff();
     clearTimeout(stampTimer);
-    busy = false;
     delete document.documentElement.dataset.directCase;
     if (window.location.hash) {
       history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -100,10 +111,9 @@ function loadGsap() {
       booth.hidden = false;
       booth.removeAttribute("data-handoff");
     }
-    if (scene || booth?.__dayiV2Scene) {
-      const s = scene || booth.__dayiV2Scene;
-      s.resetState();
-      s.setAmbient(!reducedMotion.matches && !document.hidden);
+    if (scene) {
+      scene.resetState();
+      scene.setAmbient(!reducedMotion.matches && !document.hidden);
     }
     if (openBtn) {
       openBtn.hidden = false;
@@ -133,12 +143,15 @@ function loadGsap() {
       });
       booth.dataset.scene = "ready";
       booth.__dayiV2Scene = s;
-      s.setAmbient(!reducedMotion.matches && !booth.hidden && !document.hidden);
+      s.setAmbient(!handoff && !reducedMotion.matches && !booth.hidden && !document.hidden);
       booth.addEventListener("booth-context-lost", () => {
         booth.removeAttribute("data-scene");
-        s.dispose();
+        delete booth.__dayiV2Scene;
         scene = null;
-      });
+        scenePromise = null;
+        s.dispose();
+        if (handoff) showCaseFile("evidence");
+      }, { once: true });
       scene = s;
       return s;
     })().catch(() => null);
@@ -146,17 +159,19 @@ function loadGsap() {
   }
 
   async function runHandoff() {
-    if (busy) return;
+    if (handoff || booth?.hidden) return;
     if (reducedMotion.matches) {
       showCaseFile("evidence");
       return;
     }
+    const attempt = {};
+    handoff = attempt;
     const s = await ensureScene();
-    if (!s || !gsapLib) {
+    if (handoff !== attempt) return;
+    if (!s || s !== scene || !gsapLib) {
       showCaseFile("evidence");
       return;
     }
-    busy = true;
     if (openBtn) openBtn.hidden = true;
     if (skipBtn) skipBtn.textContent = skipBtn.dataset.handoffLabel;
     s.setAmbient(false);
@@ -181,8 +196,8 @@ function loadGsap() {
   }
 
   // Direct entry check (#evidence, #report, #index, #install)
-  const initialHash = window.location.hash.replace(/^#/, "");
-  if (CASE_SECTIONS.has(initialHash)) {
+  const initialHash = caseTarget();
+  if (initialHash) {
     showCaseFile(initialHash);
   } else {
     if (caseFile) caseFile.hidden = true;
@@ -202,7 +217,7 @@ function loadGsap() {
   replayBtn?.addEventListener("click", () => {
     resetStamp();
     showBooth();
-    setTimeout(runHandoff, 80);
+    replayTimer = setTimeout(runHandoff, 80);
   });
 
   document.addEventListener("keydown", (e) => {
@@ -212,13 +227,15 @@ function loadGsap() {
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (scene && booth && !booth.hidden && !busy) {
+    if (scene && booth && !booth.hidden && !handoff) {
       scene.setAmbient(!document.hidden && !reducedMotion.matches);
     }
   });
   window.addEventListener("hashchange", () => {
-    const h = window.location.hash.replace(/^#/, "");
-    if (CASE_SECTIONS.has(h) && caseFile?.hidden) showCaseFile(h);
+    const h = caseTarget();
+    if (h && (caseFile?.hidden || LEGACY_SECTIONS.has(window.location.hash.slice(1)))) {
+      showCaseFile(h);
+    }
   });
 
   // --- View 01: Interactive 4-Step Forensic Loupe + Rubber Inspection Stamp ---
@@ -326,13 +343,16 @@ function loadGsap() {
   const groups = [...document.querySelectorAll(".catalog-group")];
   const matchCount = document.querySelector("[data-catalog-matches]");
   searchInput?.addEventListener("input", () => {
-    const q = searchInput.value.trim().toLowerCase();
+    const locale = document.documentElement.lang;
+    const q = searchInput.value.trim().toLocaleLowerCase(locale);
     let shown = 0;
     groups.forEach((grp) => {
       const items = [...grp.querySelectorAll(".catalog-entries li")];
+      const phase = grp.querySelector("summary > span").textContent.toLocaleLowerCase(locale);
+      const phaseMatches = phase.includes(q);
       let grpVis = 0;
       items.forEach((li) => {
-        const hit = !q || li.textContent.toLowerCase().includes(q);
+        const hit = phaseMatches || li.textContent.toLocaleLowerCase(locale).includes(q);
         li.hidden = !hit;
         if (hit) { grpVis += 1; shown += 1; }
       });

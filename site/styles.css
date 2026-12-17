@@ -454,6 +454,8 @@ html[data-direct-case="1"] .booth-stage { display: none; }
 }
 .flag-badge {
   display: inline-block;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0.45rem 0.9rem;
   border: 2px solid var(--stamp-red);
   background: rgba(158, 32, 37, 0.08);
@@ -712,6 +714,7 @@ html[data-direct-case="1"] .booth-stage { display: none; }
 
 .limits-box {
   margin-top: 1.5rem;
+  scroll-margin-top: 4.5rem;
   padding: 1.15rem 1.35rem;
   border: 1px solid var(--stamp-red);
   background: rgba(158, 32, 37, 0.05);
@@ -808,7 +811,7 @@ html[data-direct-case="1"] .booth-stage { display: none; }
 
 @media (max-width: 52rem) {
   .case-topbar { position: static; }
-  .case-section { scroll-margin-top: 1rem; }
+  .case-section, .limits-box { scroll-margin-top: 1rem; }
 }
 
 @media (max-width: 45rem) {

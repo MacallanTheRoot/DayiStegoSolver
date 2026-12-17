@@ -1,6 +1,6 @@
 (function () {
   var h = window.location.hash.replace(/^#/, "");
-  if (h === "evidence" || h === "report" || h === "index" || h === "install" || h === "case-file") {
+  if (["evidence", "report", "reports", "index", "security", "install", "case-file"].includes(h)) {
     document.documentElement.dataset.directCase = "1";
   }
 })();
