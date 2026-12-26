@@ -17,6 +17,11 @@ flag matches with their sources. It covers common image, archive, text,
 document, PDF, OLE, QR and PCAP formats. The core uses the Python standard
 library. Optional packages and native tools extend coverage.
 
+[![Launch video poster: Dayı at his inspection booth](media/dayi-launch.jpg)](media/dayi-launch.mp4)
+
+[Watch the launch video](media/dayi-launch.mp4) (23 seconds, in Turkish, with
+sound). It uses a synthetic sample file and selected lines from a v4.6.0 scan.
+
 [Live site](https://macallantheroot.github.io/DayiStegoSolver/en.html) · [Install](#installation) · [First scan](#quick-start) ·
 [Release versus main](#release-and-main) · [Guides](#documentation)
 
@@ -122,6 +127,11 @@ aracıdır. Dosyanın türünü içeriğinden belirler, ilgili analizleri çalı
 dosyaları çıkarır ve flag eşleşmelerini kaynaklarıyla raporlar. Görsel,
 arşiv, metin, belge, PDF, OLE, QR ve PCAP biçimlerini kapsar. Çekirdek Python
 standart kütüphanesini kullanır. İsteğe bağlı paket ve araçlar kapsamı genişletir.
+
+[![Tanıtım videosunun kapağı: Dayı denetim kulübesinde](media/dayi-launch.jpg)](media/dayi-launch.mp4)
+
+[Tanıtım videosunu izle](media/dayi-launch.mp4) (23 saniye, sesli). Videoda
+sentetik bir örnek dosya ve v4.6.0 taramasından seçilmiş satırlar kullanılır.
 
 [Canlı site](https://macallantheroot.github.io/DayiStegoSolver/) · [Kurulum](#kurulum) · [İlk tarama](#hızlı-başlangıç) ·
 [Sürüm ve main](#sürüm-ve-main) · [Kılavuzlar](#kılavuzlar)
